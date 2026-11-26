@@ -86,7 +86,6 @@ final class LiquidGlassGalleryScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY,
                                    float delta) {
-        if (TidalTheme.Glass.BLUR_RADIUS > 0) renderBlurredBackground(graphics);
         TidalMotion.beginFrame();
         TidalUi.drawAsset(graphics, "tidal/ui/polyglass_window_frame", galleryX, galleryY,
                 galleryWidth, galleryHeight,

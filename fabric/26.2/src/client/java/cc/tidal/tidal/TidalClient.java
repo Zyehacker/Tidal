@@ -13,6 +13,7 @@ package cc.tidal.tidal;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -29,32 +30,77 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
 import cc.tidal.tidal.mixin.KeyMappingAccessor;
+import dev.tidal.graphine.core.Graphine;
+import dev.tidal.graphine.core.GraphineConfiguration;
+import dev.tidal.graphine.theme.GraphineTheme;
+import org.lwjgl.glfw.GLFW;
 
 public final class TidalClient implements ClientModInitializer {
     private static final boolean CEF_ENABLED = false;
+    private static final boolean DEBUG_OPEN_MODULES =
+            Boolean.getBoolean("tidal.debug.openModules");
     private static KeyMapping openDrawer;
     private static KeyMapping openHudEditor;
     private static TidalAquaIntegration aquaIntegration;
     private static boolean viewBobbingWasEnabled;
     private static boolean originalViewBobbing;
+    private static boolean debugModulesOpened;
+    private static int debugModulesOpenDelay;
+    private static boolean rightShiftWasDown;
+    public static final GraphineRenderBackend262 GRAPHINE_BACKEND =
+            new GraphineRenderBackend262();
+
     @Override
     public void onInitializeClient() {
         TidalSoundEvents.register();
         TidalConfig.load();
+        Graphine.INSTANCE.updateConfiguration(configuration -> new GraphineConfiguration(
+                TidalConfig.uiScale,
+                TidalConfig.reduceMotion,
+                TidalConfig.reduceTransparency,
+                TidalConfig.motionDurationScale,
+                TidalConfig.pageTransitions,
+                TidalConfig.windowAnimations,
+                TidalConfig.windowAnimationDurationMillis,
+                TidalConfig.blurQuality));
+        Graphine.INSTANCE.setTheme(TidalConfig.lightTheme
+                ? GraphineTheme.Companion.frost(TidalTheme.DEFAULT_ACCENT)
+                : GraphineTheme.Companion.obsidian(TidalTheme.DEFAULT_ACCENT));
+        Graphine.INSTANCE.installRenderBackend(GRAPHINE_BACKEND);
+        TidalPerformanceEngine.resume(Minecraft.getInstance());
         TidalKeybinds.register();
         if (!CEF_ENABLED) TidalConfig.useCefUi = false;
         Minecraft minecraft = Minecraft.getInstance();
         TidalData.refresh(minecraft);
         aquaIntegration = TidalAquaIntegration.start();
+        ResourceManagerHelper.get(net.minecraft.server.packs.PackType.CLIENT_RESOURCES).registerReloadListener(
+                new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener() {
+                    @Override
+                    public Identifier getFabricId() {
+                        return Identifier.fromNamespaceAndPath("tidal", "glass_reload");
+                    }
+
+                    @Override
+                    public void onResourceManagerReload(net.minecraft.server.packs.resources.ResourceManager resourceManager) {
+                        GraphineGlassRenderer.invalidateGpuResources();
+                        LiquidGlassAssets.clearCache();
+                        GraphineAtlasSource262.release();
+                        GraphineAtlasSource262.initialize();
+                        TidalGlassFrostConfig.reload();
+                    }
+                });
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
                 TidalConfig.initializeHudLayouts(client.getWindow().getGuiScaledWidth(),
                         client.getWindow().getGuiScaledHeight());
-                LiquidGlassAssets.preload(LiquidGlassAssets.all().stream()
-                        .map(LiquidGlassAssets.Asset::path).toList());
+                GraphineAtlasSource262.initialize();
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             restoreVisualOverrides(client);
             TidalSounds.stopAmbient();
+            GraphineGlassRenderer.invalidateGpuResources();
+            LiquidGlassAssets.clearCache();
+            GraphineAtlasSource262.release();
+            Graphine.INSTANCE.shutdown();
             if (aquaIntegration != null) aquaIntegration.close();
         });
         openDrawer = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -106,12 +152,33 @@ public final class TidalClient implements ClientModInitializer {
             ScreenKeyboardEvents.allowKeyPress(screen).register((currentScreen, event) -> {
                 if (!openDrawer.matches(event)
                         || currentScreen.getFocused() instanceof EditBox) return true;
-                openTidal(client, currentScreen);
                 return false;
             });
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            boolean rightShiftDown = isOpenDrawerKeyDown(client);
+            if (rightShiftDown && !rightShiftWasDown) {
+                Screen current = client.gui.screen();
+                if (current == null
+                        || (!(current instanceof TidalScreen)
+                        && !(current.getFocused() instanceof EditBox))) {
+                    toggleTidal(client, current);
+                }
+            }
+            rightShiftWasDown = rightShiftDown;
+            while (openDrawer.consumeClick()) {
+            }
+
+            if (DEBUG_OPEN_MODULES && !debugModulesOpened
+                    && client.gui.screen() instanceof TidalTitleScreen) {
+                if (++debugModulesOpenDelay >= 40) {
+                    debugModulesOpened = true;
+                    client.gui.setScreen(new TidalScreen(client.gui.screen()));
+                }
+            } else {
+                debugModulesOpenDelay = 0;
+            }
             TidalKeybinds.tick(client);
             TidalModManager.tick();
             if (aquaIntegration != null && client.player != null) {
@@ -130,11 +197,6 @@ public final class TidalClient implements ClientModInitializer {
                     client.gui.setScreen(new TidalHudEditorScreen(null));
                 }
             }
-            while (openDrawer.consumeClick()) {
-                if (client.gui.screen() == null) {
-                    openTidal(client, null);
-                }
-            }
             if (client.level != null && client.level.getGameTime() % 10 == 0) {
                 TidalData.refresh(client);
             }
@@ -148,6 +210,7 @@ public final class TidalClient implements ClientModInitializer {
                 (graphics, deltaTracker) -> TidalHud.render(graphics));
         HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla ->
                 (graphics, deltaTracker) -> {
+                    if (isTidalScreen(minecraft.gui.screen())) return;
                     TidalModule crosshair = TidalModules.byId("custom_crosshair");
                     if (crosshair != null && crosshair.enabled) {
                         TidalCrosshair.render(graphics);
@@ -157,8 +220,37 @@ public final class TidalClient implements ClientModInitializer {
                 });
     }
 
+    static boolean isTidalScreen(Screen screen) {
+        return screen instanceof TidalScreen
+                || screen instanceof TidalHudEditorScreen
+                || screen instanceof LiquidGlassGalleryScreen
+                || screen instanceof TidalKeybindScreen
+                || screen instanceof TidalModDetailsScreen
+                || screen instanceof TidalProfileScreen
+                || screen instanceof TidalTitleScreen;
+    }
+
     private static void openTidal(Minecraft client, Screen previousScreen) {
+        if (client.gui.screen() instanceof TidalScreen) return;
         client.gui.setScreen(new TidalScreen(previousScreen));
+    }
+
+    private static void toggleTidal(Minecraft client, Screen currentScreen) {
+        if (currentScreen instanceof TidalScreen screen) {
+            screen.onClose();
+        } else {
+            openTidal(client, currentScreen);
+        }
+    }
+
+    private static boolean isOpenDrawerKeyDown(Minecraft client) {
+        InputConstants.Key key = ((KeyMappingAccessor) (Object) openDrawer).tidal$getKey();
+        if (key == null || key.getValue() == GLFW.GLFW_KEY_UNKNOWN) return false;
+        if (key.getType() == InputConstants.Type.MOUSE) {
+            return GLFW.glfwGetMouseButton(client.getWindow().handle(), key.getValue())
+                    == GLFW.GLFW_PRESS;
+        }
+        return InputConstants.isKeyDown(client.getWindow(), key.getValue());
     }
 
     static TidalAquaIntegration.AccountStatus aquaAccountStatus() {

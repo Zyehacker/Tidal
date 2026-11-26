@@ -16,6 +16,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,7 +49,8 @@ public final class TidalConfig {
     public static boolean uiAnimations = true;
     public static boolean uiTextShadow;
     public static boolean advancedDeveloperMode;
-    public static boolean fpsBoostEnabled = true;
+    public static boolean fpsBoostEnabled;
+    public static JsonObject fpsBoostSnapshot = new JsonObject();
     public static boolean enableAquaCosmetics = true;
     public static boolean showEquippedSkinIntegration = true;
     public static int uiAntialiasing = 2;
@@ -72,7 +74,8 @@ public final class TidalConfig {
         HUD_LAYOUTS.clear();
         CONFIG_PROFILES.clear();
         FAVORITE_MODS.clear();
-        fpsBoostEnabled = true;
+        fpsBoostEnabled = false;
+        fpsBoostSnapshot = new JsonObject();
         if (Files.exists(FILE)) {
             try (Reader reader = Files.newBufferedReader(FILE)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
@@ -99,6 +102,13 @@ public final class TidalConfig {
                 }
                 if (root.has("fpsBoostEnabled")) {
                     fpsBoostEnabled = root.get("fpsBoostEnabled").getAsBoolean();
+                }
+                if (root.has("fpsBoostSnapshot") && root.get("fpsBoostSnapshot").isJsonObject()) {
+                    fpsBoostSnapshot = root.getAsJsonObject("fpsBoostSnapshot").deepCopy();
+                } else if (fpsBoostEnabled) {
+                    // Older builds persisted the toggle without applying reversible settings.
+                    // Do not unexpectedly change a player's options on upgrade.
+                    fpsBoostEnabled = false;
                 }
                 if (root.has("enableAquaCosmetics")) {
                     enableAquaCosmetics = root.get("enableAquaCosmetics").getAsBoolean();
@@ -169,6 +179,7 @@ public final class TidalConfig {
             activeConfigProfile = CONFIG_PROFILES.keySet().iterator().next();
         }
         TidalTheme.apply(lightTheme, themeAccent);
+        TidalGlassFrostConfig.reload();
     }
 
     private static int aaQuality(int value) {
@@ -344,6 +355,10 @@ public final class TidalConfig {
         return new ArrayList<>(HUD_LAYOUTS.keySet());
     }
 
+    public static boolean isBuiltInHudLayout(String name) {
+        return BUILTIN_LAYOUTS.contains(name);
+    }
+
     public static List<String> configProfileNames() {
         return new ArrayList<>(CONFIG_PROFILES.keySet());
     }
@@ -369,8 +384,8 @@ public final class TidalConfig {
                 && profile.get("uiTextShadow").getAsBoolean();
         advancedDeveloperMode = profile.has("advancedDeveloperMode")
                 && profile.get("advancedDeveloperMode").getAsBoolean();
-        fpsBoostEnabled = !profile.has("fpsBoostEnabled")
-                || profile.get("fpsBoostEnabled").getAsBoolean();
+        TidalPerformanceEngine.setEnabled(Minecraft.getInstance(),
+                profile.has("fpsBoostEnabled") && profile.get("fpsBoostEnabled").getAsBoolean());
         enableAquaCosmetics = !profile.has("enableAquaCosmetics")
                 || profile.get("enableAquaCosmetics").getAsBoolean();
         showEquippedSkinIntegration = !profile.has("showEquippedSkinIntegration")
@@ -617,6 +632,7 @@ public final class TidalConfig {
             root.add("favoriteMods", favoriteMods);
             root.addProperty("advancedDeveloperMode", advancedDeveloperMode);
             root.addProperty("fpsBoostEnabled", fpsBoostEnabled);
+            root.add("fpsBoostSnapshot", fpsBoostSnapshot.deepCopy());
             root.addProperty("enableAquaCosmetics", enableAquaCosmetics);
             root.addProperty("showEquippedSkinIntegration", showEquippedSkinIntegration);
             root.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));

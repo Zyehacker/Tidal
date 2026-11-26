@@ -11,6 +11,8 @@
 
 package cc.tidal.tidal;
 
+import cc.tidal.tidal.graphine.GraphineSurface;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -163,8 +165,6 @@ final class TidalTitleScreen extends Screen {
                 (System.nanoTime() - openedAt) / (float) FADE_DURATION_NANOS);
         TidalUi.setFrameAlpha(fade);
         extractPanorama(graphics, delta);
-        graphics.fill(0, 0, width, height,
-                TidalUi.withAlpha(0x00070A12, Math.round(89 * fade)));
 
         Layout layout = calculateLayout();
         int centerX = width / 2;
@@ -175,7 +175,8 @@ final class TidalTitleScreen extends Screen {
         drawSpacedText(graphics, Minecraft.getInstance().font, "TIDAL",
                 centerX, layout.titleY, 0xFFFFFFFF, 1.6f, true);
 
-        TidalUi.drawAsset(graphics, "components/menu_card", layout.cardX, layout.cardY,
+        GraphineSurface.draw(graphics, GraphineSurface.SurfaceType.BRAND_CARD,
+                GraphineSurface.SurfaceState.NORMAL, layout.cardX, layout.cardY,
                 layout.cardWidth, layout.cardHeight);
         int cardLogoSize = Math.min(layout.cardLogoSize, Math.max(1, layout.cardHeight / 3));
         int contentHeight = cardLogoSize + layout.cardContentGap
@@ -321,20 +322,19 @@ final class TidalTitleScreen extends Screen {
         @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
                                                 int mouseY, float delta) {
+            boolean hovered = active && TidalUi.pointerHoveredOrFocused(
+                    this, mouseX, mouseY);
             hover = TidalMotion.approach(hover,
-                    active && isHoveredOrFocused() ? 1.0f : 0.0f, 14.0f);
-            String surface = icon == null
-                    ? "components/menu_button" : "components/menu_icon_button";
-            String hoveredSurface = icon == null
-                    ? "components/menu_button_hover" : "components/menu_icon_button_hover";
+                    hovered ? 1.0f : 0.0f, 14.0f);
             int surfaceAlpha = active ? 255 : 128;
-            TidalUi.drawAsset(graphics, surface, getX(), getY(), getWidth(), getHeight(),
-                    TidalUi.withAlpha(0xFFFFFFFF, surfaceAlpha));
-            if (active && hover > 0.01f) {
-                TidalUi.drawAsset(graphics, hoveredSurface, getX(), getY(),
-                        getWidth(), getHeight(), TidalUi.withAlpha(0xFFFFFFFF,
-                                Math.round(hover * 255)));
-            }
+            GraphineSurface.draw(graphics,
+                    icon == null
+                            ? GraphineSurface.SurfaceType.TITLE_BUTTON
+                            : GraphineSurface.SurfaceType.TITLE_ICON_BUTTON,
+                    hovered ? GraphineSurface.SurfaceState.HOVERED
+                            : active ? GraphineSurface.SurfaceState.NORMAL
+                            : GraphineSurface.SurfaceState.DISABLED,
+                    getX(), getY(), getWidth(), getHeight());
 
             if (icon != null) {
                 if (iconAvailable) {

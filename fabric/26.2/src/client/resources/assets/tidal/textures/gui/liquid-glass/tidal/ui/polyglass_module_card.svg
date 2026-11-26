@@ -1,9 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 812 64" width="812" height="64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 120" width="360" height="120" fill="none" aria-label="Glassmorphism Module Card">
   <defs>
-    <linearGradient id="rowSmooth" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1B1F2A"/>
-      <stop offset="100%" stop-color="#161922"/>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="glassBorder" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
     </linearGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="811" height="63" rx="8" fill="url(#rowSmooth)" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+  <g>
+    <rect x="1" y="1" width="358" height="118" rx="16" fill="#121620" fill-opacity="0.38"/>
+    <rect x="1" y="1" width="358" height="118" rx="16" fill="url(#glassSheen)"/>
+    <rect x="1" y="1" width="358" height="118" rx="16" fill="none" stroke="url(#glassBorder)" stroke-width="1"/>
+    
+  </g>
 </svg>

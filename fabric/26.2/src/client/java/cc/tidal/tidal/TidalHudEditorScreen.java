@@ -29,11 +29,17 @@ import java.util.Map;
 import java.util.Set;
 
 public final class TidalHudEditorScreen extends Screen {
-    private static final int PANEL_WIDTH = 320;
-    private static final int PANEL_HEIGHT = 520;
-    private static final int CONTENT_WIDTH = 296;
+    private static final int PANEL_WIDTH = 300;
+    private static final int PANEL_HEIGHT = 300;
+    private static final int MIN_PANEL_HEIGHT_WITH_FOOTER = 210;
+    private static final int CONTENT_WIDTH = 276;
     private static final int CONTROL_HEIGHT = 24;
-    private record PanelControl(AbstractWidget widget, int x, int y) {}
+    private static final int HEADER_ACTION_WIDTH = 44;
+    private static final int SECTION_TAB_Y = 82;
+    private static final int SECTION_TAB_HEIGHT = 24;
+    private static final int CONTENT_TOP = 110;
+    private enum PanelSection { ELEMENT, POSITION, STYLE, LAYOUT }
+    private record PanelControl(AbstractWidget widget, int x, int y, PanelSection section) {}
     private record ElementState(int x, int y, float scale, TidalModule.Anchor anchor,
                                 boolean normalizedPosition, float normalizedX, float normalizedY,
                                 boolean enabled, boolean locked,
@@ -75,6 +81,10 @@ public final class TidalHudEditorScreen extends Screen {
     private ElementState scaleGestureStart;
     private boolean panelPositionInitialized;
     private boolean compactLayout;
+    private PanelSection activeSection = PanelSection.ELEMENT;
+    private final float[] sectionHoverProgress = new float[PanelSection.values().length];
+    private final float[] sectionActiveProgress = new float[PanelSection.values().length];
+    private final float[] sectionPressProgress = new float[PanelSection.values().length];
     private int panelLayoutWidth = PANEL_WIDTH;
     private int contentWidth = CONTENT_WIDTH;
     private int contentX = (PANEL_WIDTH - CONTENT_WIDTH) / 2;
@@ -99,6 +109,14 @@ public final class TidalHudEditorScreen extends Screen {
     private String gapLabel = "";
     private int gapLabelX;
     private int gapLabelY;
+    private boolean dragSelecting;
+    private int dragSelectStartX;
+    private int dragSelectStartY;
+    private int dragSelectEndX;
+    private int dragSelectEndY;
+    private boolean contextMenuOpen;
+    private int contextMenuX;
+    private int contextMenuY;
 
     public TidalHudEditorScreen(Screen parent) {
         super(Component.literal("Tidal HUD Editor"));
@@ -117,7 +135,7 @@ public final class TidalHudEditorScreen extends Screen {
         panelControls.clear();
         if (!panelPositionInitialized) {
             panelX = width - panelWidth() - 18;
-            panelY = 18;
+            panelY = Math.max(8, (height - expandedPanelHeight()) / 2);
             panelPositionInitialized = true;
         }
         clampPanelPosition();
@@ -125,7 +143,6 @@ public final class TidalHudEditorScreen extends Screen {
         contentWidth = Math.max(1, panelLayoutWidth - 24);
         contentX = (panelLayoutWidth - contentWidth) / 2;
         compactLayout = contentWidth < 244;
-        int layoutShift = compactLayout ? 30 : 0;
         int halfWidth = Math.max(1, (contentWidth - 8) / 2);
         collapseButton = addRenderableWidget(new TidalUi.ActionButton(
                 panelX + panelLayoutWidth - 34,
@@ -135,19 +152,22 @@ public final class TidalHudEditorScreen extends Screen {
                     if (panelCollapsed) panelScrollOffset = 0;
                     layoutPanelControls();
                 }));
+        collapseButton.setGlassComponent("hud-inspector-pill");
         undoButton = addRenderableWidget(new TidalUi.ActionButton(
-                panelX + panelLayoutWidth / 2 - 80,
-                panelY + 6, 76, 26, "Undo", TidalUi.ActionButton.Style.QUIET,
+                undoButtonX(),
+                panelY + 6, HEADER_ACTION_WIDTH, 26, "Undo", TidalUi.ActionButton.Style.QUIET,
                 this::undo));
+        undoButton.setGlassComponent("hud-inspector-pill");
         redoButton = addRenderableWidget(new TidalUi.ActionButton(
-                panelX + panelLayoutWidth / 2 + 4,
-                panelY + 6, 76, 26, "Redo", TidalUi.ActionButton.Style.QUIET,
+                redoButtonX(),
+                panelY + 6, HEADER_ACTION_WIDTH, 26, "Redo", TidalUi.ActionButton.Style.QUIET,
                 this::redo));
-        moduleButton = addControl(contentX, 58, contentWidth, "Selected",
-                TidalUi.ActionButton.Style.CENTERED, this::selectNext);
+        redoButton.setGlassComponent("hud-inspector-pill");
+        moduleButton = addControl(contentX, 52, contentWidth, "Selected",
+                TidalUi.ActionButton.Style.CENTERED, null, this::selectNext);
 
-        lockButton = addControl(contentX, 88, compactLayout ? contentWidth : halfWidth, "Lock",
-                TidalUi.ActionButton.Style.CENTERED, () -> {
+        lockButton = addControl(contentX, 114, compactLayout ? contentWidth : halfWidth, "Lock",
+                TidalUi.ActionButton.Style.CENTERED, PanelSection.ELEMENT, () -> {
                     ElementState before = captureState(selected);
                     selected.locked = !selected.locked;
                     recordEdit(selected, before);
@@ -155,8 +175,8 @@ public final class TidalHudEditorScreen extends Screen {
                     TidalConfig.save();
                 });
         visibilityButton = addControl(compactLayout ? contentX : contentX + halfWidth + 8,
-                compactLayout ? 118 : 88, compactLayout ? contentWidth : halfWidth, "Visibility",
-                TidalUi.ActionButton.Style.CENTERED, () -> {
+                compactLayout ? 144 : 114, compactLayout ? contentWidth : halfWidth,
+                "Visibility", TidalUi.ActionButton.Style.CENTERED, PanelSection.ELEMENT, () -> {
                     ElementState before = captureState(selected);
                     selected.enabled = !selected.enabled;
                     if (selected.enabled) TidalHud.placeInAvailableSpace(selected);
@@ -164,27 +184,27 @@ public final class TidalHudEditorScreen extends Screen {
                     updateLabels();
                     TidalConfig.save();
                 });
-        addControl(contentX, 118 + layoutShift, contentWidth, "Reset element",
-                TidalUi.ActionButton.Style.CENTERED, this::resetSelected);
-        anchorButton = addControl(contentX, 148 + layoutShift, contentWidth, "Anchor",
-                TidalUi.ActionButton.Style.CENTERED, this::nextAnchor);
+        addControl(contentX, compactLayout ? 174 : 144, contentWidth, "Reset position",
+                TidalUi.ActionButton.Style.CENTERED, PanelSection.ELEMENT, this::resetSelected);
+        anchorButton = addControl(contentX, compactLayout ? 204 : 174, contentWidth, "Anchor",
+                TidalUi.ActionButton.Style.CENTERED, PanelSection.ELEMENT, this::nextAnchor);
         scaleSlider = addRenderableWidget(new TidalUi.ValueSlider(
-                panelX + contentX, panelY + 190 + layoutShift,
+                panelX + contentX, panelY + 114,
                 contentWidth, CONTROL_HEIGHT, "Scale", "resize",
                 () -> Math.round(selected.scale * 100), value -> {
                     selected.scale = value / 100.0f;
                     clampSelection();
                     updateLabels();
                 }, 50, 200));
-        panelControls.add(new PanelControl(scaleSlider, contentX, 190 + layoutShift));
-        snapButton = addCheckControl(contentX, 220 + layoutShift, contentWidth,
-                "Grid", "grid_snap", TidalConfig.snapToGrid, () -> {
+        panelControls.add(new PanelControl(scaleSlider, contentX, 114, PanelSection.POSITION));
+        snapButton = addCheckControl(contentX, 144, contentWidth,
+                "Grid", "grid_snap", TidalConfig.snapToGrid, PanelSection.POSITION, () -> {
                     TidalConfig.snapToGrid = !TidalConfig.snapToGrid;
                     updateLabels();
                     TidalConfig.save();
                 });
-        backgroundToggle = addCheckControl(contentX, 264 + layoutShift, contentWidth,
-                "Background", "eye", selected.backgroundOpacity > 0, () -> {
+        backgroundToggle = addCheckControl(contentX, 114, contentWidth,
+                "Background", "eye", selected.backgroundOpacity > 0, PanelSection.STYLE, () -> {
                     Map<TidalModule, ElementState> before = captureSurfaceAppearanceStates();
                     selected.backgroundOpacity = selected.backgroundOpacity > 0 ? 0 : 86;
                     propagateSurfaceAppearance();
@@ -193,7 +213,7 @@ public final class TidalHudEditorScreen extends Screen {
                     updateLabels();
                 });
         styleControl = addRenderableWidget(new TidalUi.ChoiceStrip(panelX + contentX,
-                panelY + 294 + layoutShift, contentWidth, 44, "Corner style", "settings",
+                panelY + 144, contentWidth, 44, "Corner style", "settings",
                 List.of("Square", "Rounded"),
                 () -> selected.hudStyle == TidalModule.HudStyle.ROUNDED ? 1 : 0,
                 index -> {
@@ -204,101 +224,148 @@ public final class TidalHudEditorScreen extends Screen {
                     recordEdit(before);
                     TidalConfig.save();
                 }));
-        panelControls.add(new PanelControl(styleControl, contentX, 294 + layoutShift));
+        styleControl.setGlassComponent("hud-inspector-pill");
+        panelControls.add(new PanelControl(styleControl, contentX, 144, PanelSection.STYLE));
         opacitySlider = addRenderableWidget(new TidalUi.ValueSlider(panelX + contentX,
-                panelY + 342 + layoutShift, contentWidth, 32,
+                panelY + 192, contentWidth, 32,
                 "Background opacity", "eye",
                 () -> selected.backgroundOpacity,
                 value -> {
                     selected.backgroundOpacity = value;
                     propagateSurfaceAppearance();
                 }, 0, 100));
-        panelControls.add(new PanelControl(opacitySlider, contentX, 342 + layoutShift));
+        panelControls.add(new PanelControl(opacitySlider, contentX, 192, PanelSection.STYLE));
         layoutName = addRenderableWidget(new TidalUi.SearchField(font, panelX + contentX,
-                panelY + 390 + layoutShift, contentWidth, CONTROL_HEIGHT,
-                Component.literal("Layout name"), false, 4));
-        panelControls.add(new PanelControl(layoutName, contentX, 390 + layoutShift));
-        layoutName.setHint(Component.literal("Name this HUD layout"));
+                panelY + 132, contentWidth, CONTROL_HEIGHT,
+                Component.literal("New layout name"), false, 4));
+        panelControls.add(new PanelControl(layoutName, contentX, 132, PanelSection.LAYOUT));
+        layoutName.setHint(Component.literal("New layout name"));
         layoutName.setMaxLength(32);
         layoutName.setResponder(value -> layoutName.setError(false));
         int layoutControlWidth = Math.max(1, (contentWidth - 8) / 2);
-        layoutButton = addControl(contentX, 418 + layoutShift, layoutControlWidth, "Load",
-                TidalUi.ActionButton.Style.CENTERED, this::cycleLayout);
-        saveLayoutButton = addControl(contentX + layoutControlWidth + 8, 418 + layoutShift,
+        layoutButton = addControl(contentX, 162, layoutControlWidth, "Next layout",
+                TidalUi.ActionButton.Style.CENTERED, PanelSection.LAYOUT, this::cycleLayout);
+        saveLayoutButton = addControl(contentX + layoutControlWidth + 8, 162,
                 layoutControlWidth, "Save", TidalUi.ActionButton.Style.PRIMARY,
-                this::saveLayout);
-        renameLayoutButton = addControl(contentX, 450 + layoutShift,
+                PanelSection.LAYOUT, this::saveLayout);
+        renameLayoutButton = addControl(contentX, 192,
                 layoutControlWidth, "Rename", TidalUi.ActionButton.Style.CENTERED,
+                PanelSection.LAYOUT,
                 this::renameLayout);
-        deleteLayoutButton = addControl(contentX + layoutControlWidth + 8, 450 + layoutShift,
+        deleteLayoutButton = addControl(contentX + layoutControlWidth + 8, 192,
                 layoutControlWidth, "Delete", TidalUi.ActionButton.Style.DESTRUCTIVE,
+                PanelSection.LAYOUT,
                 this::deleteLayout);
         doneButton = addRenderableWidget(new TidalUi.ActionButton(panelX + contentX,
                 panelY + PANEL_HEIGHT - CONTROL_HEIGHT - 14, contentWidth, CONTROL_HEIGHT,
                 "Done", TidalUi.ActionButton.Style.CENTERED, this::onClose));
+        doneButton.setGlassComponent("hud-inspector-pill");
         layoutPanelControls();
         updateLabels();
     }
 
     private TidalUi.ActionButton addControl(int x, int y, int buttonWidth, String label,
                                             TidalUi.ActionButton.Style style, Runnable action) {
+        return addControl(x, y, buttonWidth, label, style, null, action);
+    }
+
+    private TidalUi.ActionButton addControl(int x, int y, int buttonWidth, String label,
+                                            TidalUi.ActionButton.Style style,
+                                            PanelSection section, Runnable action) {
         TidalUi.ActionButton button = new TidalUi.ActionButton(panelX + x, panelY + y, buttonWidth,
                 CONTROL_HEIGHT, label, style, action);
-        panelControls.add(new PanelControl(button, x, y));
+        button.setGlassComponent("hud-inspector-pill");
+        panelControls.add(new PanelControl(button, x, y, section));
         return addRenderableWidget(button);
     }
 
     private TidalUi.CheckOption addCheckControl(int x, int y, int controlWidth, String label,
-                                                String icon, boolean checked, Runnable action) {
+                                                String icon, boolean checked, PanelSection section,
+                                                Runnable action) {
         TidalUi.CheckOption control = new TidalUi.CheckOption(panelX + x, panelY + y,
                 controlWidth, CONTROL_HEIGHT, label, icon, checked, action);
-        panelControls.add(new PanelControl(control, x, y));
+        control.setGlassComponent("hud-inspector-pill");
+        panelControls.add(new PanelControl(control, x, y, section));
         return addRenderableWidget(control);
     }
 
     private void layoutPanelControls() {
-        int panelHeight = Math.min(PANEL_HEIGHT, Math.max(1, height - 16));
-        int bodyTop = 48;
-        int bodyBottom = panelHeight - CONTROL_HEIGHT - 22;
-        int maxScroll = Math.max(0, 474 + (compactLayout ? 30 : 0) - bodyBottom);
+        int panelHeight = expandedPanelHeight();
+        int bodyTop = CONTENT_TOP;
+        int bodyBottom = panelBodyBottom(panelHeight);
+        int maxScroll = maxPanelScroll(panelHeight);
         panelScrollOffset = clamp(panelScrollOffset, 0, maxScroll);
         for (PanelControl control : panelControls) {
-            int y = panelY + control.y - panelScrollOffset;
+            int offset = control.section == null ? 0 : panelScrollOffset;
+            int y = panelY + control.y - offset;
             control.widget.setPosition(panelX + control.x, y);
-            control.widget.visible = !panelCollapsed
-                    && y >= panelY + bodyTop
+            boolean inRegion = control.section == null
+                    ? y >= panelY + 48
+                    && y + control.widget.getHeight() <= panelY + CONTENT_TOP
+                    : y >= panelY + bodyTop
                     && y + control.widget.getHeight() <= panelY + bodyBottom;
+            control.widget.visible = !panelCollapsed
+                    && (control.section == null || control.section == activeSection)
+                    && inRegion;
         }
         panelLayoutWidth = panelWidth();
         collapseButton.setPosition(panelX + panelLayoutWidth - 34, panelY + 8);
         collapseButton.setMessage(Component.literal(panelCollapsed ? "Expand" : "Collapse"));
         collapseButton.highlighted = panelCollapsed;
         collapseButton.visible = true;
-        undoButton.setPosition(panelX + panelLayoutWidth / 2 - 80, panelY + 6);
-        redoButton.setPosition(panelX + panelLayoutWidth / 2 + 4, panelY + 6);
+        undoButton.setPosition(undoButtonX(), panelY + 6);
+        redoButton.setPosition(redoButtonX(), panelY + 6);
         undoButton.visible = !panelCollapsed;
         redoButton.visible = !panelCollapsed;
         doneButton.setPosition(panelX + contentX,
                 panelY + panelHeight - CONTROL_HEIGHT - 14);
         doneButton.setWidth(contentWidth);
-        doneButton.visible = !panelCollapsed;
+        doneButton.visible = !panelCollapsed
+                && panelHeight >= MIN_PANEL_HEIGHT_WITH_FOOTER;
         undoButton.active = !undoHistory.isEmpty();
         redoButton.active = !redoHistory.isEmpty();
     }
 
+    private int undoButtonX() {
+        return panelX + panelLayoutWidth - 34 - 4 - HEADER_ACTION_WIDTH * 2 - 4;
+    }
+
+    private int redoButtonX() {
+        return undoButtonX() + HEADER_ACTION_WIDTH + 4;
+    }
+
+    private int maxPanelScroll(int panelHeight) {
+        int bodyBottom = panelBodyBottom(panelHeight);
+        return Math.max(0, sectionContentBottom() - bodyBottom);
+    }
+
+    private int panelBodyBottom(int panelHeight) {
+        return panelHeight < MIN_PANEL_HEIGHT_WITH_FOOTER
+                ? panelHeight - 12 : panelHeight - CONTROL_HEIGHT - 22;
+    }
+
+    private int expandedPanelHeight() {
+        return Math.min(PANEL_HEIGHT, Math.max(1, height - 16));
+    }
+
+    private int sectionContentBottom() {
+        return switch (activeSection) {
+            case ELEMENT -> compactLayout ? 228 : 198;
+            case POSITION -> 168;
+            case STYLE -> 224;
+            case LAYOUT -> 216;
+        };
+    }
+
     private void clampPanelPosition() {
         int renderedWidth = panelWidth();
-        int renderedHeight = Math.min(PANEL_HEIGHT, Math.max(1, height - 16));
+        int renderedHeight = expandedPanelHeight();
         panelX = clamp(panelX, 8, Math.max(8, width - renderedWidth - 8));
         panelY = clamp(panelY, 8, Math.max(8, height - renderedHeight - 8));
     }
 
     private int panelWidth() {
         return Math.min(PANEL_WIDTH, Math.max(1, width - 16));
-    }
-
-    private int layoutShift() {
-        return compactLayout ? 30 : 0;
     }
 
     private void resetSelected() {
@@ -403,10 +470,13 @@ public final class TidalHudEditorScreen extends Screen {
                 "Anchor  " + TidalUi.displayName(selected.anchor)));
         lockButton.setMessage(Component.literal(selected.locked ? "Locked" : "Unlocked"));
         backgroundToggle.setChecked(selected.backgroundOpacity > 0);
-        layoutButton.setMessage(Component.literal(TidalConfig.activeHudLayout));
+        layoutButton.setMessage(Component.literal("Next layout"));
         saveLayoutButton.setMessage(Component.literal("Save"));
         renameLayoutButton.setMessage(Component.literal("Rename"));
         deleteLayoutButton.setMessage(Component.literal("Delete"));
+        boolean customLayout = !TidalConfig.isBuiltInHudLayout(TidalConfig.activeHudLayout);
+        renameLayoutButton.active = customLayout;
+        deleteLayoutButton.active = customLayout;
         if (undoButton != null) {
             undoButton.active = !undoHistory.isEmpty();
             redoButton.active = !redoHistory.isEmpty();
@@ -626,6 +696,50 @@ public final class TidalHudEditorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (contextMenuOpen) {
+            if (event.button() == 0) {
+                int menuWidth = 136;
+                int itemHeight = 26;
+                int action = (int) ((event.y() - contextMenuY) / itemHeight);
+                if (event.x() >= contextMenuX && event.x() < contextMenuX + menuWidth
+                        && action >= 0 && action < 5) {
+                    switch (action) {
+                        case 0 -> selectAll();
+                        case 1 -> clearSelection();
+                        case 2 -> lockSelection();
+                        case 3 -> hideSelection();
+                        case 4 -> resetSelection();
+                    }
+                }
+            }
+            contextMenuOpen = false;
+            if (event.button() == 0) return true;
+        }
+        if (event.button() == 1) {
+            TidalModule hit = findEnabledElement(event.x(), event.y());
+            boolean outsidePanel = event.x() < panelX || event.x() > panelX + panelWidth()
+                    || event.y() < panelY || event.y() > panelY + expandedPanelHeight();
+            if (hit == null && !contains(selected, event.x(), event.y()) && outsidePanel) {
+                dragSelecting = true;
+                dragSelectStartX = dragSelectEndX = (int) event.x();
+                dragSelectStartY = dragSelectEndY = (int) event.y();
+                selection.clear();
+                updateLabels();
+                return true;
+            }
+            if (hit != null) {
+                if (!selection.contains(hit)) {
+                    selection.clear();
+                    selection.add(hit);
+                    selected = hit;
+                }
+                contextMenuOpen = true;
+                contextMenuX = (int) event.x();
+                contextMenuY = (int) event.y();
+                updateLabels();
+                return true;
+            }
+        }
         if (event.button() == 0 && scaleSlider.visible
                 && scaleSlider.isMouseOver(event.x(), event.y())) {
             TidalSounds.playClick(scaleSlider);
@@ -638,11 +752,19 @@ public final class TidalHudEditorScreen extends Screen {
         if (event.button() == 0) {
             clampSelection();
             clampPanelPosition();
-            int panelHeight = panelCollapsed ? 42 : Math.min(PANEL_HEIGHT, height - 16);
+            int panelHeight = panelCollapsed ? 42 : expandedPanelHeight();
             int panelWidth = panelWidth();
             boolean inPanel = event.x() >= panelX && event.x() <= panelX + panelWidth
                     && event.y() >= panelY && event.y() <= panelY + panelHeight;
             boolean inHeader = inPanel && event.y() <= panelY + 40;
+            int clickedTab = panelCollapsed ? -1 : sectionTabAt(event.x(), event.y());
+            if (clickedTab >= 0) {
+                sectionPressProgress[clickedTab] = 1.0f;
+                activeSection = PanelSection.values()[clickedTab];
+                panelScrollOffset = 0;
+                layoutPanelControls();
+                return true;
+            }
             if (inHeader && !collapseButton.isMouseOver(event.x(), event.y())
                     && !undoButton.isMouseOver(event.x(), event.y())
                     && !redoButton.isMouseOver(event.x(), event.y())) {
@@ -698,6 +820,11 @@ public final class TidalHudEditorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+        if (dragSelecting && event.button() == 0) {
+            dragSelectEndX = (int) event.x();
+            dragSelectEndY = (int) event.y();
+            return true;
+        }
         if (panelDragging && event.button() == 0) {
             panelX = (int) Math.round(event.x() - panelDragOffsetX);
             panelY = (int) Math.round(event.y() - panelDragOffsetY);
@@ -745,6 +872,30 @@ public final class TidalHudEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (dragSelecting && event.button() == 0) {
+            dragSelecting = false;
+            dragSelectEndX = (int) event.x();
+            dragSelectEndY = (int) event.y();
+            int left = Math.min(dragSelectStartX, dragSelectEndX);
+            int top = Math.min(dragSelectStartY, dragSelectEndY);
+            int right = Math.max(dragSelectStartX, dragSelectEndX);
+            int bottom = Math.max(dragSelectStartY, dragSelectEndY);
+            selection.clear();
+            for (TidalModule module : TidalModules.all()) {
+                if (!module.enabled || !module.implemented
+                        || module.group != TidalModule.Group.HUD) continue;
+                int x = TidalHud.x(module, width);
+                int y = TidalHud.y(module, height);
+                int elementRight = x + TidalHud.width(module);
+                int elementBottom = y + TidalHud.height(module);
+                if (elementRight >= left && x <= right
+                        && elementBottom >= top && y <= bottom) selection.add(module);
+            }
+            if (!selection.isEmpty()) selected = selection.iterator().next();
+            updateLabels();
+            TidalConfig.save();
+            return true;
+        }
         if (panelDragging && event.button() == 0) {
             panelDragging = false;
             return true;
@@ -782,16 +933,82 @@ public final class TidalHudEditorScreen extends Screen {
         return super.mouseReleased(event);
     }
 
+    private void selectAll() {
+        selection.clear();
+        for (TidalModule module : TidalModules.all()) {
+            if (module.implemented && module.group == TidalModule.Group.HUD
+                    && module.enabled) selection.add(module);
+        }
+        if (!selection.isEmpty()) selected = selection.iterator().next();
+        updateLabels();
+    }
+
+    private void clearSelection() {
+        selection.clear();
+        updateLabels();
+    }
+
+    private void lockSelection() {
+        for (TidalModule module : selection) module.locked = !module.locked;
+        TidalConfig.save();
+        updateLabels();
+    }
+
+    private void hideSelection() {
+        for (TidalModule module : selection) module.enabled = false;
+        TidalConfig.save();
+        updateLabels();
+    }
+
+    private void resetSelection() {
+        for (TidalModule module : selection) {
+            TidalHud.setPosition(module, 12, 12, width, height);
+            module.scale = 1.0f;
+        }
+        TidalConfig.save();
+        updateLabels();
+    }
+
+    @Override
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        boolean control = InputConstants.isKeyDown(minecraft.getWindow(),
+                GLFW.GLFW_KEY_LEFT_CONTROL)
+                || InputConstants.isKeyDown(minecraft.getWindow(),
+                GLFW.GLFW_KEY_RIGHT_CONTROL);
+        if (control && event.key() == GLFW.GLFW_KEY_A) {
+            selectAll();
+            return true;
+        }
+        if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+            if (contextMenuOpen) {
+                contextMenuOpen = false;
+                return true;
+            }
+            clearSelection();
+            return true;
+        }
+        if (event.key() == GLFW.GLFW_KEY_DELETE) {
+            hideSelection();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount,
                                  double verticalAmount) {
-        int panelHeight = panelCollapsed ? 42 : Math.min(PANEL_HEIGHT, height - 16);
+        int panelHeight = panelCollapsed ? 42 : expandedPanelHeight();
         int panelWidth = panelWidth();
         if (!panelCollapsed && mouseX >= panelX && mouseX <= panelX + panelWidth
                 && mouseY >= panelY && mouseY <= panelY + panelHeight) {
-            panelScrollOffset = Math.max(0,
-                    panelScrollOffset + (verticalAmount < 0 ? 24 : -24));
-            layoutPanelControls();
+            int bodyTop = panelY + CONTENT_TOP;
+            int bodyBottom = panelY + panelBodyBottom(panelHeight);
+            if (mouseY >= bodyTop && mouseY <= bodyBottom) {
+                int maxScroll = maxPanelScroll(panelHeight);
+                panelScrollOffset = clamp(panelScrollOffset
+                        + (verticalAmount < 0 ? 24 : -24), 0, maxScroll);
+                layoutPanelControls();
+            }
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
@@ -834,8 +1051,8 @@ public final class TidalHudEditorScreen extends Screen {
     private boolean handleContains(double mouseX, double mouseY) {
         int right = TidalHud.x(selected, width) + TidalHud.width(selected);
         int bottom = TidalHud.y(selected, height) + TidalHud.height(selected);
-        return mouseX >= right - 7 && mouseX <= right + 3
-                && mouseY >= bottom - 7 && mouseY <= bottom + 3;
+        return mouseX >= right - 12 && mouseX <= right
+                && mouseY >= bottom - 12 && mouseY <= bottom;
     }
 
     private void snapToEdges(TidalModule moving, int proposedX, int proposedY) {
@@ -891,35 +1108,37 @@ public final class TidalHudEditorScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
-        TidalMotion.beginFrame();
-        graphics.fill(12, 12, Math.max(12, width - 12), Math.max(12, height - 12),
-                TidalUi.withAlpha(TidalTheme.BACKGROUND, 0x7A));
         clampSelection();
         clampPanelPosition();
         TidalHud.renderEditorPreview(graphics, selected);
 
         int panelWidth = panelWidth();
-        int panelHeight = panelCollapsed ? 42 : Math.min(PANEL_HEIGHT, height - 16);
-        if (panelCollapsed) {
-            TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight,
-                    TidalTheme.SURFACE, TidalTheme.Radius.PANEL);
-        } else {
-            TidalUi.drawAsset(graphics, "tidal/ui/polyglass_hud_studio_drawer",
-                    panelX, panelY, panelWidth, panelHeight);
-        }
-        TidalUi.strongLabel(graphics, font, "HUD EDIT MODE", panelX + 12, panelY + 10,
+        int panelHeight = panelCollapsed ? 42 : expandedPanelHeight();
+        TidalUi.drawAsset(graphics, "tidal/ui/polyglass_hud_studio_drawer",
+                panelX, panelY, panelWidth, panelHeight, 0xFFFFFFFF,
+                "hud-inspector-drawer", false, false, false);
+        drawPanelScrollbar(graphics, panelWidth, panelHeight);
+        TidalUi.strongLabel(graphics, font, "HUD EDITOR", panelX + 12, panelY + 10,
                 TidalUi.PRIMARY);
         if (!panelCollapsed) {
             TidalUi.label(graphics, font, panelDragging ? "Drag panel to reposition"
                             : dragging ? "Release to place"
                             : resizing ? "Release to finish resizing"
-                            : "Shift-click multi-select · drag to move · corner resizes",
+                            : "Shift-click to group · drag to move",
                     panelX + 12, panelY + 35, TidalUi.SECONDARY);
-            TidalUi.label(graphics, font, "ELEMENT", panelX + 12, panelY + 48,
-                    TidalUi.MUTED);
-            drawInspectorSection(graphics, "POSITION & SCALE", 174 + layoutShift(), panelHeight);
-            drawInspectorSection(graphics, "STYLE", 248 + layoutShift(), panelHeight);
-            drawInspectorSection(graphics, "LAYOUT", 378 + layoutShift(), panelHeight);
+            drawSectionTabs(graphics, mouseX, mouseY);
+            if (activeSection == PanelSection.LAYOUT) {
+                int labelY = panelY + 114 - panelScrollOffset;
+                int bodyBottom = panelY + panelBodyBottom(panelHeight);
+                if (labelY >= panelY + CONTENT_TOP
+                        && labelY + font.lineHeight <= bodyBottom) {
+                    TidalUi.label(graphics, font,
+                            TidalUi.fitText(font, "Active layout · " + TidalConfig.activeHudLayout,
+                                    contentWidth),
+                            panelX + contentX, labelY, TidalUi.SECONDARY);
+                }
+            }
+
         }
 
         super.extractRenderState(graphics, mouseX, mouseY, delta);
@@ -928,20 +1147,30 @@ public final class TidalHudEditorScreen extends Screen {
             int selectionY = TidalHud.y(module, height);
             TidalUi.drawAsset(graphics, "borders/focus-ring-r7",
                     selectionX - 2, selectionY - 2, TidalHud.width(module) + 4,
-                    TidalHud.height(module) + 4);
+                    TidalHud.height(module) + 4,
+                    TidalUi.withAlpha(TidalTheme.ACCENT,
+                            dragging ? Math.round(TidalConfig.hudDragOpacity * 255) : 230),
+                    "hud-selection", false, false, false);
+        }
+        boolean pointerOverPanel = mouseX >= panelX && mouseX <= panelX + panelWidth
+                && mouseY >= panelY && mouseY <= panelY + panelHeight;
+        TidalModule hovered = pointerOverPanel ? null : findEnabledElement(mouseX, mouseY);
+        if (hovered != null && !selection.contains(hovered)) {
+            int hoveredX = TidalHud.x(hovered, width);
+            int hoveredY = TidalHud.y(hovered, height);
+            TidalUi.drawAsset(graphics, "borders/focus-ring-r7",
+                    hoveredX - 2, hoveredY - 2, TidalHud.width(hovered) + 4,
+                    TidalHud.height(hovered) + 4);
         }
 
         int x = TidalHud.x(selected, width);
         int y = TidalHud.y(selected, height);
         int right = x + TidalHud.width(selected);
         int bottom = y + TidalHud.height(selected);
-        if (guideX >= 0) graphics.fill(guideX, 0, guideX + 1, height,
-                TidalUi.withAlpha(TidalTheme.ACCENT, 100));
-        if (guideY >= 0) graphics.fill(0, guideY, width, guideY + 1,
-                TidalUi.withAlpha(TidalTheme.ACCENT, 100));
-        String resizeKnob = resizing ? "controls/knob-pressed"
-                : handleContains(mouseX, mouseY) ? "controls/knob-hover" : "controls/knob-normal";
-        TidalUi.drawAsset(graphics, resizeKnob, right - 5, bottom - 5, 9, 9);
+        if (resizing || handleContains(mouseX, mouseY)) {
+            String resizeKnob = resizing ? "controls/knob-pressed" : "controls/knob-hover";
+            TidalUi.drawAsset(graphics, resizeKnob, right - 10, bottom - 10, 8, 8);
+        }
         if (!gapLabel.isEmpty()) {
             int labelWidth = font.width(gapLabel) + 16;
             TidalUi.panel(graphics, gapLabelX, gapLabelY, labelWidth, 20,
@@ -949,15 +1178,138 @@ public final class TidalHudEditorScreen extends Screen {
             TidalUi.label(graphics, font, gapLabel, gapLabelX + 8, gapLabelY + 6,
                     TidalTheme.PRIMARY);
         }
+        if (dragSelecting) {
+            int left = Math.min(dragSelectStartX, dragSelectEndX);
+            int top = Math.min(dragSelectStartY, dragSelectEndY);
+            int dragRight = Math.max(dragSelectStartX, dragSelectEndX);
+            int dragBottom = Math.max(dragSelectStartY, dragSelectEndY);
+            graphics.fill(left, top, dragRight, top + 1, TidalTheme.ACCENT);
+            graphics.fill(left, dragBottom - 1, dragRight, dragBottom, TidalTheme.ACCENT);
+            graphics.fill(left, top, left + 1, dragBottom, TidalTheme.ACCENT);
+            graphics.fill(dragRight - 1, top, dragRight, dragBottom, TidalTheme.ACCENT);
+            graphics.fill(left + 1, top + 1, dragRight - 1, dragBottom - 1,
+                    TidalUi.withAlpha(TidalTheme.ACCENT, 24));
+        }
+        if (contextMenuOpen) {
+            int menuWidth = 136;
+            int itemHeight = 26;
+            TidalUi.drawAsset(graphics, "tidal/ui/polyglass_card",
+                    contextMenuX, contextMenuY, menuWidth, itemHeight * 5,
+                    0xFFFFFFFF, "hud-context-menu", false, false, false);
+            String[] items = {"Select all", "Clear selection", "Toggle lock",
+                    "Hide selected", "Reset position"};
+            for (int i = 0; i < items.length; i++) {
+                int itemY = contextMenuY + i * itemHeight;
+                boolean menuHovered = mouseX >= contextMenuX
+                        && mouseX < contextMenuX + menuWidth
+                        && mouseY >= itemY && mouseY < itemY + itemHeight;
+                if (menuHovered) graphics.fill(contextMenuX + 4, itemY + 2,
+                        contextMenuX + menuWidth - 4, itemY + itemHeight - 2,
+                        TidalUi.withAlpha(TidalTheme.ACCENT, 48));
+                TidalUi.label(graphics, font, items[i],
+                        contextMenuX + 10, itemY + 8, TidalUi.PRIMARY);
+            }
+        }
+        String selectionHint = "Ctrl+A select all · Esc clear · Del hide";
+        int hintWidth = Math.min(Math.max(1, width - 16), font.width(selectionHint) + 16);
+        int hintX = 8;
+        int hintY = height - 28;
+        TidalUi.panel(graphics, hintX, hintY, hintWidth, 20,
+                TidalUi.withAlpha(TidalTheme.BACKGROUND, 224), 6);
+        TidalUi.label(graphics, font, selectionHint,
+                hintX + 8, hintY + 6, TidalTheme.SECONDARY);
+        if (TidalModules.all().stream().noneMatch(module ->
+                module.implemented && module.group == TidalModule.Group.HUD
+                        && module.enabled)) {
+            TidalUi.centeredLabel(graphics, font, "No HUD elements enabled",
+                    width / 2, height / 2 - 18, TidalUi.SECONDARY);
+            TidalUi.centeredLabel(graphics, font, "Enable an element in Modules",
+                    width / 2, height / 2 + 4, TidalUi.MUTED);
+        }
     }
 
-    private void drawInspectorSection(GuiGraphicsExtractor graphics, String title, int y,
-                                      int panelHeight) {
-        int visibleY = panelY + y - panelScrollOffset;
-        if (visibleY < panelY + 48
-                || visibleY + font.lineHeight
-                > panelY + panelHeight - CONTROL_HEIGHT - 22) return;
-        TidalUi.label(graphics, font, title, panelX + 12, visibleY, TidalUi.MUTED);
+    @Override
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+                                  float delta) {
+        if (minecraft.level == null) {
+            super.extractBackground(graphics, mouseX, mouseY, delta);
+            return;
+        }
+        // The world remains visible; the HUD editor surface provides the only glass tint.
+        minecraft.gui.hud.extractDeferredSubtitles();
+    }
+
+    private int sectionTabWidth() {
+        return Math.max(1, (contentWidth - 12) / PanelSection.values().length);
+    }
+
+    private int sectionTabAt(double mouseX, double mouseY) {
+        int tabY = panelY + SECTION_TAB_Y;
+        if (mouseY < tabY || mouseY >= tabY + SECTION_TAB_HEIGHT) return -1;
+        int offsetX = (int) mouseX - panelX - contentX;
+        if (offsetX < 0 || offsetX >= contentWidth) return -1;
+        int stride = sectionTabWidth() + 4;
+        int index = offsetX / stride;
+        return index < PanelSection.values().length && offsetX % stride < sectionTabWidth()
+                ? index : -1;
+    }
+
+    private void drawSectionTabs(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        String[] labels = {"Element", "Position", "Style", "Layouts"};
+        int tabWidth = sectionTabWidth();
+        int tabY = panelY + SECTION_TAB_Y;
+        int activeIndex = activeSection.ordinal();
+        for (int i = 0; i < labels.length; i++) {
+            int tabX = panelX + contentX + i * (tabWidth + 4);
+            boolean active = i == activeIndex;
+            boolean hovered = mouseX >= tabX && mouseX < tabX + tabWidth
+                    && mouseY >= tabY && mouseY < tabY + SECTION_TAB_HEIGHT;
+            int color = active ? TidalUi.PRIMARY
+                    : hovered ? TidalUi.SECONDARY : TidalUi.LABEL;
+            sectionHoverProgress[i] = TidalMotion.approach(sectionHoverProgress[i],
+                    hovered ? 1.0f : 0.0f, 14.0f);
+            sectionActiveProgress[i] = TidalMotion.approach(sectionActiveProgress[i],
+                    active ? 1.0f : 0.0f, 12.0f);
+            sectionPressProgress[i] = TidalMotion.approach(sectionPressProgress[i],
+                    0.0f, 22.0f);
+            if (sectionActiveProgress[i] > 0.01f) {
+                TidalUi.drawAsset(graphics, "tidal/ui/nav_pill_active", tabX,
+                        tabY + 1, tabWidth, SECTION_TAB_HEIGHT - 2,
+                        TidalUi.withAlpha(0xFFFFFFFF,
+                                Math.round(sectionActiveProgress[i] * 255)),
+                        "hud-inspector-pill", active, hovered,
+                        sectionPressProgress[i] > 0.01f);
+            }
+            if (!active && (sectionHoverProgress[i] > 0.01f
+                    || sectionPressProgress[i] > 0.01f)) {
+                String texture = sectionPressProgress[i] > 0.01f
+                        ? "components/button_pressed" : "components/button_hover";
+                TidalUi.drawAsset(graphics, texture, tabX, tabY + 1, tabWidth,
+                        SECTION_TAB_HEIGHT - 2,
+                        TidalUi.withAlpha(0xFFFFFFFF, Math.round(Math.max(
+                                sectionHoverProgress[i], sectionPressProgress[i]) * 180)),
+                        "hud-inspector-pill", active, true,
+                        sectionPressProgress[i] > 0.01f);
+            }
+            TidalUi.centeredLabel(graphics, font, labels[i], tabX + tabWidth / 2,
+                    tabY + 7, color);
+        }
+    }
+
+    private void drawPanelScrollbar(GuiGraphicsExtractor graphics, int panelWidth,
+                                    int panelHeight) {
+        int maxScroll = maxPanelScroll(panelHeight);
+        int trackTop = panelY + CONTENT_TOP;
+        int trackHeight = panelBodyBottom(panelHeight) - CONTENT_TOP;
+        if (maxScroll == 0 || trackHeight <= 0) return;
+        int thumbHeight = Math.min(trackHeight,
+                Math.max(14, trackHeight * trackHeight / (trackHeight + maxScroll)));
+        int thumbY = trackTop + (trackHeight - thumbHeight)
+                * panelScrollOffset / maxScroll;
+        int x = panelX + panelWidth - 5;
+        graphics.fill(x, trackTop, x + 2, trackTop + trackHeight,
+                TidalUi.withAlpha(TidalUi.SECONDARY, 70));
+        graphics.fill(x, thumbY, x + 2, thumbY + thumbHeight, TidalUi.ACCENT);
     }
 
     @Override

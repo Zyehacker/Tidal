@@ -13,6 +13,9 @@ package cc.tidal.tidal;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import cc.tidal.tidal.mixin.KeyMappingAccessor;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 
 import java.util.Arrays;
 import java.util.List;
@@ -27,8 +30,9 @@ public final class TidalHud {
     private static final int HORIZONTAL_PADDING = 8;
     private static final int LABEL_GAP = 6;
     private static final int PANEL_HEIGHT = 22;
-    private static final int KEYSTROKES_WIDTH = 80;
-    private static final int KEYSTROKES_HEIGHT = 102;
+    private static final int KEYSTROKES_WIDTH = 84;
+    private static final int KEYSTROKES_HEIGHT = 106;
+    private static final float[] KEY_PRESS_PROGRESS = new float[7];
     private static final int[] SEEN_SURFACE_GROUPS = new int[MODULES.size()];
     private TidalHud() {}
 
@@ -136,27 +140,41 @@ public final class TidalHud {
         pose.pushMatrix();
         pose.translate(x, y);
         pose.scale(module.scale, module.scale);
-        drawKey(graphics, client, module, "W", 28, 0, 24, 24, TidalData.KEY_W);
-        drawKey(graphics, client, module, "A", 0, 28, 24, 24, TidalData.KEY_A);
-        drawKey(graphics, client, module, "S", 28, 28, 24, 24, TidalData.KEY_S);
-        drawKey(graphics, client, module, "D", 56, 28, 24, 24, TidalData.KEY_D);
-        drawMouseKey(graphics, client, module, "LMB", 0, 56, 38, 26, 0);
-        drawMouseKey(graphics, client, module, "RMB", 42, 56, 38, 26, 1);
-        drawKey(graphics, client, module, "SPACE", 0, 86, 80, 16, TidalData.KEY_SPACE);
+        drawKey(graphics, client, module, keyLabel(client.options.keyUp),
+                30, 0, 24, 24, TidalData.KEY_W);
+        drawKey(graphics, client, module, keyLabel(client.options.keyLeft),
+                2, 30, 24, 24, TidalData.KEY_A);
+        drawKey(graphics, client, module, keyLabel(client.options.keyDown),
+                30, 30, 24, 24, TidalData.KEY_S);
+        drawKey(graphics, client, module, keyLabel(client.options.keyRight),
+                58, 30, 24, 24, TidalData.KEY_D);
+        drawMouseKey(graphics, client, module, "LMB", 2, 60, 38, 24, 0);
+        drawMouseKey(graphics, client, module, "RMB", 44, 60, 38, 24, 1);
+        drawKey(graphics, client, module, keyLabel(client.options.keyJump),
+                2, 90, 80, 16, TidalData.KEY_SPACE);
         pose.popMatrix();
+    }
+
+    private static String keyLabel(KeyMapping mapping) {
+        InputConstants.Key key = ((KeyMappingAccessor) (Object) mapping).tidal$getKey();
+        if (key == null) return "—";
+        String label = key.getDisplayName().getString();
+        if (label == null || label.isBlank()) return "—";
+        return label.length() <= 6 ? label : label.substring(0, 6);
     }
 
     private static void drawKey(GuiGraphicsExtractor graphics, Minecraft client,
                                 TidalModule module, String label, int x, int y,
                                 int width, int height, int key) {
         boolean pressed = TidalData.inputDown(key);
-        int color = pressed ? module.accentColor
-                : TidalUi.withOpacity(module.backgroundColor,
-                Math.max(0.35f, module.backgroundOpacity / 100.0f));
-        TidalUi.panel(graphics, x, y, width, height, color, 4);
+        int index = Integer.numberOfTrailingZeros(key);
+        KEY_PRESS_PROGRESS[index] = TidalMotion.approach(KEY_PRESS_PROGRESS[index],
+                pressed ? 1.0f : 0.0f, 18.0f);
+        float progress = KEY_PRESS_PROGRESS[index];
+        drawKeySurface(graphics, module, x, y, width, height, progress);
         TidalUi.centeredLabel(graphics, client.font, label, x + width / 2,
                 y + (height - client.font.lineHeight) / 2,
-                pressed ? TidalTheme.PRIMARY : module.textColor);
+                progress > 0.5f ? TidalTheme.PRIMARY : module.textColor);
     }
 
     private static void drawMouseKey(GuiGraphicsExtractor graphics, Minecraft client,
@@ -164,15 +182,23 @@ public final class TidalHud {
                                      int width, int height, int button) {
         int key = button == 0 ? TidalData.KEY_LMB : TidalData.KEY_RMB;
         boolean pressed = TidalData.inputDown(key);
-        int color = pressed ? module.accentColor
-                : TidalUi.withOpacity(module.backgroundColor,
-                Math.max(0.35f, module.backgroundOpacity / 100.0f));
-        TidalUi.panel(graphics, x, y, width, height, color, 4);
-        int textColor = pressed ? TidalTheme.PRIMARY : module.textColor;
+        int index = Integer.numberOfTrailingZeros(key);
+        KEY_PRESS_PROGRESS[index] = TidalMotion.approach(KEY_PRESS_PROGRESS[index],
+                pressed ? 1.0f : 0.0f, 18.0f);
+        float progress = KEY_PRESS_PROGRESS[index];
+        drawKeySurface(graphics, module, x, y, width, height, progress);
+        int textColor = progress > 0.5f ? TidalTheme.PRIMARY : module.textColor;
         TidalUi.centeredLabel(graphics, client.font, label, x + width / 2, y + 2, textColor);
         TidalUi.centeredLabel(graphics, client.font,
                 TidalData.clicksPerSecond(button) + " CPS",
                 x + width / 2, y + 13, textColor);
+    }
+
+    private static void drawKeySurface(GuiGraphicsExtractor graphics, TidalModule module,
+                                       int x, int y, int width, int height, float progress) {
+        TidalUi.drawAsset(graphics, "tidal/ui/polyglass_card", x, y, width, height,
+                TidalUi.withAlpha(0xFFFFFFFF, glassOpacity(module)),
+                "keystroke-key", progress > 0.01f, false, false);
     }
 
     private static void drawMergedSurfaces(GuiGraphicsExtractor graphics, Minecraft client,
@@ -221,23 +247,27 @@ public final class TidalHud {
 
     private static boolean isSurfaceVisible(TidalModule module, TidalModule preview) {
         return module.implemented && module.group == TidalModule.Group.HUD
+                && !module.id.equals("keystrokes")
                 && (module.enabled || module == preview);
     }
 
     private static void drawBackground(GuiGraphicsExtractor graphics, TidalModule module,
                                        int width, int height) {
         float opacity = module.backgroundOpacity / 100.0f;
-        int background = TidalUi.withOpacity(module.backgroundColor, opacity);
         switch (module.hudStyle) {
             case MINIMAL, TRANSPARENT -> {
             }
-            case SUBTLE -> TidalUi.panel(graphics, 0, 0, width, height,
-                    TidalUi.withOpacity(module.backgroundColor, opacity * 0.55f), 4);
-            case ROUNDED -> TidalUi.panel(graphics, 0, 0, width, height, background, 5);
-            case SQUARE -> TidalUi.panel(graphics, 0, 0, width, height, background, 0);
-            case BORDERED -> TidalUi.borderedPanel(graphics, 0, 0, width, height,
-                    background, 5, false);
+            case SUBTLE, ROUNDED, SQUARE, BORDERED ->
+                    TidalUi.drawAsset(graphics, "tidal/ui/polyglass_module_card",
+                            0, 0, width, height,
+                            TidalUi.withAlpha(0xFFFFFFFF, glassOpacity(module)),
+                            "hud-widget", false, false, false);
         }
+    }
+
+    private static int glassOpacity(TidalModule module) {
+        return Math.round(TidalTheme.Glass.SURFACE_OPACITY
+                * module.backgroundOpacity / 100.0f);
     }
 
     public static int x(TidalModule module, int viewportWidth) {

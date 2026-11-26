@@ -14,6 +14,7 @@ package cc.tidal.tidal;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -23,6 +24,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.util.FormattedCharSequence;
+import dev.tidal.graphine.draw.SvgIconRegistry;
+import dev.tidal.graphine.text.GraphineText;
 
 import java.util.HashMap;
 import java.util.List;
@@ -48,8 +51,7 @@ final class TidalUi {
     static final int SUCCESS = TidalTheme.SUCCESS;
     static final int WARNING = TidalTheme.WARNING;
     static final int ERROR = TidalTheme.ERROR;
-    static final int CARD_CONTENT_INSET =
-            LiquidGlassAssets.require("tidal/ui/polyglass_module_card").safeArea().left();
+    static final int CARD_CONTENT_INSET = 16;
     static final int PLANNED_BADGE_WIDTH = 48;
     private static int BORDER = TidalTheme.BORDER;
     private static int BORDER_ELEVATED = TidalTheme.BORDER_ELEVATED;
@@ -59,6 +61,7 @@ final class TidalUi {
     private static int wrappedWidth;
     private static List<String> wrappedLines = List.of();
     private static float frameAlpha = 1.0f;
+    private static TidalGraphineScreenRoot graphineRoot;
 
     private TidalUi() {}
 
@@ -90,26 +93,75 @@ final class TidalUi {
 
     static float frameAlpha() { return frameAlpha; }
 
+    static void setGraphineRoot(TidalGraphineScreenRoot root) {
+        graphineRoot = root;
+    }
+
+    static void dimScreen(int color) {
+        if (graphineRoot != null) {
+            graphineRoot.setScreenOverlay(withOpacity(color, frameAlpha));
+        }
+    }
+
     static void drawAsset(GuiGraphics graphics, String path, int x, int y,
                           int width, int height) {
         drawAsset(graphics, path, x, y, width, height, 0xFFFFFFFF);
     }
 
+    static void drawToggle(GuiGraphics graphics, int x, int y, int width, int height,
+                           float progress, float hover, boolean enabled) {
+        progress = Math.max(0.0f, Math.min(1.0f, progress));
+        drawAsset(graphics, "tidal/ui/toggle_off", x, y, width, height,
+                withAlpha(0xFFFFFFFF, Math.round((1.0f - progress) * 255)));
+        drawAsset(graphics, "tidal/ui/toggle_on", x, y, width, height,
+                enabled ? withAlpha(0xFFFFFFFF, Math.round(progress * 255))
+                        : withAlpha(DISABLED, Math.round(progress * 255)));
+        if (hover > 0.01f && enabled) {
+            int alpha = Math.round(hover * 100);
+            fillRect(graphics, x - 1, y - 1, x + width + 1, y,
+                    withAlpha(ACCENT_HOVER, alpha));
+            fillRect(graphics, x - 1, y + height, x + width + 1, y + height + 1,
+                    withAlpha(ACCENT_HOVER, alpha));
+        }
+    }
+
     static void drawIcon(GuiGraphics graphics, String name, int x, int y, int tint) {
-        String polyGlassIcon = polyGlassUiIcon(name);
-        drawAsset(graphics, polyGlassIcon == null ? "icons/" + name : polyGlassIcon,
-                x, y, 16, 16, tint);
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Icon key must not be blank");
+        }
+        String path = SvgIconRegistry.resolve(name);
+        if (path == null) {
+            String moduleId = name.startsWith("module.")
+                    ? name.substring(name.lastIndexOf('.') + 1) : name;
+            TidalModule module = TidalModules.byId(moduleId);
+            if (module != null) path = moduleIconPath(module);
+        }
+        if (path == null) {
+            throw new IllegalArgumentException("No SVG asset registered for icon key: " + name);
+        }
+        LiquidGlassAssets.Asset asset = LiquidGlassAssets.require(path);
+        float scale = Math.min(16f / asset.width(), 16f / asset.height());
+        int width = Math.max(1, Math.round(asset.width() * scale));
+        int height = Math.max(1, Math.round(asset.height() * scale));
+        drawAsset(graphics, asset.path(), x + (16 - width) / 2,
+                y + (16 - height) / 2, width, height, tint);
     }
 
     static String moduleIconPath(TidalModule module) {
         String type = module.group == TidalModule.Group.HUD ? "hud" : "gameplay";
+        if (module.id.equals("cps")) return "tidal/modules/hud/combined_cps";
         return "tidal/modules/" + type + "/" + module.id;
     }
 
     static void drawAsset(GuiGraphics graphics, String path, int x, int y,
                           int width, int height, int tint) {
         if (width <= 0 || height <= 0) return;
+        if (graphineRoot != null) {
+            graphineRoot.queueAsset(path, x, y, width, height, tint);
+            return;
+        }
         tint = withOpacity(tint, frameAlpha);
+        if (isComposerSurface(path)) return;
         LiquidGlassAssets.Asset asset = LiquidGlassAssets.require(path);
         if (asset.scaling() == LiquidGlassAssets.Scaling.FIXED
                 && (width != asset.width() || height != asset.height())) {
@@ -147,6 +199,21 @@ final class TidalUi {
         }
     }
 
+    private static boolean isComposerSurface(String path) {
+        if (path == null) return false;
+        if (path.startsWith("controls/")
+                || path.startsWith("components/toggle_")
+                || path.startsWith("components/slider_")) {
+            return false;
+        }
+        return path.startsWith("tidal/ui/polyglass")
+                || path.startsWith("components/")
+                || path.startsWith("surfaces/")
+                || path.startsWith("buttons/")
+                || path.startsWith("borders/")
+                || path.startsWith("inputs/");
+    }
+
     static int snapDevicePixel(double logicalCoordinate, double deviceScale) {
         if (!Double.isFinite(logicalCoordinate) || !Double.isFinite(deviceScale)
                 || deviceScale <= 0) {
@@ -169,6 +236,15 @@ final class TidalUi {
         int right = asset.scaling() == LiquidGlassAssets.Scaling.NINE_SLICE_Y ? 0 : sourceRight;
         int top = asset.scaling() == LiquidGlassAssets.Scaling.NINE_SLICE_X ? 0 : sourceTop;
         int bottom = asset.scaling() == LiquidGlassAssets.Scaling.NINE_SLICE_X ? 0 : sourceBottom;
+        if (asset.scaling() != LiquidGlassAssets.Scaling.FIXED
+                && asset.scaling() != LiquidGlassAssets.Scaling.STRETCH
+                && asset.scaling() != LiquidGlassAssets.Scaling.STRETCH_X
+                && asset.scaling() != LiquidGlassAssets.Scaling.STRETCH_Y) {
+            left = Math.max(0, Math.min(left, width / 2));
+            right = Math.max(0, Math.min(right, width - left));
+            top = Math.max(0, Math.min(top, height / 2));
+            bottom = Math.max(0, Math.min(bottom, height - top));
+        }
         if (asset.scaling() == LiquidGlassAssets.Scaling.FIXED
                 || asset.scaling() == LiquidGlassAssets.Scaling.STRETCH_X
                 || asset.scaling() == LiquidGlassAssets.Scaling.STRETCH_Y) {
@@ -215,15 +291,17 @@ final class TidalUi {
     static void panel(GuiGraphics graphics, int x, int y, int width, int height,
                       int color, int radius) {
         if (width <= 0 || height <= 0) return;
-        if (radius <= 1 || width < 22 || height < 22) {
-            graphics.fill(x, y, x + width, y + height, color);
+        if (radius <= 1) {
+            fillRect(graphics, x, y, x + width, y + height, color);
             return;
         }
         if (TidalTheme.light) {
-            graphics.fill(x, y, x + width, y + height, color);
+            fillRect(graphics, x, y, x + width, y + height, color);
             return;
         }
-        drawAsset(graphics, "tidal/ui/polyglass_module_card", x, y, width, height);
+        drawAsset(graphics, radius <= TidalTheme.Radius.CONTROL
+                        ? "components/button_default" : "components/card_default",
+                x, y, width, height, color);
     }
 
     static void cleanCard(GuiGraphics graphics, int x, int y, int width, int height) {
@@ -238,33 +316,6 @@ final class TidalUi {
                 withAlpha(0xFFFFFFFF, TidalTheme.Glass.SURFACE_OPACITY));
     }
 
-    private static String polyGlassUiIcon(String name) {
-        return switch (name) {
-            case "search" -> "tidal/ui/search";
-            case "close" -> "tidal/ui/close";
-            case "left", "back", "arrow_back" -> "tidal/ui/arrow_back";
-            case "right", "forward", "arrow_forward" -> "tidal/ui/arrow_forward";
-            case "down", "chevron_down" -> "tidal/ui/chevron_down";
-            case "settings", "settings_gear" -> "tidal/ui/settings_gear";
-            case "lock", "unlock", "hud_lock" -> "tidal/ui/hud_lock";
-            case "merge", "hud_group_merge" -> "tidal/ui/hud_group_merge";
-            case "reset", "hud_reset" -> "tidal/ui/hud_reset";
-            case "hud-position", "nav_hud_editor" -> "tidal/ui/nav_edit_hud";
-            case "keybind" -> "tidal/ui/nav_keybinds";
-            case "fps_boost" -> "tidal/modules/gameplay/fps_boost";
-            case "pref_appearance", "pref_graphics", "pref_typography",
-                    "pref_input", "pref_advanced" -> "tidal/ui/" + name;
-            case "nav_edit_hud", "nav_mods", "nav_profiles", "nav_keybinds",
-                    "nav_themes", "nav_preferences" -> "tidal/ui/" + name;
-            case "action_back", "action_configure", "action_copy", "action_favorite_add",
-                    "action_favorite_remove", "action_folder_open",
-                    "action_liquid_glass_gallery", "action_project_page",
-                    "action_restore_defaults" ->
-                    "tidal/actions/" + name.substring("action_".length());
-            default -> null;
-        };
-    }
-
     static void borderedPanel(GuiGraphics graphics, int x, int y, int width, int height,
                               int color, int radius, boolean focused) {
         panel(graphics, x, y, width, height, color, radius);
@@ -276,7 +327,42 @@ final class TidalUi {
 
     static void label(GuiGraphics graphics, Font font, String text, int x, int y,
                       int color) {
-        TidalTextRenderer.draw(graphics, font, text, x, y, color);
+        if (graphineRoot != null) {
+            graphineRoot.queueText(text, x, y, graphineTextSize(font), color, false);
+        } else {
+            TidalTextRenderer.draw(graphics, font, text, x, y, color);
+        }
+    }
+
+    static void clippedLabel(GuiGraphics graphics, Font font, String text, int x, int y,
+                             int color, int clipX, int clipY, int clipWidth, int clipHeight) {
+        if (graphineRoot != null) {
+            graphineRoot.queueText(text, x, y, graphineTextSize(font), color, false,
+                    clipX, clipY, clipWidth, clipHeight);
+        } else {
+            TidalTextRenderer.draw(graphics, font, text, x, y, color);
+        }
+    }
+
+    static void fillRect(GuiGraphics graphics, int x1, int y1, int x2, int y2, int color) {
+        if (x2 <= x1 || y2 <= y1) return;
+        if (graphineRoot != null) {
+            graphineRoot.queueRect(x1, y1, x2 - x1, y2 - y1, color, 0f);
+        } else {
+            graphics.fill(x1, y1, x2, y2, color);
+        }
+    }
+
+    static void drawMonogram(GuiGraphics graphics, String text, int x, int y,
+                             int size, int background, int foreground) {
+        panel(graphics, x, y, size, size, background, Math.max(4, size / 4));
+        Font font = Minecraft.getInstance().font;
+        centeredLabel(graphics, font, text, x + size / 2,
+                y + (size - font.lineHeight) / 2, foreground);
+    }
+
+    private static float graphineTextSize(Font font) {
+        return font.lineHeight / GraphineText.INSTANCE.lineHeight(1f);
     }
 
     static Component uiText(String text) {
@@ -289,7 +375,8 @@ final class TidalUi {
     }
 
     static int textWidth(Font font, String text) {
-        return TidalTextRenderer.width(text);
+        return graphineRoot == null ? TidalTextRenderer.width(text)
+                : Math.round(GraphineText.INSTANCE.measure(text, graphineTextSize(font)));
     }
 
     static int buttonWidth(Font font, String text, int horizontalPadding, int minimumWidth) {
@@ -297,7 +384,21 @@ final class TidalUi {
     }
 
     static String fitText(Font font, String text, int maxWidth) {
-        return TidalTextRenderer.fit(font, text, maxWidth);
+        if (graphineRoot == null) return TidalTextRenderer.fit(font, text, maxWidth);
+        if (maxWidth <= 0) return "";
+        if (textWidth(font, text) <= maxWidth) return text;
+        String ellipsis = "…";
+        if (textWidth(font, ellipsis) > maxWidth) return "";
+        StringBuilder result = new StringBuilder();
+        int offset = 0;
+        while (offset < text.length()) {
+            int codePoint = text.codePointAt(offset);
+            String next = new String(Character.toChars(codePoint));
+            if (textWidth(font, result + next + ellipsis) > maxWidth) break;
+            result.append(next);
+            offset += Character.charCount(codePoint);
+        }
+        return result.append(ellipsis).toString();
     }
 
     static String displayName(Enum<?> value) {
@@ -319,8 +420,7 @@ final class TidalUi {
 
     static void centeredLabel(GuiGraphics graphics, Font font, String text,
                               int centerX, int y, int color) {
-        TidalTextRenderer.draw(graphics, font, text,
-                centerX - textWidth(font, text) / 2.0f, y, color);
+        label(graphics, font, text, centerX - textWidth(font, text) / 2, y, color);
     }
 
     static int wrappedLabel(GuiGraphics graphics, Font font, String text,
@@ -332,8 +432,7 @@ final class TidalUi {
             wrappedLines = wrapText(font, text, boundedWidth);
         }
         for (int i = 0; i < wrappedLines.size(); i++) {
-            TidalTextRenderer.draw(graphics, font, wrappedLines.get(i),
-                    x, y + i * font.lineHeight, color);
+            label(graphics, font, wrappedLines.get(i), x, y + i * font.lineHeight, color);
         }
         return wrappedLines.size();
     }
@@ -369,11 +468,15 @@ final class TidalUi {
 
     static void strongLabel(GuiGraphics graphics, Font font, String text, int x, int y,
                             int color) {
-        TidalTextRenderer.draw(graphics, font, text, x, y, color, true);
+        if (graphineRoot != null) {
+            graphineRoot.queueText(text, x, y, graphineTextSize(font), color, true);
+        } else {
+            TidalTextRenderer.draw(graphics, font, text, x, y, color, true);
+        }
     }
 
     static int strongWidth(Font font, String text) {
-        return TidalTextRenderer.width(text);
+        return textWidth(font, text);
     }
 
     private static Component strongText(String text) {
@@ -455,12 +558,12 @@ final class TidalUi {
         }
 
         private static int textInsetLeft(boolean searchIcon) {
-            int safe = LiquidGlassAssets.require("inputs/field-normal").safeArea().left();
+            int safe = 10;
             return safe + (searchIcon ? 20 : 0);
         }
 
         private static int textInsetRight() {
-            return LiquidGlassAssets.require("inputs/field-normal").safeArea().right();
+            return 10;
         }
 
         void setError(boolean error) {
@@ -493,8 +596,7 @@ final class TidalUi {
             };
             drawAsset(graphics, texture, outerX, outerY, outerWidth, outerHeight);
             if (searchIcon) {
-                int iconInset = LiquidGlassAssets.require("inputs/field-normal")
-                        .safeArea().left();
+                int iconInset = 10;
                 drawIcon(graphics, "search", outerX + iconInset,
                         outerY + (outerHeight - 16) / 2, SECONDARY);
             }
@@ -505,10 +607,12 @@ final class TidalUi {
             int textY = outerY + (outerHeight - uiFont.lineHeight) / 2;
             int left = getX();
             int right = getX() + getWidth();
-            graphics.enableScissor(left, outerY + 2, right, outerY + outerHeight - 2);
+            boolean composer = graphineRoot != null;
+            if (!composer) graphics.enableScissor(left, outerY + 2, right, outerY + outerHeight - 2);
             String value = getValue();
             if (value.isEmpty()) {
-                TidalTextRenderer.draw(graphics, uiFont, hintText, left, textY, MUTED);
+                clippedLabel(graphics, uiFont, hintText, left, textY, SECONDARY,
+                        left, outerY + 2, right - left, outerHeight - 4);
             } else {
                 String highlighted = getHighlighted();
                 if (!highlighted.isEmpty()) {
@@ -516,21 +620,23 @@ final class TidalUi {
                     if (start >= 0) {
                         int selectionX = left + textWidth(uiFont, value.substring(0, start));
                         int selectionWidth = textWidth(uiFont, highlighted);
-                        graphics.fill(selectionX, textY - 1, selectionX + selectionWidth,
-                                textY + uiFont.lineHeight, withOpacity(ACCENT, 0.55f));
+                        fillRect(graphics, selectionX, textY - 1,
+                                selectionX + selectionWidth, textY + uiFont.lineHeight,
+                                withOpacity(ACCENT, 0.55f));
                     }
                 }
-                TidalTextRenderer.draw(graphics, uiFont, value, left, textY,
-                        active ? PRIMARY : SECONDARY);
+                clippedLabel(graphics, uiFont, value, left, textY,
+                    active ? PRIMARY : SECONDARY,
+                    left, outerY + 2, right - left, outerHeight - 4);
             }
             if (isFocused() && (nowMillis() / 500) % 2 == 0) {
                 int cursor = Math.max(0, Math.min(getCursorPosition(), value.length()));
                 String prefix = value.substring(0, cursor);
                 int cursorX = left + textWidth(uiFont, prefix);
-                graphics.fill(cursorX, textY - 1, cursorX + 1,
-                        textY + uiFont.lineHeight, PRIMARY);
+                fillRect(graphics, cursorX, textY - 1, cursorX + 1,
+                    textY + uiFont.lineHeight, PRIMARY);
             }
-            graphics.disableScissor();
+            if (!composer) graphics.disableScissor();
         }
     }
 
@@ -569,7 +675,7 @@ final class TidalUi {
             clickProgress = TidalMotion.approach(clickProgress, 0.0f, 22.0f);
 
             drawButtonSurface(graphics);
-            if (isFocused()) {
+            if (isFocused() && style != Style.NAVIGATION && style != Style.MENU_ITEM) {
                 drawAsset(graphics, "borders/focus-ring-r7", getX() - 2, getY() - 2,
                         getWidth() + 4, getHeight() + 4);
             }
@@ -586,13 +692,13 @@ final class TidalUi {
                     || style == Style.ICON;
             int iconSize = 16;
             String normalTexture = style == Style.NAVIGATION || style == Style.MENU_ITEM
-                    ? "tidal/ui/nav_pill_active" : buttonTexture("normal");
-            LiquidGlassAssets.Insets safeArea = LiquidGlassAssets.require(normalTexture).safeArea();
+                    ? "tidal/ui/polyglass_card" : buttonTexture("normal");
+            int safeAreaInset = style == Style.MENU_ITEM ? 10 : 8;
             int iconGap = style == Style.MENU_ITEM ? 10 : 8;
             int horizontalInset = style == Style.MENU_ITEM ? 10
                     : icon == null ? 0 : 8;
-            int availableTextWidth = icon == null ? getWidth() - safeArea.left()
-                    - safeArea.right() : getWidth() - horizontalInset * 2 - iconSize - iconGap;
+            int availableTextWidth = icon == null ? getWidth() - safeAreaInset * 2
+                    : getWidth() - horizontalInset * 2 - iconSize - iconGap;
             if (cachedLabel == null || availableTextWidth != cachedLabelWidth) {
                 cachedLabelWidth = availableTextWidth;
                 cachedLabel = fitText(font, sourceLabel, Math.max(0, availableTextWidth));
@@ -606,7 +712,7 @@ final class TidalUi {
                 int iconColor = !active ? DISABLED
                         : style == Style.DESTRUCTIVE ? ERROR
                         : (style == Style.MENU_ITEM || style == Style.NAVIGATION)
-                        && highlightProgress > 0.01f ? PRIMARY : SECONDARY;
+                        && highlightProgress > 0.01f ? ACCENT : SECONDARY;
                 drawIcon(graphics, icon, iconX,
                         getY() + (getHeight() - iconSize) / 2, iconColor);
             }
@@ -616,7 +722,9 @@ final class TidalUi {
                     : style == Style.QUIET || style == Style.MENU_ITEM ? SECONDARY
                     : style == Style.DESTRUCTIVE ? ERROR : PRIMARY;
             if (style == Style.MENU_ITEM || style == Style.NAVIGATION) {
-                color = mix(SECONDARY, PRIMARY, Math.max(highlightProgress, hover * 0.35f));
+                color = highlightProgress > 0.01f
+                        ? mix(ACCENT, PRIMARY, Math.min(0.35f, hover))
+                        : mix(SECONDARY, PRIMARY, hover * 0.35f);
             }
             int textX = icon == null
                     ? getX() + (getWidth() - cachedLabelTextWidth) / 2
@@ -624,15 +732,23 @@ final class TidalUi {
                     ? getX() + horizontalInset + iconSize + iconGap
                     : getX() + Math.max(0, (getWidth()
                     - iconSize - iconGap - cachedLabelTextWidth) / 2) + iconSize + iconGap;
-            TidalTextRenderer.draw(graphics, font, label, textX, textY,
+            TidalUi.label(graphics, font, label, textX, textY,
                     !active ? DISABLED : style == Style.DESTRUCTIVE
                             ? mix(ERROR, PRIMARY, hover * 0.35f) : mix(color, PRIMARY, hover));
         }
 
         private void drawButtonSurface(GuiGraphics graphics) {
+            if (style == Style.PAGER) {
+                if (hover > 0.01f || clickProgress > 0.01f) {
+                    drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
+                            getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
+                                    Math.round(Math.max(hover * 160, clickProgress * 220))));
+                }
+                return;
+            }
             if (style == Style.NAVIGATION) {
                 if (highlightProgress > 0.01f) {
-                    drawAsset(graphics, "tidal/ui/nav_pill_active", getX(), getY(),
+                    drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
                             getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
                                     Math.round(highlightProgress * 255)));
                 }
@@ -640,7 +756,7 @@ final class TidalUi {
             }
             if (style == Style.MENU_ITEM) {
                 if (highlightProgress > 0.01f) {
-                    drawAsset(graphics, "tidal/ui/nav_pill_active", getX(), getY(),
+                    drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
                             getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
                                     Math.round(highlightProgress * 255)));
                 }
@@ -690,6 +806,8 @@ final class TidalUi {
                 case CONTROL -> state.equals("hover")
                         ? "tidal/ui/polyglass_card_hover"
                         : "tidal/ui/button_secondary";
+                case CLOSE -> state.equals("normal")
+                        ? "tidal/ui/polyglass_card" : "tidal/ui/polyglass_card_hover";
                 case QUIET -> switch (state) {
                     case "disabled" -> "buttons/button-ghost-disabled";
                     case "hover" -> "buttons/button-ghost-hover";
@@ -714,6 +832,8 @@ final class TidalUi {
         private String iconForLabel(String label) {
             if (style == Style.CLOSE) return "close";
             if (style == Style.PAGER) return label.equals("‹") ? "left" : "right";
+            if (label.equals("+")) return "add";
+            if (label.equals("−") || label.equals("-")) return "minus";
             String normalized = label.toLowerCase(Locale.ROOT);
             if (normalized.startsWith("copy ")
                     || normalized.startsWith("back up configuration")) {
@@ -741,7 +861,9 @@ final class TidalUi {
                 if (preferenceIcon != null) return preferenceIcon;
                 String navigationIcon = switch (normalized) {
                     case "edit hud" -> "nav_edit_hud";
-                    case "modules", "mods" -> "nav_mods";
+                    case "modules" -> "nav_modules";
+                    case "mods" -> "nav_mods";
+                    case "cosmetics" -> "nav_themes";
                     case "settings" -> "nav_preferences";
                     default -> null;
                 };
@@ -765,9 +887,8 @@ final class TidalUi {
             }
             if (style == Style.NAVIGATION) {
                 if (normalized.equals("hud studio")) return "nav_edit_hud";
-                if (normalized.equals("modules") || normalized.equals("mods")) {
-                    return "nav_mods";
-                }
+                if (normalized.equals("modules")) return "nav_modules";
+                if (normalized.equals("mods")) return "nav_mods";
                 if (normalized.equals("settings")) return "nav_preferences";
             }
             if (normalized.equals("profiles")) return "nav_profiles";
@@ -859,22 +980,25 @@ final class TidalUi {
                                                 int mouseY, float delta) {
             hover = TidalMotion.approach(hover,
                     active && isHoveredOrFocused() ? 1.0f : 0.0f, 14.0f);
-            String state = !active ? checked ? "checked-disabled" : "unchecked-disabled"
-                    : hover > 0.01f ? checked ? "checked-hover" : "unchecked-hover"
-                    : checked ? "checked" : "unchecked";
+            float progress = checked ? 1.0f : 0.0f;
             if (isFocused()) {
                 drawAsset(graphics, "borders/focus-ring-r7",
                         getX() - 2, getY() - 2, getWidth() + 4, getHeight() + 4);
             }
-            drawAsset(graphics, "controls/checkbox-" + state, getX(),
-                    getY() + (getHeight() - 13) / 2, 13, 13);
-            drawIcon(graphics, icon, getX() + 18,
-                    getY() + (getHeight() - 16) / 2,
-                    !active ? DISABLED : SECONDARY);
+            int toggleX = getRight() - 26;
+            drawToggle(graphics, toggleX, getY() + (getHeight() - 14) / 2,
+                    26, 14, progress, hover, active);
+            int labelX = getX() + 8;
+            if (icon != null) {
+                drawIcon(graphics, icon, labelX,
+                        getY() + (getHeight() - 16) / 2,
+                        !active ? DISABLED : SECONDARY);
+                labelX += 22;
+            }
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             String text = fitText(font, getMessage().getString(),
-                    Math.max(0, getWidth() - 38));
-            label(graphics, font, text, getX() + 38,
+                    Math.max(0, toggleX - labelX - 8));
+            label(graphics, font, text, labelX,
                     getY() + (getHeight() - font.lineHeight) / 2,
                     !active ? DISABLED : PRIMARY);
         }
@@ -933,10 +1057,9 @@ final class TidalUi {
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int textWidth = Math.max(0, getWidth() - 84);
             int titleY = getY() + 10;
-            TidalTextRenderer.draw(graphics, font,
-                    fitText(font, getMessage().getString(), textWidth),
-                    getX() + 14, titleY, active ? PRIMARY : DISABLED, true);
-            TidalTextRenderer.draw(graphics, font, fitText(font, description, textWidth),
+            strongLabel(graphics, font, fitText(font, getMessage().getString(), textWidth),
+                    getX() + 14, titleY, active ? PRIMARY : DISABLED);
+            label(graphics, font, fitText(font, description, textWidth),
                     getX() + 14, titleY + font.lineHeight + 3, SECONDARY);
             int toggleX = getRight() - 14 - 42;
             int toggleY = getY() + (getHeight() - 22) / 2;
@@ -992,11 +1115,12 @@ final class TidalUi {
                 int x = getX() + i * baseWidth;
                 int width = i == options.size() - 1 ? getRight() - x : baseWidth;
                 boolean activeSegment = i == selected;
-                drawAsset(graphics, activeSegment ? "buttons/button-primary-normal"
-                        : "buttons/button-secondary-normal", x, controlY, width, controlHeight);
+                drawAsset(graphics, activeSegment
+                                ? "tidal/ui/polyglass_module_card_hover"
+                                : "tidal/ui/polyglass_module_card",
+                        x, controlY, width, controlHeight);
                 if (isHoveredOrFocused() && mouseX >= x && mouseX < x + width) {
-                    drawAsset(graphics, activeSegment ? "buttons/button-primary-hover"
-                                    : "buttons/button-secondary-hover",
+                    drawAsset(graphics, "tidal/ui/polyglass_module_card_hover",
                             x, controlY, width, controlHeight,
                             withAlpha(0xFFFFFFFF, 150));
                 }
@@ -1038,7 +1162,7 @@ final class TidalUi {
 
         ColorPicker(int x, int y, int width, int height, IntSupplier selectedColor,
                     IntConsumer onSelect) {
-            super(x, y, width, height, Component.literal("Accent color"));
+            super(x, y, width, height, Component.literal("Crosshair color"));
             this.selectedColor = selectedColor;
             this.onSelect = onSelect;
         }
@@ -1049,7 +1173,7 @@ final class TidalUi {
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int[] colors = colors();
             drawIcon(graphics, "info", getX(), getY() - 2, SECONDARY);
-            label(graphics, font, "Accent", getX() + 18, getY(), SECONDARY);
+            label(graphics, font, "Crosshair color", getX() + 18, getY(), SECONDARY);
             int swatchSize = Math.min(16, Math.max(1, getHeight() - 15));
             int rowY = getY() + 14;
             int cellWidth = getWidth() / colors.length;
@@ -1057,14 +1181,18 @@ final class TidalUi {
                 int centerX = getX() + cellWidth * i + cellWidth / 2;
                 int swatchX = centerX - swatchSize / 2;
                 int swatchY = rowY + (getHeight() - 14 - swatchSize) / 2;
-                graphics.fill(swatchX, swatchY, swatchX + swatchSize,
-                        swatchY + swatchSize, colors[i]);
                 boolean selected = colors[i] == selectedColor.getAsInt();
                 boolean hovered = mouseX >= getX() + cellWidth * i
                         && mouseX < getX() + cellWidth * (i + 1);
-                int markerColor = selected ? ACCENT : hovered ? PRIMARY : SECONDARY;
-                drawAsset(graphics, "components/slider_thumb", centerX - 7,
-                        swatchY + (swatchSize - 13) / 2, 13, 13, markerColor);
+                if (selected || hovered) {
+                    int outline = selected ? ACCENT : PRIMARY;
+                    int inset = selected ? 2 : 1;
+                    fillRect(graphics, swatchX - inset, swatchY - inset,
+                            swatchX + swatchSize + inset, swatchY + swatchSize + inset,
+                            outline);
+                }
+                fillRect(graphics, swatchX, swatchY, swatchX + swatchSize,
+                        swatchY + swatchSize, colors[i]);
             }
         }
 
@@ -1169,7 +1297,7 @@ final class TidalUi {
         private String cachedFittedName;
         private TidalModule cachedDescriptionModule;
         private int cachedDescriptionWidth = -1;
-        private String cachedFittedDescription;
+        private List<String> cachedDescriptionLines = List.of();
 
         ModuleRow(int x, int y, int width, int height, TidalModule module,
                   Runnable select, Runnable toggle) {
@@ -1182,7 +1310,6 @@ final class TidalUi {
             this.select = select;
             this.toggle = toggle;
             setMessage(Component.literal(module.name));
-            setTooltip(Tooltip.create(Component.literal(module.description)));
         }
 
         @Override
@@ -1195,16 +1322,15 @@ final class TidalUi {
                     module.enabled ? 1.0f : 0.0f, 16.0f);
             clickProgress = TidalMotion.approach(clickProgress, 0.0f, 22.0f);
 
-            drawAsset(graphics, "tidal/ui/polyglass_module_card", getX(), getY(),
-                    getWidth(), getHeight(),
-                    withAlpha(0xFFFFFFFF, TidalTheme.Glass.SURFACE_OPACITY));
+            drawAsset(graphics, "tidal/ui/polyglass_card", getX(), getY(),
+                    getWidth(), getHeight(), 0xFFFFFFFF);
             if (hover > 0.01f && module.implemented) {
-                drawAsset(graphics, "tidal/ui/polyglass_module_card_hover", getX(), getY(),
+                drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
                         getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
                                 Math.round(hover * 255)));
             }
             if (selectedProgress > 0.01f) {
-                drawAsset(graphics, "tidal/ui/polyglass_module_card_hover", getX(), getY(),
+                drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
                         getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
                                 Math.round(selectedProgress * 255)));
                 drawAsset(graphics, "borders/selected-outline-r8", getX(), getY(),
@@ -1212,17 +1338,25 @@ final class TidalUi {
                                 Math.round(selectedProgress * 255)));
             }
             if (clickProgress > 0.01f && isHoveredOrFocused()) {
-                drawAsset(graphics, "tidal/ui/polyglass_module_card_hover", getX(), getY(),
+                drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
                         getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
                                 Math.round(clickProgress * 255)));
             }
-            if (isFocused()) {
+            if (isFocused() && selectedProgress < 0.01f) {
                 drawAsset(graphics, "borders/focus-ring-r8", getX() - 2, getY() - 2,
                         getWidth() + 4, getHeight() + 4);
             }
 
             Font font = net.minecraft.client.Minecraft.getInstance().font;
-            int iconInset = 30;
+            int iconInset = 42;
+            int iconBadgeSize = 36;
+            int iconX = getX() + CARD_CONTENT_INSET;
+            int iconY = getY() + (getHeight() - iconBadgeSize) / 2;
+            drawAsset(graphics, "tidal/ui/polyglass_card", iconX, iconY,
+                    iconBadgeSize, iconBadgeSize);
+            drawAsset(graphics, moduleIconPath(module), iconX + 10, iconY + 10,
+                    16, 16, module.implemented
+                            ? module.enabled ? ACCENT : PRIMARY : DISABLED);
             int nameColor = module.implemented ? PRIMARY : SECONDARY;
             int textX = getX() + CARD_CONTENT_INSET + iconInset;
             int textRight = module.implemented ? getRight() - 76
@@ -1236,19 +1370,22 @@ final class TidalUi {
             if (module != cachedDescriptionModule || nameWidth != cachedDescriptionWidth) {
                 cachedDescriptionModule = module;
                 cachedDescriptionWidth = nameWidth;
-                cachedFittedDescription = fitText(font, module.description, nameWidth);
+                List<String> descriptionLines = wrapText(font, module.description, nameWidth);
+                if (descriptionLines.size() > 2) {
+                    cachedDescriptionLines = List.of(descriptionLines.get(0),
+                            fitText(font, descriptionLines.get(1) + "…", nameWidth));
+                } else {
+                    cachedDescriptionLines = descriptionLines;
+                }
             }
-            int contentHeight = font.lineHeight * 2 + 4;
+            int descriptionLineCount = Math.max(1, cachedDescriptionLines.size());
+            int contentHeight = font.lineHeight * (descriptionLineCount + 1) + 4;
             int titleY = getY() + (getHeight() - contentHeight) / 2;
-            TidalTextRenderer.draw(graphics, font, cachedFittedName,
-                    textX, titleY, nameColor, true);
-            TidalTextRenderer.draw(graphics, font, cachedFittedDescription,
-                    textX, titleY + font.lineHeight + 4, SECONDARY);
-            drawAsset(graphics, moduleIconPath(module),
-                    getX() + CARD_CONTENT_INSET,
-                    getY() + (getHeight() - 16) / 2, 16, 16,
-                    module.enabled ? ACCENT : PRIMARY);
-
+            strongLabel(graphics, font, cachedFittedName, textX, titleY, nameColor);
+            for (int line = 0; line < cachedDescriptionLines.size(); line++) {
+                label(graphics, font, cachedDescriptionLines.get(line), textX,
+                        titleY + font.lineHeight + 4 + line * font.lineHeight, SECONDARY);
+            }
             if (module.implemented) {
                 int settingsX = getRight() - 63;
                 int settingsY = getY() + (getHeight() - 24) / 2;
@@ -1347,28 +1484,20 @@ final class TidalUi {
             switchProgress = TidalMotion.approach(switchProgress,
                     (entry.pending ? entry.pendingEnabled : entry.enabled) ? 1.0f : 0.0f,
                     16.0f);
-            drawAsset(graphics, "tidal/ui/polyglass_module_card", getX(), getY(),
+            drawAsset(graphics, "tidal/ui/polyglass_card", getX(), getY(),
                     getWidth(), getHeight(),
                     withAlpha(0xFFFFFFFF, TidalTheme.Glass.SURFACE_OPACITY));
             if (hover > 0.01f) {
-                drawAsset(graphics, "tidal/ui/polyglass_module_card_hover", getX(), getY(),
+                drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
                         getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
                                 Math.round(hover * 160)));
             }
 
             int iconX = getX() + CARD_CONTENT_INSET;
             int iconY = getY() + (getHeight() - 32) / 2;
-            drawAsset(graphics, "tidal/ui/polyglass_module_card", iconX, iconY, 32, 32);
-            if (entry.icon != null) {
-                graphics.blit(RenderPipelines.GUI_TEXTURED, entry.icon, iconX + 2, iconY + 2,
-                        0, 0, 28, 28, 32, 32, 32, 32);
-            } else {
-                Font font = net.minecraft.client.Minecraft.getInstance().font;
-                String initial = entry.name.isBlank() ? "?" : entry.name.substring(0, 1)
-                        .toUpperCase(Locale.ROOT);
-                centeredLabel(graphics, font, initial, iconX + 16,
-                        iconY + (32 - font.lineHeight) / 2, SECONDARY);
-            }
+            drawAsset(graphics, "tidal/ui/polyglass_card", iconX, iconY, 32, 32);
+            panel(graphics, iconX + 2, iconY + 2, 28, 28, TidalTheme.ELEVATED, 7);
+            drawIcon(graphics, "nav_modules", iconX + 8, iconY + 8, SECONDARY);
 
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int rightInset = entry.canToggle() ? 40 : 8;

@@ -85,7 +85,7 @@
       "category": "Input / CPS",
       "description": "Displays both Left and Right CPS side by side.",
       "implemented": true,
-      "icon": "modules/hud/cps.svg"
+      "icon": "modules/hud/combined_cps.svg"
     },
     {
       "id": "keystrokes",

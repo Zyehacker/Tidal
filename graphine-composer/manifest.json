@@ -1,0 +1,35 @@
+{
+  "name": "Graphine Composer",
+  "id": "dev.tidal.graphine-composer",
+  "version": "0.3.0",
+  "description": "Compose-free Kotlin UI composer for Tidal: DrawList output, spring motion, SDF/MSDF render contract.",
+  "targets": {
+    "minecraft": [
+      "26.2",
+      "1.21.11"
+    ],
+    "jvm_bytecode": 21
+  },
+  "dependencies": {
+    "runtime": [],
+    "test": [
+      "kotlin-test"
+    ]
+  },
+  "rendering": "DrawList consumed by a per-version backend via Minecraft's GUI render path; no GL/Vulkan calls in the composer",
+  "status": {
+    "kotlin_compiled": true,
+    "kotlin_tests_run": true,
+    "shader_compiled_in_minecraft": false,
+    "numeric_checks": "spring maths and SDF maths verified in Python mirrors",
+    "backends_written": false,
+    "atlases_baked": false
+  },
+  "entry_points": [
+    "ui.UiRoot",
+    "core.Graphine",
+    "draw.GraphineRenderBackend",
+    "draw.GlyphSource",
+    "draw.IconSource"
+  ]
+}

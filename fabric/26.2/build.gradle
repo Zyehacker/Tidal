@@ -34,6 +34,10 @@ dependencies {
     minecraft "com.mojang:minecraft:${mc_26_2}"
     clientImplementation "net.fabricmc:fabric-loader:${loader_26_2}"
     clientImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_2}"
+    clientImplementation project(':graphine-composer')
+    include project(':graphine-composer')
+    clientImplementation "org.jetbrains.kotlin:kotlin-stdlib:2.1.20"
+    include "org.jetbrains.kotlin:kotlin-stdlib:2.1.20"
 }
 
 processResources {
@@ -43,8 +47,81 @@ processResources {
     }
 }
 
+def supabaseBuildUrl = providers.environmentVariable('TIDAL_SUPABASE_URL').orElse('')
+def supabaseBuildKey = providers.environmentVariable('TIDAL_SUPABASE_PUBLISHABLE_KEY').orElse('')
+def supabaseResourceDirectory = layout.buildDirectory.dir('generated/supabase-config')
+def supabasePropertiesFile = layout.buildDirectory.file(
+        'generated/supabase-config/tidal-supabase.properties')
+sourceSets.client.resources.srcDir(supabaseResourceDirectory)
+
+tasks.register('generateSupabaseClientConfig') {
+    inputs.property('supabaseUrl', supabaseBuildUrl)
+    inputs.property('supabasePublishableKey', supabaseBuildKey)
+    outputs.file(supabasePropertiesFile)
+    doLast {
+        String url = supabaseBuildUrl.get()
+        String key = supabaseBuildKey.get()
+        String lowercaseKey = key.toLowerCase(Locale.ROOT)
+        boolean serviceRoleKey = lowercaseKey.startsWith('sb_secret_')
+                || lowercaseKey.contains('service_role')
+        String[] keyParts = key.split('\\.', -1)
+        if (!serviceRoleKey && keyParts.length == 3) {
+            try {
+                String payload = new String(
+                        Base64.getUrlDecoder().decode(keyParts[1]),
+                        java.nio.charset.StandardCharsets.UTF_8)
+                serviceRoleKey = payload.toLowerCase(Locale.ROOT).contains('service_role')
+            } catch (IllegalArgumentException ignored) {
+                // Runtime validation reports malformed public keys without packaging secrets.
+            }
+        }
+        if (serviceRoleKey) {
+            throw new GradleException(
+                    'TIDAL_SUPABASE_PUBLISHABLE_KEY must not contain a service-role or secret key.')
+        }
+
+        def properties = new Properties()
+        properties.setProperty('TIDAL_SUPABASE_URL', url)
+        properties.setProperty('TIDAL_SUPABASE_PUBLISHABLE_KEY', key)
+        File output = supabasePropertiesFile.get().asFile
+        output.parentFile.mkdirs()
+        output.withOutputStream { stream -> properties.store(stream, 'Tidal public Supabase config') }
+    }
+}
+
+tasks.named('processClientResources') {
+    dependsOn tasks.named('generateSupabaseClientConfig')
+}
+
+def supabaseDevelopmentValues = [:]
+File developmentEnvFile = rootProject.file('.env')
+if (developmentEnvFile.isFile()) {
+    Set<String> allowedSupabaseVariables =
+            ['TIDAL_SUPABASE_URL', 'TIDAL_SUPABASE_PUBLISHABLE_KEY'] as Set
+    developmentEnvFile.eachLine('UTF-8') { rawLine ->
+        String line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith('#')) return
+        int separator = line.indexOf('=')
+        if (separator <= 0) return
+        String name = line.substring(0, separator).trim()
+        if (!allowedSupabaseVariables.contains(name)) return
+        String value = line.substring(separator + 1).trim()
+        if (value.length() >= 2
+                && ((value.startsWith('"') && value.endsWith('"'))
+                || (value.startsWith("'") && value.endsWith("'")))) {
+            value = value.substring(1, value.length() - 1)
+        }
+        supabaseDevelopmentValues[name] = value
+    }
+}
+
 tasks.named('runClient') {
     jvmArgs '--enable-native-access=ALL-UNNAMED'
+    ['TIDAL_SUPABASE_URL', 'TIDAL_SUPABASE_PUBLISHABLE_KEY'].each { name ->
+        String value = System.getenv(name)
+        if (value == null || value.isBlank()) value = supabaseDevelopmentValues[name]
+        if (value != null && !value.isBlank()) environment name, value
+    }
     if (org.gradle.internal.os.OperatingSystem.current().isMacOsX()) {
         jvmArgs '--add-opens=java.desktop/sun.awt=ALL-UNNAMED',
                 '--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED',
@@ -57,6 +134,10 @@ java {
     sourceCompatibility = JavaVersion.VERSION_25
     targetCompatibility = JavaVersion.VERSION_25
     withSourcesJar()
+}
+
+tasks.named('sourcesJar') {
+    dependsOn tasks.named('generateSupabaseClientConfig')
 }
 
 sourceSets {

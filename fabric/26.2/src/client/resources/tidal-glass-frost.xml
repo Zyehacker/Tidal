@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TidalGlassFrost version="4">
+
+  <GlassParams bend="0" dispersion="0" frostPx="12" rimShine="1"/>
+
+  <Performance>
+    <Backdrop cache="onOpen" refreshHz="20" validateOnCapture="true"/>
+    <UiSupersample default="native"/>
+    <ShadowCache enabled="true"/>
+    <Batching enabled="true"/>
+    <HudBackdropBlur enabled="false"/>
+  </Performance>
+
+  <ShapeRules type="rounded-rect" aa="sdf" cornerSmoothing="0" maxRadius="22"/>
+  <Screen hideVanillaCrosshair="true"/>
+
+  <BackdropPass source="worldAndBackground" algorithm="gaussian"
+                downsample="0.5" passes="3" shared="true" edgeMode="clamp"
+                blurForeground="false" blurSvg="false" blurBorders="false" blurText="false">
+    <BackdropGrade saturation="1.0" brightness="1.0" contrast="1.0"/>
+    <BackgroundDim opacity="0.0" tintColor="#0B1226"/>
+    <Grain opacity="0.0"/>
+  </BackdropPass>
+
+  <GlassTiers>
+    <Tier id="window">
+      <Backing color="#0B1226" opacity="0.04"/>
+      <Fill y1="0%" y2="100%"><Stop offset="0" color="#FFFFFF" opacity="0.03"/><Stop offset="1" color="#FFFFFF" opacity="0.01"/></Fill>
+      <Rim width="1" angle="135" topLeft="#FFFFFF" topLeftAlpha="0.55" bottomRight="#FFFFFF" bottomRightAlpha="0.12"/>
+      <Shadow dx="0" dy="14" blur="40" color="#000000" opacity="0.26" outsideOnly="true"/>
+    </Tier>
+    <Tier id="card">
+      <Backing color="#0B1226" opacity="0.03"/>
+      <Fill y1="0%" y2="100%"><Stop offset="0" color="#FFFFFF" opacity="0.04"/><Stop offset="1" color="#FFFFFF" opacity="0.01"/></Fill>
+      <Rim width="1" angle="135" topLeft="#FFFFFF" topLeftAlpha="0.50" bottomRight="#FFFFFF" bottomRightAlpha="0.10"/>
+      <Shadow dx="0" dy="6" blur="18" color="#000000" opacity="0.16" outsideOnly="true"/>
+      <Hover fillBoost="0.04" rimBoost="0.15"/>
+    </Tier>
+    <Tier id="control">
+      <Backing color="#0B1226" opacity="0.04"/>
+      <Fill y1="0%" y2="100%"><Stop offset="0" color="#FFFFFF" opacity="0.10"/><Stop offset="1" color="#FFFFFF" opacity="0.04"/></Fill>
+      <Rim width="1" angle="135" topLeft="#FFFFFF" topLeftAlpha="0.55" bottomRight="#FFFFFF" bottomRightAlpha="0.12"/>
+      <Hover fillBoost="0.05" rimBoost="0.15"/>
+      <Pressed fillBoost="-0.03"/>
+    </Tier>
+    <Tier id="selected" extends="control">
+      <Fill y1="0%" y2="100%"><Stop offset="0" color="#3D63FF" opacity="0.38"/><Stop offset="1" color="#2B52FB" opacity="0.18"/></Fill>
+      <Rim width="1" accentColor="#8BA3FF" accentAlpha="0.75"/>
+    </Tier>
+    <Tier id="hud">
+      <Backing color="#0B1226" opacity="0.34"/>
+      <Fill y1="0%" y2="100%"><Stop offset="0" color="#FFFFFF" opacity="0.08"/><Stop offset="1" color="#FFFFFF" opacity="0.03"/></Fill>
+      <Rim width="1" topLeft="#FFFFFF" topLeftAlpha="0.30" bottomRight="#FFFFFF" bottomRightAlpha="0.06"/>
+    </Tier>
+  </GlassTiers>
+
+  <Typography>
+    <Text primary="#F5F8FF" secondary="#ADB6C5" secondaryAlpha="0.90" labelAlpha="0.84" disabledAlpha="0.70" shadow="0 1 2 #000000 0.45"/>
+  </Typography>
+
+  <HudDefaults edgePadding="10" gap="6" clampToScreen="true" resolveOverlaps="true" newLayoutsOnly="true">
+    <Stack anchor="top-left" order="fps,cps,keystrokes"/>
+  </HudDefaults>
+
+<ComponentBindings>
+  <Component id="main-window" tier="window" shape="sdf" radius="20"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_window_frame.svg"/>
+  <Component id="sidebar-item" tier="card" shape="sdf" radius="14"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg,assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card_hover.svg"/>
+  <Component id="module-card" tier="card" selectedTier="selected" shape="sdf" radius="14"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_module_card.svg,assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_module_card_hover.svg"/>
+  <Component id="hud-inspector-drawer" tier="window" shape="sdf" radius="16"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_hud_studio_drawer.svg"/>
+  <Component id="pill-control" tier="control" selectedTier="selected" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg,assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card_hover.svg,assets/tidal/textures/gui/liquid-glass/components/field_default.svg,assets/tidal/textures/gui/liquid-glass/components/field_focus.svg"/>
+  <Component id="category-tab" tier="control" selectedTier="selected" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg,assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card_hover.svg"/>
+  <Component id="settings-tab" tier="control" selectedTier="selected" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg,assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card_hover.svg"/>
+  <Component id="segmented-option" tier="control" selectedTier="selected" shape="sdf" radius="10"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg,assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card_hover.svg"/>
+  <Component id="search-field" tier="control" shape="sdf" radius="10"
+             asset="assets/tidal/textures/gui/liquid-glass/components/field_default.svg,assets/tidal/textures/gui/liquid-glass/components/field_focus.svg"/>
+  <Component id="tooltip" tier="card" shape="sdf" radius="8"
+             asset="assets/tidal/textures/gui/liquid-glass/components/tooltip.svg"/>
+  <Component id="popover" tier="window" shape="sdf" radius="16"
+             asset="assets/tidal/textures/gui/liquid-glass/components/panel.svg,assets/tidal/textures/gui/liquid-glass/components/card_default.svg"/>
+  <Component id="dropdown" tier="window" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/components/panel.svg,assets/tidal/textures/gui/liquid-glass/components/card_default.svg"/>
+  <Component id="context-menu" tier="window" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/components/panel.svg,assets/tidal/textures/gui/liquid-glass/components/card_default.svg"/>
+  <Component id="notification" tier="card" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/components/panel.svg,assets/tidal/textures/gui/liquid-glass/components/card_default.svg"/>
+  <Component id="status-box" tier="card" shape="sdf" radius="14"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg"/>
+  <Component id="page-nav" tier="control" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg"/>
+  <Component id="first-launch" tier="card" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_card.svg"/>
+  <Component id="theme-preview" tier="selected" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/tidal/ui/polyglass_module_card_hover.svg"/>
+  <Component id="brand-card" tier="card" shape="sdf" radius="16"
+             asset="assets/tidal/textures/gui/liquid-glass/components/menu_card.svg"/>
+  <Component id="title-button" tier="control" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/components/menu_button.svg,assets/tidal/textures/gui/liquid-glass/components/menu_button_hover.svg"/>
+  <Component id="title-icon-button" tier="control" shape="sdf" radius="12"
+             asset="assets/tidal/textures/gui/liquid-glass/components/menu_icon_button.svg,assets/tidal/textures/gui/liquid-glass/components/menu_icon_button_hover.svg"/>
+</ComponentBindings>
+</TidalGlassFrost>

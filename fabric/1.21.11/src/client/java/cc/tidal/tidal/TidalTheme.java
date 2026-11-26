@@ -31,11 +31,11 @@ final class TidalTheme {
     }
 
     static final class Radius {
-        static final int WINDOW = 14;
-        static final int PANEL = 8;
-        static final int CARD = 8;
-        static final int CONTROL = 6;
-        static final int PILL = 6;
+        static final int WINDOW = 22;
+        static final int PANEL = 16;
+        static final int CARD = 16;
+        static final int CONTROL = 10;
+        static final int PILL = 999;
         static final int TOGGLE = 999;
 
         private Radius() {}
@@ -65,7 +65,7 @@ final class TidalTheme {
         static final int SIDEBAR_OPACITY = 240;
         static final int OVERLAY_OPACITY = 235;
         static final int SHADOW_OPACITY = 72;
-        static final int BLUR_RADIUS = 8;
+        static final int BLUR_RADIUS = 20;
 
         private Glass() {}
     }
@@ -112,6 +112,7 @@ final class TidalTheme {
                 : mix(accent, 0xFFFFFFFF, useLight ? 0.12f : 0.16f);
         ACCENT_PRESSED = accent == DEFAULT_ACCENT ? DEFAULT_ACCENT_PRESSED
                 : mix(accent, 0xFF000000, 0.12f);
+        TidalGlassFrostConfig.reloadForThemeChange();
         TidalUi.applyThemePalette();
     }
 

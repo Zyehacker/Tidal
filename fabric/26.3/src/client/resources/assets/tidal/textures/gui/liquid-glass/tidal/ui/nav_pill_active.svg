@@ -1,3 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 36" width="192" height="36" fill="none">
-  <rect width="192" height="36" rx="7" fill="#2B52FB"/>
+  <defs>
+    <linearGradient id="pillGlow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2B52FB" stop-opacity="0.02"/>
+      <stop offset="50%" stop-color="#2B52FB" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#2B52FB" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="pillSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="191" height="35" rx="18" fill="#2B52FB" fill-opacity="0.38"/>
+  <rect x="0.5" y="0.5" width="191" height="35" rx="18" fill="url(#pillGlow)"/>
+  <rect x="0.5" y="0.5" width="191" height="35" rx="18" fill="url(#pillSheen)"/>
+  <rect x="0.5" y="0.5" width="191" height="35" rx="18" fill="none" stroke="#6B8AFF" stroke-opacity="0.9" stroke-width="1"/>
 </svg>

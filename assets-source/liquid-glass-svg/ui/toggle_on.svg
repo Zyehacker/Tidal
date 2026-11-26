@@ -1,5 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 22" width="42" height="22" fill="none">
-  <rect width="42" height="22" rx="11" fill="#385BFF"/>
-  <rect x="0.5" y="0.5" width="41" height="21" rx="10.5" stroke="#FFFFFF" stroke-opacity="0.18"/>
-  <circle cx="31" cy="11" r="7.5" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 28" width="48" height="28" fill="none" aria-label="Glass Toggle On">
+  <defs>
+    <linearGradient id="glassSurface" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#7DD3FC" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="glassHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect x="1" y="1" width="46" height="26" rx="13" fill="#2B52FB" fill-opacity="0.55" stroke="#93C5FD" stroke-opacity="0.85" stroke-width="1.25"/>
+    <circle cx="34" cy="14" r="9.5" fill="#FFFFFF" fill-opacity="0.82" stroke="#FFFFFF" stroke-opacity="0.95" stroke-width="1.25"/>
+  </g>
 </svg>

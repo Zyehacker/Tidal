@@ -8,6 +8,10 @@
     "TidalMouseInputMixin",
     "TidalCameraZoomMixin",
     "TidalZoomSensitivityMixin",
+    "GraphineGlassRendererMixin",
+    "TidalGuiRenderStateMixin",
+    "GuiGraphicsExtractorAccessor",
+    "GraphineGuiRendererMixin",
     "KeyMappingAccessor",
     "TidalTextureSamplerAccessor",
     "TidalLevelLoadingScreenAccessor"

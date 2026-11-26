@@ -13,18 +13,19 @@ package cc.tidal.tidal;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
-import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import dev.tidal.graphine.core.Graphine;
+import dev.tidal.graphine.ui.GraphineWindowMetrics;
+import dev.tidal.graphine.ui.UiRoot;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -32,7 +33,6 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -96,33 +96,34 @@ public final class TidalScreen extends Screen {
     private static final SettingsSection[] SETTINGS_SECTIONS = {
             SettingsSection.GENERAL, SettingsSection.GRAPHICS, SettingsSection.INPUT
     };
-    private static final int MAX_WIDTH = 980;
-    private static final int MAX_HEIGHT = 590;
+    private static final int MAX_WIDTH = 780;
+    private static final int MAX_HEIGHT = 500;
     private static final int MIN_WIDTH = 320;
     private static final int MIN_HEIGHT = 260;
     private static final int VIEWPORT_CLEARANCE = 16;
     private static final int HEADER_TOP = 12;
     private static final int HEADER_HEIGHT = 24;
-    private static final int HEADER_DIVIDER_Y = 72;
+    private static final int HEADER_DIVIDER_Y = 48;
     private static final int HEADER_RIGHT_INSET = 10;
-    private static final int HEADER_GAP = 2;
+    private static final int HEADER_GAP = 8;
     private static final int SEARCH_MIN_WIDTH = 72;
     private static final int GRID_INSET = 10;
-    private static final int GRID_GAP = 10;
-    private static final int CARD_HEIGHT = 58;
-    private static final int ROW_PITCH = 66;
+    private static final int GRID_GAP = 8;
+    private static final int CARD_HEIGHT = 48;
+    private static final int ROW_PITCH = 51;
     private static final int FOOTER_HEIGHT = 30;
     private static final int FOOTER_CONTROL_HEIGHT = 24;
     private static final int FOOTER_CONTROL_GAP = 6;
     private static final int FOOTER_INSET = 10;
     private static final int PAGER_BUTTON_WIDTH = 24;
     private static final int INSPECTOR_INSET = 12;
+    private static final int CROSSHAIR_SETTINGS_TOP = 80;
+    private static final int CROSSHAIR_SETTINGS_CONTENT_HEIGHT = 218;
+    private static final int INSPECTOR_SETTINGS_FOOTER = 60;
     private static final long TRANSITION_MILLIS = TidalTheme.Motion.MENU_DURATION_MILLIS;
     private static final float TRANSITION_SCALE = 0.985f;
     private static final float TRANSITION_OFFSET_Y = 3.0f;
     private static final Deque<Tab> NAVIGATION_BACK_STACK = new ArrayDeque<>();
-    private static final Identifier BRAND_LOGO = Identifier.fromNamespaceAndPath(
-            "tidal", "textures/gui/liquid-glass/tidal/brand/logo.png");
     private static TidalModule selectedForRender;
     private static Tab lastTab = Tab.MODULES;
     private static HudSection lastHudSection = HudSection.ELEMENTS;
@@ -171,6 +172,7 @@ public final class TidalScreen extends Screen {
     private String footerPageLabel = "";
     private boolean capturingKey;
     private boolean inspectorOpen;
+    private int modulePreferenceScrollOffset;
     private Screen returnScreen;
     private int page;
     private int pageCount = 1;
@@ -195,11 +197,11 @@ public final class TidalScreen extends Screen {
     private int pagerLabelWidth;
     private long openedAt = TidalUi.nowMillis();
     private long closingAt;
-    private UUID profileSkinOwner;
-    private Identifier profileSkinTexture;
     private float previewRotation;
     private int previewZoom = 60;
     private boolean draggingSkinPreview;
+    private UiRoot graphineRoot;
+    private TidalGraphineScreenRoot graphineContent;
     private int skinPreviewX;
     private int skinPreviewY;
     private int skinPreviewWidth;
@@ -258,6 +260,7 @@ public final class TidalScreen extends Screen {
         hudControls.clear();
         settingsControlSections.clear();
         calculateLayout();
+        initializeGraphineRoot();
         createHeaderWidgets();
         createContextNavigation();
         createSidebarWidgets();
@@ -266,6 +269,18 @@ public final class TidalScreen extends Screen {
         inspector = addRenderableWidget(new Inspector());
         createModulePreferenceControls();
         refreshContent();
+    }
+
+    private void initializeGraphineRoot() {
+        if (graphineRoot != null) graphineRoot.release();
+        graphineContent = new TidalGraphineScreenRoot(menuWidth, menuHeight, menuX, menuY);
+        GraphineWindowMetrics metrics = new GraphineWindowMetrics(
+                menuWidth, menuHeight, menuWidth, menuHeight,
+                menuWidth, menuHeight, sidebarWidth, HEADER_DIVIDER_Y);
+        graphineRoot = new UiRoot(graphineContent, metrics);
+        graphineRoot.setViewport(width, height, 1.0f);
+        graphineRoot.setVisible(true);
+        TidalUi.setGraphineRoot(graphineContent);
     }
 
     private void calculateLayout() {
@@ -280,22 +295,23 @@ public final class TidalScreen extends Screen {
         sidebarWidth = menuWidth >= 700 ? Math.round(menuWidth * 0.2f)
                 : Math.max(104, menuWidth / 4);
         gridX = menuX + (fullWidth ? GRID_INSET : sidebarWidth + GRID_INSET);
-        gridY = menuY + 82;
+        gridY = menuY + 58;
         gridWidth = Math.max(1, menuX + menuWidth - GRID_INSET - gridX);
         footerY = menuY + menuHeight - FOOTER_HEIGHT - 7;
         footerControlY = footerY + (FOOTER_HEIGHT - FOOTER_CONTROL_HEIGHT) / 2;
         gridHeight = Math.max(1, footerY - gridY - 5);
-        columns = gridWidth >= 700 ? 3 : gridWidth >= 400 ? 2 : 1;
-        rowsPerPage = Math.max(1, (gridHeight + 8) / ROW_PITCH);
+        columns = gridWidth >= 800 ? 3 : gridWidth >= 400 ? 2 : 1;
+        rowsPerPage = Math.max(1,
+                (gridHeight + ROW_PITCH - CARD_HEIGHT) / ROW_PITCH);
         modRowsPerPage = Math.max(1, (gridHeight - 58 + 8) / 84);
     }
 
     private void createHeaderWidgets() {
         int headerY = menuY + HEADER_TOP;
         int closeX = menuX + menuWidth - HEADER_RIGHT_INSET - HEADER_HEIGHT;
-        int brandWidth = 126;
-        int searchWidth = Math.min(248, closeX - menuX - brandWidth
-                - HEADER_GAP * 2 - GRID_INSET);
+        int searchStart = gridX + 6 + contextHeaderWidth() + HEADER_GAP;
+        int searchWidth = Math.min(248,
+                Math.max(0, closeX - searchStart - HEADER_GAP));
         if (searchWidth >= SEARCH_MIN_WIDTH) {
             int searchX = closeX - searchWidth - HEADER_GAP;
             search = addRenderableWidget(new TidalUi.SearchField(font, searchX, headerY,
@@ -324,7 +340,7 @@ public final class TidalScreen extends Screen {
     }
 
     private void createSidebarWidgets() {
-        int y = menuY + 78;
+        int y = menuY + 94;
         addMainNavigationButton("Edit HUD", () ->
                 minecraft.setScreen(new TidalHudEditorScreen(this)), false, y);
         y += 26;
@@ -332,17 +348,13 @@ public final class TidalScreen extends Screen {
                 tab == Tab.MODULES, y);
         y += 26;
         addMainNavigationButton("Mods", () -> switchTab(Tab.MODS), tab == Tab.MODS, y);
-        y += 26;
-        addMainNavigationButton("Cosmetics", () -> switchTab(Tab.COSMETICS),
-                tab == Tab.COSMETICS, y);
-        y += 26;
         addMainNavigationButton("Settings", () -> switchTab(Tab.SETTINGS),
-                tab == Tab.SETTINGS, y);
+                tab == Tab.SETTINGS, menuY + 204);
     }
 
     private void createContextNavigation() {
         int x = gridX + 6;
-        int y = menuY + 42;
+        int y = menuY + HEADER_TOP;
         if (tab == Tab.MODULES) {
             for (ModuleFilter filter : ModuleFilter.values()) {
                 if (filter != ModuleFilter.ALL && TidalModules.all().stream()
@@ -390,12 +402,41 @@ public final class TidalScreen extends Screen {
 
     private int addContextButton(String label, int x, int y, boolean selected,
                                  Runnable action) {
-        int width = Math.max(44, TidalUi.textWidth(font, label) + 18);
+        int width = contextButtonWidth(label);
         TidalUi.ActionButton button = new TidalUi.ActionButton(x, y, width, 26, label,
                 TidalUi.ActionButton.Style.MENU_ITEM, action);
         button.highlighted = selected;
         contextButtons.add(addRenderableWidget(button));
         return x + width + 4;
+    }
+
+    private int contextHeaderWidth() {
+        int width = 0;
+        if (tab == Tab.MODULES) {
+            for (ModuleFilter filter : ModuleFilter.values()) {
+                if (filter != ModuleFilter.ALL && TidalModules.all().stream()
+                        .noneMatch(module -> module.implemented && !module.hidden
+                                && matchesFilter(module, filter))) continue;
+                width += contextButtonWidth(filter.label) + 4;
+            }
+        } else if (tab == Tab.MODS) {
+            for (ModFilter filter : ModFilter.values()) {
+                width += contextButtonWidth(filter.label) + 4;
+            }
+        } else if (tab == Tab.COSMETICS) {
+            for (CosmeticsSection section : CosmeticsSection.values()) {
+                width += contextButtonWidth(section.label) + 4;
+            }
+        } else if (tab == Tab.SETTINGS) {
+            for (SettingsSection section : SETTINGS_SECTIONS) {
+                width += contextButtonWidth(section.label) + 4;
+            }
+        }
+        return Math.max(0, width - 4);
+    }
+
+    private int contextButtonWidth(String label) {
+        return Math.max(44, TidalUi.textWidth(font, label) + 18);
     }
 
     private void layoutSettingsSidebar() {
@@ -467,10 +508,12 @@ public final class TidalScreen extends Screen {
         }
         fpsBoostControl = addRenderableWidget(new TidalUi.CheckOption(
                 gridX + 8, gridY + 30, Math.max(1, gridWidth - 16), 26,
-                "FPS Boost", "fps_boost", TidalConfig.fpsBoostEnabled, () -> {
-            TidalConfig.fpsBoostEnabled = !TidalConfig.fpsBoostEnabled;
-            TidalConfig.save();
-        }));
+                "FPS Boost", "fps_boost", TidalPerformanceEngine.isFpsBoostEnabled(), () ->
+                TidalPerformanceEngine.toggle(minecraft)));
+        fpsBoostControl.setTooltip(Tooltip.create(Component.literal(
+                "Lowers selected graphics settings, including render distance, particles, "
+                        + "clouds, biome blending, mipmaps, and entity shadows. Tidal restores "
+                        + "the values it changed when disabled.")));
         galleryButton = addRenderableWidget(new TidalUi.ActionButton(
                 gridX + TidalUi.CARD_CONTENT_INSET, gridY + 145, 208,
                 FOOTER_CONTROL_HEIGHT, "Liquid Glass gallery",
@@ -584,15 +627,18 @@ public final class TidalScreen extends Screen {
     private void createSettingsControls() {
         int x = gridX + 8;
         int width = Math.max(1, gridWidth - 16);
-        addSettingsControl(new TidalUi.ActionButton(x, gridY + 109, width, 30,
+        int columnWidth = Math.max(1, (width - 8) / 2);
+        int secondColumnX = x + columnWidth + 8;
+        addSettingsControl(new TidalUi.ActionButton(x, gridY + 109, columnWidth, 30,
                 "Back up configuration", TidalUi.ActionButton.Style.CONTROL,
                 () -> minecraft.keyboardHandler.setClipboard(
                         TidalConfig.backupConfig().toString())), SettingsSection.GENERAL);
-        addSettingsControl(new TidalUi.ActionButton(x, gridY + 145, width, 30,
+        addSettingsControl(new TidalUi.ActionButton(secondColumnX, gridY + 109,
+                columnWidth, 30,
                 "Copy configuration JSON", TidalUi.ActionButton.Style.CONTROL,
                 () -> minecraft.keyboardHandler.setClipboard(TidalConfig.exportConfig())),
                 SettingsSection.GENERAL);
-        addSettingsControl(new TidalUi.ActionButton(x, gridY + 181, width, 30,
+        addSettingsControl(new TidalUi.ActionButton(x, gridY + 145, columnWidth, 30,
                 "Restore default settings", TidalUi.ActionButton.Style.DESTRUCTIVE, () -> {
             TidalConfig.restoreDefaults();
             init();
@@ -614,12 +660,13 @@ public final class TidalScreen extends Screen {
                 () -> minecraft.setScreen(
                         new OptionsScreen(this, minecraft.options))),
                 SettingsSection.GRAPHICS);
-        addSettingsControl(new TidalUi.ActionButton(x, gridY + 109, width, 30,
+        addSettingsControl(new TidalUi.ActionButton(x, gridY + 109, columnWidth, 30,
                 "Open Minecraft keybinds", TidalUi.ActionButton.Style.CONTROL,
                 () -> minecraft.setScreen(
                         new net.minecraft.client.gui.screens.options.controls.ControlsScreen(
                                 this, minecraft.options))), SettingsSection.INPUT);
-        addSettingsControl(new TidalUi.ActionButton(x, gridY + 145, width, 30,
+        addSettingsControl(new TidalUi.ActionButton(secondColumnX, gridY + 109,
+                columnWidth, 30,
                 "Search and rebind Tidal modules", TidalUi.ActionButton.Style.PRIMARY,
                 () -> minecraft.setScreen(new TidalKeybindScreen(this))),
                 SettingsSection.INPUT);
@@ -629,42 +676,42 @@ public final class TidalScreen extends Screen {
         int width = Math.max(1, Math.min(224, menuWidth - GRID_INSET * 2) - 24);
         int halfWidth = Math.max(1, (width - 8) / 2);
         modulePreferenceControls.add(addRenderableWidget(new TidalUi.ChoiceStrip(
-                0, 0, width, 52, "Crosshair shape", List.of("Cross", "Dot", "Square"),
+                0, 0, width, 44, "Crosshair shape", List.of("Cross", "Dot", "Square"),
                 () -> TidalConfig.crosshairShape, index -> {
             TidalConfig.crosshairShape = index;
             TidalConfig.save();
         })));
         modulePreferenceControls.add(addRenderableWidget(new TidalUi.ValueSlider(
-                0, 0, halfWidth, 38, "Size", () -> TidalConfig.crosshairSize, value -> {
+                0, 0, halfWidth, 34, "Size", () -> TidalConfig.crosshairSize, value -> {
             TidalConfig.crosshairSize = value;
             TidalConfig.save();
         }, 2, 16)));
         modulePreferenceControls.add(addRenderableWidget(new TidalUi.ValueSlider(
-                0, 0, halfWidth, 38, "Gap", () -> TidalConfig.crosshairGap, value -> {
+                0, 0, halfWidth, 34, "Gap", () -> TidalConfig.crosshairGap, value -> {
             TidalConfig.crosshairGap = value;
             TidalConfig.save();
         }, 0, 16)));
         modulePreferenceControls.add(addRenderableWidget(new TidalUi.ValueSlider(
-                0, 0, width, 38, "Thickness", () -> TidalConfig.crosshairThickness, value -> {
+                0, 0, width, 34, "Thickness", () -> TidalConfig.crosshairThickness, value -> {
             TidalConfig.crosshairThickness = value;
             TidalConfig.save();
         }, 1, 8)));
         crosshairOutlineControl = new TidalUi.CheckOption(
-                0, 0, halfWidth, 28, "Outline", "select",
+                0, 0, width, 24, "Outline", "select",
                 TidalConfig.crosshairOutline, () -> {
             TidalConfig.crosshairOutline = !TidalConfig.crosshairOutline;
             TidalConfig.save();
         });
         modulePreferenceControls.add(addRenderableWidget(crosshairOutlineControl));
         dynamicGapControl = new TidalUi.CheckOption(
-                0, 0, halfWidth, 28, "Dynamic gap", "settings",
+                0, 0, width, 24, "Dynamic gap", "settings",
                 TidalConfig.dynamicCrosshair, () -> {
             TidalConfig.dynamicCrosshair = !TidalConfig.dynamicCrosshair;
             TidalConfig.save();
         });
         modulePreferenceControls.add(addRenderableWidget(dynamicGapControl));
         modulePreferenceControls.add(addRenderableWidget(new TidalUi.ColorPicker(
-                0, 0, width, 42, () -> TidalConfig.crosshairColor, color -> {
+                0, 0, width, 36, () -> TidalConfig.crosshairColor, color -> {
             TidalConfig.crosshairColor = color;
             TidalConfig.save();
         })));
@@ -1148,6 +1195,7 @@ public final class TidalScreen extends Screen {
     }
 
     private void selectModule(TidalModule module) {
+        if (selected != module) modulePreferenceScrollOffset = 0;
         selected = module;
         selectedForRender = module;
         inspectorOpen = true;
@@ -1164,36 +1212,19 @@ public final class TidalScreen extends Screen {
 
     private void updateInspectorLayout() {
         if (inspector == null) return;
-        TidalUi.ModuleRow anchor = null;
-        for (TidalUi.ModuleRow card : moduleCards) {
-            if (card.visible && card.getMessage().getString().equals(
-                    selected == null ? "" : selected.name)) {
-                anchor = card;
-                break;
-            }
-        }
         int inspectorWidth = Math.min(224, Math.max(180,
                 menuWidth - GRID_INSET * 2));
         int descriptionLines = selected == null ? 1 : TidalUi.wrapText(font,
                 selected.description, inspectorWidth - INSPECTOR_INSET * 2).size();
         int desiredHeight = selected != null && selected.implemented
-                ? selected.id.equals("custom_crosshair") ? 300
+                ? selected.id.equals("custom_crosshair") ? 360
                 : selected.id.equals("fullbright") || selected.id.equals("zoom") ? 204
                 : Math.max(144, 108 + descriptionLines * font.lineHeight)
                 : Math.max(106, 80 + descriptionLines * font.lineHeight);
         int inspectorHeight = Math.min(desiredHeight,
                 Math.max(1, footerY - gridY - 8));
-        int x = menuX + menuWidth - inspectorWidth - 10;
-        int y = gridY + 8;
-        if (anchor != null) {
-            int rightX = anchor.getRight() + GRID_GAP;
-            int leftX = anchor.getX() - inspectorWidth - GRID_GAP;
-            if (rightX + inspectorWidth <= menuX + menuWidth - INSPECTOR_INSET) x = rightX;
-            else if (leftX >= menuX + INSPECTOR_INSET) x = leftX;
-            else x = Math.max(menuX + INSPECTOR_INSET,
-                    menuX + menuWidth - inspectorWidth - INSPECTOR_INSET);
-            y = anchor.getY() - 4;
-        }
+        int x = menuX + (menuWidth - inspectorWidth) / 2;
+        int y = menuY + (menuHeight - inspectorHeight) / 2;
         x = Math.max(menuX + INSPECTOR_INSET,
                 Math.min(x, menuX + menuWidth - inspectorWidth - INSPECTOR_INSET));
         y = Math.max(gridY, Math.min(y, footerY - inspectorHeight - 4));
@@ -1206,15 +1237,23 @@ public final class TidalScreen extends Screen {
         int contentX = x + INSPECTOR_INSET;
         int contentWidth = Math.max(1, width - INSPECTOR_INSET * 2);
         int halfWidth = Math.max(1, (contentWidth - 8) / 2);
-        int rowY = y + 80;
-        int[] rowOffsets = {0, 56, 56, 98, 140, 140, 172};
-        int[] xOffsets = {0, 0, halfWidth + 8, 0, 0, halfWidth + 8, 0};
+        boolean crosshair = module != null && module.id.equals("custom_crosshair");
+        int inspectorHeight = inspector == null ? 0 : inspector.getHeight();
+        int maxScroll = crosshair ? modulePreferenceMaxScroll(inspectorHeight) : 0;
+        modulePreferenceScrollOffset = Math.max(0,
+                Math.min(modulePreferenceScrollOffset, maxScroll));
+        int rowY = y + CROSSHAIR_SETTINGS_TOP - modulePreferenceScrollOffset;
+        int[] rowOffsets = {0, 48, 48, 88, 126, 154, 182};
+        int[] xOffsets = {0, 0, halfWidth + 8, 0, 0, 0, 0};
         for (int i = 0; i < modulePreferenceControls.size(); i++) {
             AbstractWidget control = modulePreferenceControls.get(i);
             if (i < 7) {
                 control.setPosition(contentX + xOffsets[i], rowY + rowOffsets[i]);
-                control.visible = open && module != null
-                        && module.id.equals("custom_crosshair");
+                boolean insideViewport = !crosshair
+                        || control.getY() >= y + CROSSHAIR_SETTINGS_TOP
+                        && control.getY() + control.getHeight()
+                        <= y + inspectorHeight - INSPECTOR_SETTINGS_FOOTER;
+                control.visible = open && crosshair && insideViewport;
             } else {
                 control.setPosition(contentX, rowY);
                 control.visible = open && module != null
@@ -1222,6 +1261,12 @@ public final class TidalScreen extends Screen {
                         || i == 8 && module.id.equals("zoom"));
             }
         }
+    }
+
+    private static int modulePreferenceMaxScroll(int inspectorHeight) {
+        int viewportHeight = Math.max(0, inspectorHeight - CROSSHAIR_SETTINGS_TOP
+                - INSPECTOR_SETTINGS_FOOTER);
+        return Math.max(0, CROSSHAIR_SETTINGS_CONTENT_HEIGHT - viewportHeight);
     }
 
     private void closeInspector() {
@@ -1244,9 +1289,16 @@ public final class TidalScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY,
                                    float delta) {
+        TidalClient.GRAPHINE_BACKEND.prepare(graphics);
         TidalMotion.beginFrame();
         float progress = transitionProgress();
         TidalUi.setFrameAlpha(progress);
+        if (graphineRoot != null && graphineContent != null) {
+            graphineContent.beginFrame();
+            graphineContent.setScreenDim(minecraft.level == null ? 0 : 0x66121620,
+                    width, height);
+            graphineRoot.setViewport(width, height, 1.0f);
+        }
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.translate(width / 2.0f, height / 2.0f
@@ -1257,20 +1309,15 @@ public final class TidalScreen extends Screen {
         TidalUi.drawAsset(graphics, "tidal/ui/polyglass_window_frame",
                 menuX, menuY, menuWidth, menuHeight,
                 TidalUi.withAlpha(0xFFFFFFFF, TidalTheme.Glass.SURFACE_OPACITY));
-        if (sidebarWidth > 0) {
-            int sidebarOverlayAlpha = Math.round((TidalTheme.Glass.SIDEBAR_OPACITY
-                    - TidalTheme.Glass.SURFACE_OPACITY) * 255.0f
-                    / (255 - TidalTheme.Glass.SURFACE_OPACITY));
-            int surface = TidalUi.withAlpha(TidalTheme.SURFACE, sidebarOverlayAlpha);
-            graphics.fill(menuX + TidalTheme.Radius.WINDOW, menuY + TidalTheme.Radius.WINDOW,
-                    menuX + sidebarWidth, menuY + menuHeight - TidalTheme.Radius.WINDOW,
-                    surface);
-        }
+        TidalUi.label(graphics, font, "WORKSPACE", menuX + 18, menuY + 78,
+                TidalUi.MUTED);
+        TidalUi.label(graphics, font, "PREFERENCES", menuX + 18, menuY + 188,
+                TidalUi.MUTED);
         int logoSize = 30;
         int logoX = menuX + 14;
         int logoY = menuY + 14;
-        graphics.blit(RenderPipelines.GUI_TEXTURED, BRAND_LOGO, logoX, logoY, 0, 0,
-                logoSize, logoSize, 1920, 1920, 1920, 1920, 0xFFFFFFFF);
+        TidalUi.drawMonogram(graphics, "T", logoX, logoY, logoSize,
+                TidalTheme.ELEVATED, TidalUi.ACCENT);
         int brandTextX = logoX + logoSize + 7;
         int brandTextWidth = Math.max(1, menuX + sidebarWidth - brandTextX - 10);
         TidalUi.strongLabel(graphics, font, TidalUi.fitText(font, "TIDAL", brandTextWidth),
@@ -1280,15 +1327,13 @@ public final class TidalScreen extends Screen {
                 TidalUi.fitText(font, "by Graphine Studios", brandTextWidth),
                 brandTextX, menuY + 30,
                 TidalUi.SECONDARY);
-        graphics.fill(menuX + 10, menuY + HEADER_DIVIDER_Y,
+        TidalUi.fillRect(graphics, menuX + 10, menuY + HEADER_DIVIDER_Y,
                 menuX + menuWidth - 10, menuY + HEADER_DIVIDER_Y + 1,
                 TidalTheme.BORDER);
-        graphics.fill(menuX + sidebarWidth, menuY + HEADER_DIVIDER_Y + 1,
+        TidalUi.fillRect(graphics, menuX + sidebarWidth, menuY + HEADER_DIVIDER_Y + 1,
                 menuX + sidebarWidth + 1, footerY - 5, TidalTheme.BORDER_ELEVATED);
-        graphics.fill(gridX, footerY - 5, gridX + gridWidth, footerY - 4,
+        TidalUi.fillRect(graphics, gridX, footerY - 5, gridX + gridWidth, footerY - 4,
                 TidalTheme.BORDER_ELEVATED);
-        UUID accountId = minecraft.player == null
-                ? minecraft.getUser().getProfileId() : minecraft.player.getUUID();
         String accountName = minecraft.player == null
                 ? minecraft.getUser().getName() : minecraft.player.getName().getString();
         TidalAquaIntegration.AccountStatus aquaStatus = TidalClient.aquaAccountStatus();
@@ -1305,21 +1350,12 @@ public final class TidalScreen extends Screen {
         int accountY = footerY - 13;
         int accountX = menuX + 8;
         int accountWidth = Math.max(1, sidebarWidth - 16);
-        TidalUi.panel(graphics, accountX, accountY, accountWidth, 34,
-                TidalTheme.ELEVATED, 5);
-        var playerSkin = minecraft.player == null ? null : minecraft.player.getSkin();
-        Identifier skinTexture = playerSkin == null || playerSkin.body() == null
-                ? null : playerSkin.body().texturePath();
-        if (skinTexture == null) {
-            skinTexture = DefaultPlayerSkin.getDefaultSkin().body().texturePath();
-        }
-        if (!accountId.equals(profileSkinOwner) || !skinTexture.equals(profileSkinTexture)) {
-            profileSkinOwner = accountId;
-            profileSkinTexture = skinTexture;
-        }
+        TidalUi.drawAsset(graphics, "tidal/ui/polyglass_card", accountX, accountY,
+                accountWidth, 34);
         int headX = accountX + 8;
         int headY = accountY + 5;
-        drawRoundedSkinHead(graphics, profileSkinTexture, headX, headY, 24);
+        TidalUi.panel(graphics, headX, headY, 24, 24, TidalTheme.ELEVATED, 6);
+        TidalUi.drawIcon(graphics, "profile", headX + 4, headY + 4, TidalUi.PRIMARY);
         int profileTextX = headX + 32;
         int profileTextWidth = Math.max(1, accountX + accountWidth - profileTextX - 7);
         TidalUi.label(graphics, font,
@@ -1338,7 +1374,7 @@ public final class TidalScreen extends Screen {
             drawStaticCategory(graphics);
         } else if (!globalModuleSearch && tab == Tab.MODS) {
             String modsTitle = "Features";
-            String modsDetail = "FPS Boost is a master toggle; optimization hooks are not implemented yet.";
+            String modsDetail = "Reduce selected graphics settings for a lighter rendering load.";
             TidalUi.strongLabel(graphics, font, modsTitle, gridX + 4,
                     gridY + 4, TidalUi.PRIMARY);
             TidalUi.label(graphics, font, TidalUi.fitText(font, modsDetail,
@@ -1373,6 +1409,13 @@ public final class TidalScreen extends Screen {
             TidalUi.label(graphics, font, detail, gridX + 4,
                     gridY + 8 + font.lineHeight + 3, TidalUi.MUTED);
         }
+        if (pageCount > 1 && previousButton.visible && nextButton.visible) {
+            int pillX = previousButton.getX() - 4;
+            int pillY = footerControlY - 3;
+            int pillRight = nextButton.getX() + nextButton.getWidth() + 4;
+            TidalUi.drawAsset(graphics, "tidal/ui/polyglass_card", pillX, pillY,
+                    pillRight - pillX, FOOTER_CONTROL_HEIGHT + 6);
+        }
         super.render(graphics, mouseX, mouseY, delta);
         if ((tab == Tab.HUD && hudSection == HudSection.ELEMENTS
                 || tab == Tab.MODULES || tab == Tab.MODS) && pageCount > 1) {
@@ -1384,25 +1427,14 @@ public final class TidalScreen extends Screen {
 
         pose.popMatrix();
         TidalUi.setFrameAlpha(1.0f);
+        if (graphineRoot != null && graphineContent != null) {
+            Graphine.INSTANCE.submit(graphineRoot.frame(System.nanoTime()), width, height);
+        }
     }
 
-    private static void drawRoundedSkinHead(GuiGraphics graphics, Identifier texture,
-                                            int x, int y, int size) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 8, 8,
-                size, size, 8, 8, 64, 64, 0xFFFFFFFF);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 40, 8,
-                size, size, 8, 8, 64, 64, 0xFFFFFFFF);
-        int[] cornerInsets = {3, 2, 1, 0};
-        for (int row = 0; row < cornerInsets.length; row++) {
-            int inset = cornerInsets[row];
-            int mask = TidalTheme.ELEVATED;
-            graphics.fill(x, y + row, x + inset, y + row + 1, mask);
-            graphics.fill(x + size - inset, y + row, x + size, y + row + 1, mask);
-            graphics.fill(x, y + size - row - 1,
-                    x + inset, y + size - row, mask);
-            graphics.fill(x + size - inset, y + size - row - 1,
-                    x + size, y + size - row, mask);
-        }
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+        if (minecraft.level == null) super.renderBackground(graphics, mouseX, mouseY, delta);
     }
 
     private void drawCosmeticsPage(GuiGraphics graphics, int mouseX, int mouseY,
@@ -1434,10 +1466,10 @@ public final class TidalScreen extends Screen {
                 return;
             }
             if (minecraft.player == null) {
-                Identifier fallback = DefaultPlayerSkin.getDefaultSkin().body().texturePath();
-                drawRoundedSkinHead(graphics, fallback,
+                TidalUi.drawMonogram(graphics, "T",
                         skinPreviewX + (skinPreviewWidth - 42) / 2,
-                        skinPreviewY + (skinPreviewHeight - 42) / 2 - 12, 42);
+                        skinPreviewY + (skinPreviewHeight - 42) / 2 - 12,
+                        42, TidalTheme.ELEVATED, TidalUi.PRIMARY);
                 TidalUi.centeredLabel(graphics, font, "Join a world to preview your equipped skin",
                         skinPreviewX + skinPreviewWidth / 2,
                         skinPreviewY + skinPreviewHeight - 48, TidalUi.SECONDARY);
@@ -1517,6 +1549,7 @@ public final class TidalScreen extends Screen {
     private void startClosing() {
         NAVIGATION_BACK_STACK.clear();
         closingAt = TidalUi.nowMillis();
+        if (graphineRoot != null) graphineRoot.setVisible(false);
         closeInspector();
     }
 
@@ -1534,8 +1567,22 @@ public final class TidalScreen extends Screen {
     }
 
     @Override
+    public void removed() {
+        TidalUi.setGraphineRoot(null);
+        if (graphineRoot != null) {
+            graphineRoot.release();
+            graphineRoot = null;
+            graphineContent = null;
+        }
+        super.removed();
+    }
+
+    @Override
     public boolean keyPressed(KeyEvent event) {
         if (closingAt != 0) return true;
+        if (graphineRoot != null && graphineRoot.keyDown(event.key(), event.modifiers())) {
+            return true;
+        }
         if (event.key() == 256) {
             startClosing();
             return true;
@@ -1562,7 +1609,15 @@ public final class TidalScreen extends Screen {
                     previewZoom + (verticalAmount > 0 ? 8 : -8)));
             return true;
         }
-        if (closingAt == 0 && inspectorOpen && inspector.isMouseOver(mouseX, mouseY)) {
+        if (closingAt == 0 && inspectorOpen && inspector.contains(mouseX, mouseY)) {
+            if (selected != null && selected.id.equals("custom_crosshair")) {
+                int maxScroll = modulePreferenceMaxScroll(inspector.getHeight());
+                modulePreferenceScrollOffset = Math.max(0,
+                        Math.min(maxScroll, modulePreferenceScrollOffset
+                                + (verticalAmount < 0 ? 24 : -24)));
+                layoutModulePreferenceControls(selected, true, inspector.getX(),
+                        inspector.getY(), inspector.getWidth());
+            }
             return true;
         }
         if (closingAt == 0 && tab == Tab.SETTINGS
@@ -1709,9 +1764,8 @@ public final class TidalScreen extends Screen {
                                                 int mouseY, float delta) {
             if (progress > 0.02f || requestedOpen) {
                 graphics.nextStratum();
-                graphics.fill(0, 0, TidalScreen.this.width, TidalScreen.this.height,
-                        TidalUi.withAlpha(0xFF000000,
-                                Math.round(progress * 0xA8)));
+                TidalUi.dimScreen(TidalUi.withAlpha(0xFF000000,
+                        Math.round(progress * 0xD8)));
             }
             graphics.nextStratum();
             float target = requestedOpen ? 1.0f : 0.0f;
@@ -1731,11 +1785,37 @@ public final class TidalScreen extends Screen {
                         getY() - 2, getWidth() + 4, getHeight() + 4);
             }
             if (module != null) {
-                graphics.enableScissor(renderX + 2, getY() + 2,
-                        renderX + getWidth() - 2, getBottom() - 2);
+                boolean composer = graphineContent != null;
+                if (composer) {
+                    graphineContent.pushClip(renderX + 2, getY() + 2,
+                            getWidth() - 4, getHeight() - 4);
+                } else {
+                    graphics.enableScissor(renderX + 2, getY() + 2,
+                            renderX + getWidth() - 2, getBottom() - 2);
+                }
                 drawDetails(graphics, renderX, mouseX, mouseY);
-                graphics.disableScissor();
+                drawPreferenceScrollIndicator(graphics, renderX);
+                if (composer) graphineContent.popClip();
+                else graphics.disableScissor();
             }
+        }
+
+        private void drawPreferenceScrollIndicator(GuiGraphics graphics, int renderX) {
+            int maxScroll = module == null || !module.id.equals("custom_crosshair")
+                    ? 0 : modulePreferenceMaxScroll(getHeight());
+            if (maxScroll == 0) return;
+            int trackTop = getY() + CROSSHAIR_SETTINGS_TOP;
+            int trackHeight = getHeight() - CROSSHAIR_SETTINGS_TOP
+                    - INSPECTOR_SETTINGS_FOOTER;
+            int thumbHeight = Math.max(12, trackHeight * trackHeight
+                    / (trackHeight + maxScroll));
+            int thumbY = trackTop + (trackHeight - thumbHeight)
+                    * modulePreferenceScrollOffset / maxScroll;
+            int x = renderX + getWidth() - 5;
+            TidalUi.fillRect(graphics, x, trackTop, x + 2, trackTop + trackHeight,
+                    TidalUi.withAlpha(TidalUi.SECONDARY, 70));
+            TidalUi.fillRect(graphics, x, thumbY, x + 2, thumbY + thumbHeight,
+                    TidalUi.ACCENT);
         }
 
         private void drawDetails(GuiGraphics graphics, int renderX,
@@ -1801,9 +1881,11 @@ public final class TidalScreen extends Screen {
                     capturingKey ? "Press key · Esc clears"
                             : "Key  ·  " + keyName(module.keyCode),
                     keyControlHovered, capturingKey);
-            TidalUi.label(graphics, font, "HUD scale  ·  "
-                    + Math.round(module.scale * 100) + "%", x, getBottom() - 20,
-                    TidalUi.SECONDARY);
+            if (module.group == TidalModule.Group.HUD) {
+                TidalUi.label(graphics, font, "HUD scale  ·  "
+                        + Math.round(module.scale * 100) + "%", x, getBottom() - 20,
+                        TidalUi.SECONDARY);
+            }
         }
 
         private void drawControl(GuiGraphics graphics, int x, int y, int width,

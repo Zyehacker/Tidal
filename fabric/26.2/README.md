@@ -65,9 +65,9 @@ performance-oriented code boundaries.
 Header search accepts aliases across module categories and metadata search on
 the Mods destination. HUD Studio includes bounded undo/redo for element
 position, scale, and anchor changes.
-The translucent Liquid Glass artwork is integrated, but Minecraft 26.2's
-current UI renderer does not provide backdrop blur or refraction for these
-screens. No blur-only mode is advertised as glass.
+Tidal glass panels preserve their SVG alpha and use Minecraft 26.2's native
+full-screen menu blur. Tidal does not capture or blur a second backdrop; the
+Composer batches rounded surface shadows above Minecraft's blur.
 Text inputs keep their text area inset from the rounded border; navigation
 labels are measured with the UI font, and other button labels are centered and
 constrained to their available width. Enum values shown by the HUD editor and
@@ -83,6 +83,19 @@ position across tabs. Its header, 740-pixel content area, three-column
 The HUD Studio opens from the Tidal menu or with the configurable `H` key; its
 compact inspector is initially docked at the right edge to preserve the central
 gameplay preview.
+
+## Aqua/Supabase configuration
+
+For development, copy the root `.env.example` to `.env` and set
+`TIDAL_SUPABASE_URL` and `TIDAL_SUPABASE_PUBLISHABLE_KEY`. The `runClient` task
+reads only those two values from `.env`. Release builds take them from the
+build environment and package only the public project URL and publishable key;
+never provide a service-role key.
+
+Tidal currently validates and reports this configuration but does not use it to
+authenticate to Aqua or access social data. Aqua identity remains unavailable
+until a trusted Aqua session handoff is integrated; the local profile bridge
+does not authenticate users.
 
 ## Embedded CEF interface
 

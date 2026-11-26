@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TidalGlassFrost>
+  <BackdropPass frostPx="20" passes="4" algorithm="dual-kawase"
+                blurForeground="false" blurSvg="false" blurBorders="false" blurText="false">
+    <BackgroundDim opacity="0.36" tintColor="#0B0F19"/>
+  </BackdropPass>
+  <GlassSurfaceStyle>
+    <ClipShape type="rounded-rect" antialias="true"/>
+    <SurfaceFill x1="0%" y1="0%" x2="0%" y2="100%">
+      <Stop offset="0" color="#FFFFFF" opacity="0.10"/>
+      <Stop offset="1" color="#FFFFFF" opacity="0.02"/>
+    </SurfaceFill>
+    <RimHighlight intensity="0.16" topAlpha="0.32" bottomAlpha="0.07"
+                   accentColor="#2B52FB" accentAlpha="0.45"/>
+    <BendDispersion bend="0.45" dispersion="0.40" rim="0.16"/>
+  </GlassSurfaceStyle>
+  <ComponentBindings>
+    <Component id="main-window" asset="tidal/ui/polyglass_window_frame" radius="22"/>
+    <Component id="sidebar-panel" asset="tidal/ui/polyglass_card,tidal/ui/polyglass_card_hover"
+               minWidth="120" minHeight="64" radius="16"/>
+    <Component id="module-card"
+               asset="tidal/ui/polyglass_module_card,tidal/ui/polyglass_module_card_hover"
+               radius="16"/>
+    <Component id="hud-inspector-drawer" asset="tidal/ui/polyglass_hud_studio_drawer"
+               radius="18"/>
+    <Component id="pill-control"
+               asset="tidal/ui/polyglass_card,tidal/ui/polyglass_card_hover,components/field_default,components/field_focus"
+               maxHeight="48" radius="999"/>
+  </ComponentBindings>
+</TidalGlassFrost>

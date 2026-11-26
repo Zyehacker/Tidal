@@ -3,7 +3,7 @@
     "version":  "2.0.0",
     "schema":  "tidal-asset-manifest/3",
     "units":  "logical px",
-    "count":  84,
+    "count":  85,
     "assets":  [
                    {
                        "file":  "icons/modules/left_cps.svg",
@@ -1159,6 +1159,24 @@
                    },
                    {
                        "file":  "icons/ui/info.svg",
+                       "dimensions":  "24x24",
+                       "nineSlice":  {
+                                         "left":  0,
+                                         "top":  0,
+                                         "right":  0,
+                                         "bottom":  0
+                                     },
+                       "safeArea":  {
+                                        "left":  0,
+                                        "top":  0,
+                                        "right":  0,
+                                        "bottom":  0
+                                    },
+                       "scaling":  "stretch",
+                       "tint":  true
+                   },
+                   {
+                       "file":  "icons/ui/notification_bell.svg",
                        "dimensions":  "24x24",
                        "nineSlice":  {
                                          "left":  0,

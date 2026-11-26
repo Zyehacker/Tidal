@@ -24,9 +24,9 @@ import org.lwjgl.glfw.GLFW;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-final class TidalKeybinds {
+public final class TidalKeybinds {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Keybinds");
-    static final KeyMapping.Category CATEGORY =
+    public static final KeyMapping.Category CATEGORY =
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath("tidal", "main"));
 
     private static final Map<TidalModule, KeyMapping> MODULE_KEYS = new IdentityHashMap<>();
@@ -34,7 +34,7 @@ final class TidalKeybinds {
 
     private TidalKeybinds() {}
 
-    static void register() {
+    public static void register() {
         if (registered) return;
         for (TidalModule module : TidalModules.all()) {
             if (!module.implemented) continue;
@@ -51,7 +51,7 @@ final class TidalKeybinds {
                 MODULE_KEYS.size());
     }
 
-    static void setKeyCode(TidalModule module, int keyCode) {
+    public static void setKeyCode(TidalModule module, int keyCode) {
         module.keyCode = keyCode;
         KeyMapping mapping = MODULE_KEYS.get(module);
         if (mapping != null) {
@@ -69,7 +69,7 @@ final class TidalKeybinds {
         KeyMapping.resetMapping();
     }
 
-    static void resetDefaults() {
+    public static void resetDefaults() {
         for (Map.Entry<TidalModule, KeyMapping> entry : MODULE_KEYS.entrySet()) {
             int keyCode = defaultKeyCode(entry.getKey());
             entry.getKey().keyCode = keyCode;
@@ -143,7 +143,7 @@ final class TidalKeybinds {
         return "";
     }
 
-    static String displayName(int keyCode) {
+    public static String displayName(int keyCode) {
         if (keyCode == 0) return "Unbound";
         InputConstants.Key key = inputKey(keyCode);
         return key.getDisplayName().getString();

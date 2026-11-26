@@ -16,19 +16,19 @@ import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-abstract class TidalClickableWidget extends AbstractWidget {
-    enum SoundMode {
+public abstract class TidalClickableWidget extends AbstractWidget {
+    public enum SoundMode {
         TIDAL, VANILLA
     }
 
     private final SoundMode soundMode;
     private boolean clickPlayedOnPress;
 
-    TidalClickableWidget(int x, int y, int width, int height, Component message) {
+    public TidalClickableWidget(int x, int y, int width, int height, Component message) {
         this(x, y, width, height, message, SoundMode.TIDAL);
     }
 
-    TidalClickableWidget(int x, int y, int width, int height, Component message,
+    public TidalClickableWidget(int x, int y, int width, int height, Component message,
                          SoundMode soundMode) {
         super(x, y, width, height, message);
         this.soundMode = soundMode;
@@ -53,6 +53,12 @@ abstract class TidalClickableWidget extends AbstractWidget {
         }
         clickPlayedOnPress = false;
         onActivated(event, doubleClick);
+    }
+
+    public final void extractComposerRenderState(
+            net.minecraft.client.gui.GuiGraphicsExtractor graphics,
+            int mouseX, int mouseY, float delta) {
+        extractWidgetRenderState(graphics, mouseX, mouseY, delta);
     }
 
     @Override

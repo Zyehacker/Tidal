@@ -2,15 +2,131 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
+			"label": "Run Tidal 26.2 with Glass Diagnostics",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoLogo",
+				"-NoProfile",
+				"-File",
+				"${workspaceFolder}\\scripts\\launch-tidal-client.ps1",
+				"-GlassDebug"
+			],
+			"options": {
+				"cwd": "${workspaceFolder}"
+			},
+			"isBackground": true,
+			"problemMatcher": [
+				{
+					"owner": "tidal-glass-debug",
+					"fileLocation": "absolute",
+					"pattern": {
+						"regexp": "^(.*\\.java):(\\d+): (error|warning): (.*)$",
+						"file": 1,
+						"line": 2,
+						"severity": 3,
+						"message": 4
+					},
+					"background": {
+						"activeOnStart": true,
+						"beginsPattern": "^> Task :fabric:26\\.2:runClient$",
+						"endsPattern": "^.*Loaded and validated \\d+ Liquid Glass SVG assets.*$"
+					}
+				}
+			],
+			"presentation": {
+				"echo": true,
+				"reveal": "always",
+				"focus": false,
+				"panel": "dedicated",
+				"clear": false,
+				"showReuseMessage": true
+			},
+			"group": "build"
+		},
+		{
 			"label": "Launch Tidal 26.2 client",
 			"type": "shell",
-			"command": ".\\gradlew.bat",
+			"command": "powershell.exe",
 			"args": [
-				":fabric:26.2:runClient",
-				"--configure-on-demand"
+				"-NoLogo",
+				"-NoProfile",
+				"-File",
+				"${workspaceFolder}\\scripts\\launch-tidal-client.ps1"
 			],
+			"options": {
+				"cwd": "${workspaceFolder}"
+			},
 			"isBackground": true,
-			"problemMatcher": [],
+			"problemMatcher": [
+				{
+					"owner": "tidal-launch",
+					"fileLocation": "absolute",
+					"pattern": {
+						"regexp": "^(.*\\.java):(\\d+): (error|warning): (.*)$",
+						"file": 1,
+						"line": 2,
+						"severity": 3,
+						"message": 4
+					},
+					"background": {
+						"activeOnStart": true,
+						"beginsPattern": "^> Task :fabric:26\\.2:runClient$",
+						"endsPattern": "^.*Loaded and validated \\d+ Liquid Glass SVG assets.*$"
+					}
+				}
+			],
+			"presentation": {
+				"echo": true,
+				"reveal": "always",
+				"focus": false,
+				"panel": "dedicated",
+				"clear": false,
+				"showReuseMessage": true
+			},
+			"group": "build"
+		},
+		{
+			"label": "Debug Tidal 26.2 client",
+			"type": "shell",
+			"command": "powershell.exe",
+			"args": [
+				"-NoLogo",
+				"-NoProfile",
+				"-File",
+				"${workspaceFolder}\\scripts\\launch-tidal-client.ps1",
+				"-DebugJvm"
+			],
+			"options": {
+				"cwd": "${workspaceFolder}"
+			},
+			"isBackground": true,
+			"problemMatcher": [
+				{
+					"owner": "tidal-debug",
+					"fileLocation": "absolute",
+					"pattern": {
+						"regexp": "^(.*\\.java):(\\d+): (error|warning): (.*)$",
+						"file": 1,
+						"line": 2,
+						"severity": 3,
+						"message": 4
+					},
+					"background": {
+						"activeOnStart": true,
+						"beginsPattern": "^> Task :fabric:26\\.2:runClient$",
+						"endsPattern": "^Listening for transport dt_socket at address: 5005$"
+					}
+				}
+			],
+			"presentation": {
+				"echo": true,
+				"reveal": "always",
+				"focus": false,
+				"panel": "dedicated",
+				"clear": false,
+				"showReuseMessage": true
+			},
 			"group": "build"
 		}
 	]

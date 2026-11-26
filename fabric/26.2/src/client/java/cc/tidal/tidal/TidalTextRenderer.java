@@ -169,8 +169,7 @@ final class TidalTextRenderer {
                         int x = startX + gx, y = startY + gy;
                         if (x < 0 || x >= width || y < 0 || y >= output.getHeight()) continue;
                         int coverage = Byte.toUnsignedInt(bitmap.get(gy * glyphWidth[0] + gx));
-                        int gamma = Math.round((float) (Math.pow(coverage / 255.0, 1.0 / 2.2) * 255));
-                        output.setRGB(x, y, (gamma << 24) | 0x00FFFFFF);
+                        output.setRGB(x, y, (coverage << 24) | 0x00FFFFFF);
                     }
                 }
                 STBTruetype.stbtt_FreeBitmap(bitmap);
@@ -287,9 +286,8 @@ final class TidalTextRenderer {
                     int coverage = Byte.toUnsignedInt(bitmap.get(gy * width[0] + gx));
                     coverageMin = Math.min(coverageMin, coverage);
                     coverageMax = Math.max(coverageMax, coverage);
-                    int gamma = Math.round((float) (Math.pow(coverage / 255.0, 1.0 / 2.2) * 255));
                     image.setPixel(shelfX + gx, shelfY + gy,
-                            ARGB.toABGR((gamma << 24) | 0x00FFFFFF));
+                            ARGB.toABGR((coverage << 24) | 0x00FFFFFF));
                 }
             }
             STBTruetype.stbtt_FreeBitmap(bitmap);
@@ -329,7 +327,7 @@ final class TidalTextRenderer {
     private static final class Texture extends DynamicTexture {
         Texture(NativeImage image) {
             super(() -> "Tidal Noto Sans stb atlas", image);
-            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         }
     }
 }

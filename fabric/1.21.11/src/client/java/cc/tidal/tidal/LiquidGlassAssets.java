@@ -39,6 +39,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 final class LiquidGlassAssets {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Liquid Glass");
@@ -54,6 +55,7 @@ final class LiquidGlassAssets {
     private static final Map<TextureKey, CompletableFuture<NativeImage>> PENDING =
             new ConcurrentHashMap<>();
     private static final Map<TextureKey, Throwable> FAILURES = new ConcurrentHashMap<>();
+    private static final AtomicLong CACHE_GENERATION = new AtomicLong();
     private static final LinkedHashMap<TextureKey, TextureEntry> TEXTURES =
             new LinkedHashMap<>(16, 0.75f, true);
     private static long cacheBytes;
@@ -72,6 +74,9 @@ final class LiquidGlassAssets {
 
     private static String canonicalPath(String path) {
         if (path.startsWith("tidal/")) return path;
+        if (path.startsWith("icons/ui/") || path.startsWith("icons/modules/")) {
+            return path.endsWith(".svg") ? path.substring(0, path.length() - 4) : path;
+        }
         if (path.equals("surfaces/window-bg")) return "tidal/ui/polyglass_window_frame";
         if (path.equals("surfaces/panel") || path.startsWith("surfaces/menu-item-")
                 || path.equals("buttons/icon-button-selected")
@@ -106,34 +111,28 @@ final class LiquidGlassAssets {
 
     private static String buttonAsset(String path) {
         if (path.endsWith("disabled")) return "components/button_disabled";
-        if (path.startsWith("buttons/button-primary-")) return "components/button_accent";
-        if (path.endsWith("pressed")) return "components/button_pressed";
-        if (path.endsWith("hover")) return "components/button_hover";
-        return "components/button_default";
+        if (path.startsWith("buttons/button-primary-")) {
+            return path.endsWith("hover") ? "tidal/ui/button_primary_hover"
+                    : path.endsWith("pressed") ? "tidal/ui/button_primary_pressed"
+                    : "tidal/ui/button_primary";
+        }
+        if (path.startsWith("buttons/button-secondary-")) {
+            return "tidal/ui/button_secondary";
+        }
+        if (path.startsWith("buttons/button-ghost-")) {
+            return "tidal/ui/polyglass_card";
+        }
+        if (path.endsWith("pressed")) return "tidal/ui/polyglass_module_card_hover";
+        if (path.endsWith("hover")) return "tidal/ui/polyglass_module_card_hover";
+        return "tidal/ui/polyglass_module_card";
     }
 
     private static String iconAsset(String name) {
-        String icon = switch (name) {
-            case "success", "check", "select" -> "check";
-            case "warning", "info" -> "info";
-            case "settings", "edit" -> "color";
-            case "hidden" -> "eye_off";
-            case "visibility" -> "eye";
-            case "lock", "unlock", "group" -> "group";
-            case "keybind" -> "nav_keybinds";
-            case "hud-position" -> "nav_hud_editor";
-            case "up" -> "chevron_up";
-            case "down" -> "chevron_down";
-            case "left", "back" -> "chevron_left";
-            case "right", "forward" -> "chevron_right";
-            case "expand", "add" -> "plus";
-            case "collapse", "minus" -> "minus";
-            case "reset" -> "reset";
-            case "delete", "close" -> "close";
-            default -> name;
-        };
-        String uiPath = "icons/ui/" + icon;
-        return ASSETS.containsKey(uiPath) ? uiPath : "icons/ui/info";
+        String path = dev.tidal.graphine.draw.SvgIconRegistry.resolve(name);
+        if (path == null) {
+            throw new IllegalArgumentException("No SVG asset registered for icon key: " + name);
+        }
+        return path;
     }
 
     static List<Asset> all() {
@@ -146,11 +145,52 @@ final class LiquidGlassAssets {
 
     static void setGalleryScale(int scale) {
         if (scale < 1 || scale > 4) throw new IllegalArgumentException("Invalid gallery scale");
+        if (galleryScale == scale) return;
         galleryScale = scale;
+        clearCache();
     }
 
     static void clearGalleryScale() {
+        if (galleryScale == 0) return;
         galleryScale = 0;
+        clearCache();
+    }
+
+    static void clearCache() {
+        CACHE_GENERATION.incrementAndGet();
+        synchronized (TEXTURES) {
+            clearTexturesInternal();
+            scaleX = -1;
+            scaleY = -1;
+        }
+        for (CompletableFuture<NativeImage> pending : PENDING.values()) {
+            pending.cancel(true);
+        }
+        PENDING.clear();
+        FAILURES.clear();
+    }
+
+    private static void clearTexturesInternal() {
+        Minecraft minecraft = Minecraft.getInstance();
+        TextureManager manager = minecraft != null ? minecraft.getTextureManager() : null;
+        for (TextureEntry entry : TEXTURES.values()) {
+            if (manager != null) {
+                try {
+                    manager.release(entry.identifier);
+                } catch (RuntimeException exception) {
+                    LOGGER.warn("Unable to release Liquid Glass texture {}", entry.identifier,
+                            exception);
+                }
+            }
+            try {
+                entry.texture.close();
+            } catch (RuntimeException exception) {
+                LOGGER.warn("Unable to dispose Liquid Glass texture {}", entry.identifier,
+                        exception);
+            }
+        }
+        TEXTURES.clear();
+        cacheBytes = 0;
     }
 
     static Identifier texture(Asset asset) {
@@ -167,13 +207,18 @@ final class LiquidGlassAssets {
                 ? resolveDeviceScale(window.getWidth(), guiWidth, window.getGuiScale()) : override;
         double nextScaleY = override == 0
                 ? resolveDeviceScale(window.getHeight(), guiHeight, window.getGuiScale()) : override;
+        boolean scaleChanged;
         synchronized (TEXTURES) {
-            if (Double.compare(scaleX, nextScaleX) != 0
-                    || Double.compare(scaleY, nextScaleY) != 0) {
+            scaleChanged = Double.compare(scaleX, nextScaleX) != 0
+                    || Double.compare(scaleY, nextScaleY) != 0;
+        }
+        if (scaleChanged) {
+            clearCache();
+            synchronized (TEXTURES) {
                 scaleX = nextScaleX;
                 scaleY = nextScaleY;
-                LOGGER.debug("Liquid Glass device scale changed to {}x{}", scaleX, scaleY);
             }
+            LOGGER.debug("Liquid Glass device scale changed to {}x{}", scaleX, scaleY);
         }
         int deviceWidth = Math.max(1, (int) Math.ceil(asset.width * (double) nextScaleX));
         int deviceHeight = Math.max(1, (int) Math.ceil(asset.height * (double) nextScaleY));
@@ -181,7 +226,7 @@ final class LiquidGlassAssets {
         int quality = rasterQuality(requestedQuality, deviceWidth, deviceHeight);
         int tintColor = asset.currentColorTint ? currentColor | 0xFF000000 : -1;
         TextureKey key = new TextureKey(asset.path, deviceWidth, deviceHeight, quality,
-                tintColor);
+                tintColor, CACHE_GENERATION.get());
         synchronized (TEXTURES) {
             TextureEntry entry = TEXTURES.get(key);
             if (entry != null) return entry.identifier;
@@ -285,8 +330,11 @@ final class LiquidGlassAssets {
         }, RASTER_THREAD).whenComplete((image, failure) -> {
             if (failure != null) {
                 PENDING.remove(key);
-                FAILURES.put(key, failure);
-                LOGGER.error("Unable to rasterize Liquid Glass asset {}", asset.path, failure);
+                if (key.generation == CACHE_GENERATION.get()) {
+                    FAILURES.put(key, failure);
+                    LOGGER.error("Unable to rasterize Liquid Glass asset {}", asset.path,
+                            failure);
+                }
                 return;
             }
             RenderSystem.queueFencedTask(() -> upload(asset, key, image));
@@ -294,6 +342,11 @@ final class LiquidGlassAssets {
     }
 
     private static void upload(Asset asset, TextureKey key, NativeImage image) {
+        if (key.generation != CACHE_GENERATION.get()) {
+            image.close();
+            PENDING.remove(key);
+            return;
+        }
         try {
             Identifier id = Identifier.fromNamespaceAndPath("tidal",
                     "dynamic/liquid_glass/" + asset.path + "/" + key.width + "x"
@@ -301,8 +354,12 @@ final class LiquidGlassAssets {
                             + (key.currentColor == -1 ? "" : "_c"
                             + Integer.toHexString(key.currentColor)));
             LinearTexture texture = new LinearTexture("Tidal Liquid Glass " + asset.path, image);
-            Minecraft.getInstance().getTextureManager().register(id, texture);
             synchronized (TEXTURES) {
+                if (key.generation != CACHE_GENERATION.get()) {
+                    texture.close();
+                    return;
+                }
+                Minecraft.getInstance().getTextureManager().register(id, texture);
                 TextureEntry replaced = TEXTURES.put(key, new TextureEntry(id, texture,
                         (long) key.width * key.height * 4));
                 if (replaced != null) {
@@ -314,8 +371,10 @@ final class LiquidGlassAssets {
             }
         } catch (RuntimeException exception) {
             image.close();
-            FAILURES.put(key, exception);
-            LOGGER.error("Unable to upload Liquid Glass asset {}", asset.path, exception);
+            if (key.generation == CACHE_GENERATION.get()) {
+                FAILURES.put(key, exception);
+                LOGGER.error("Unable to upload Liquid Glass asset {}", asset.path, exception);
+            }
         } finally {
             PENDING.remove(key);
         }
@@ -424,7 +483,9 @@ final class LiquidGlassAssets {
             implementedCount++;
             String id = module.get("id").getAsString();
             String file = module.get("icon").getAsString();
-            if (!file.endsWith("/" + id + ".svg")) {
+            boolean directMapping = file.endsWith("/" + id + ".svg");
+            boolean cpsAlias = id.equals("cps") && file.endsWith("/combined_cps.svg");
+            if (!directMapping && !cpsAlias) {
                 throw new IOException("Tidal module icon does not match ID " + id);
             }
             registerTidalAsset(loaded, "tidal/" + file.substring(0,
@@ -459,12 +520,12 @@ final class LiquidGlassAssets {
         Scaling scaling = Scaling.STRETCH;
         if (path.endsWith("polyglass_window_frame")) {
             scaling = Scaling.NINE_SLICE;
-            nineSlice = new Insets(14, 14, 14, 14);
+            nineSlice = new Insets(22, 22, 22, 22);
         } else if (path.endsWith("polyglass_module_card")
                 || path.endsWith("polyglass_module_card_hover")) {
             scaling = Scaling.NINE_SLICE;
-            nineSlice = new Insets(8, 8, 8, 8);
-            safeArea = new Insets(14, 8, 8, 8);
+            nineSlice = new Insets(16, 16, 16, 16);
+            safeArea = new Insets(16, 10, 10, 10);
         } else if (path.endsWith("polyglass_card")
                 || path.endsWith("polyglass_card_hover")
                 || path.endsWith("button_primary")
@@ -478,7 +539,7 @@ final class LiquidGlassAssets {
             nineSlice = new Insets(6, 6, 6, 6);
         } else if (path.endsWith("polyglass_hud_studio_drawer")) {
             scaling = Scaling.NINE_SLICE;
-            nineSlice = new Insets(12, 12, 12, 12);
+            nineSlice = new Insets(18, 18, 18, 18);
         }
         Asset asset = new Asset(path, width, height, scaling, nineSlice, safeArea,
                 false, scene, scene.usesCurrentColor());
@@ -532,7 +593,7 @@ final class LiquidGlassAssets {
     }
 
     private record TextureKey(String path, int width, int height, int quality,
-                              int currentColor) {}
+                              int currentColor, long generation) {}
 
     private record TextureEntry(Identifier identifier, DynamicTexture texture, long bytes) {}
 

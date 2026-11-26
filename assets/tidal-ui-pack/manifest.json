@@ -1,430 +1,556 @@
 {
-  "pack_name": "Tidal OneClient PolyGlass SVG Pack",
-  "version": "2.0.0",
-  "design_spec": "OneClient / PolyGlass Dark",
-  "icon_grid": "24x24px stroke=1.85px round-cap",
-  "counts": {
-    "total_implemented_modules": 40,
-    "hud_elements": 34,
-    "gameplay_modules": 6,
-    "ui_assets": 31,
-    "filtered_unimplemented_count": 44
-  },
-  "hud_editor_capabilities": {
-    "toggle_key": "H",
-    "supports_drag_resize": true,
-    "supports_scale": true,
-    "supports_recolor": true,
-    "supports_merged_surface_groups": true,
-    "persists_in_config": true
-  },
-  "filtering_policy": {
-    "exclude_unimplemented": true,
-    "note": "44 unimplemented placeholder modules in TidalModules (implemented=false) are excluded from this asset pack and UI registry.",
-    "sample_excluded": [
-      "Mouse Trail",
-      "Combo Counter",
-      "Entity Counter",
-      "FPS Graph",
-      "Inventory Sorting",
-      "Screenshot Manager",
-      "Keybind Manager"
-    ]
-  },
-  "theme_tokens": "theme/polyglass_tokens.json",
-  "ui_assets": {
-    "polyglass_window_frame": "ui/polyglass_window_frame.svg",
-    "polyglass_module_card": "ui/polyglass_module_card.svg",
-    "polyglass_module_card_hover": "ui/polyglass_module_card_hover.svg",
-    "polyglass_hud_studio_drawer": "ui/polyglass_hud_studio_drawer.svg",
-    "toggle_on": "ui/toggle_on.svg",
-    "toggle_off": "ui/toggle_off.svg",
-    "nav_edit_hud": "ui/nav_edit_hud.svg",
-    "nav_mods": "ui/nav_mods.svg",
-    "nav_profiles": "ui/nav_profiles.svg",
-    "nav_keybinds": "ui/nav_keybinds.svg",
-    "nav_themes": "ui/nav_themes.svg",
-    "nav_preferences": "ui/nav_preferences.svg",
-    "search": "ui/search.svg",
-    "close": "ui/close.svg",
-    "arrow_back": "ui/arrow_back.svg",
-    "arrow_forward": "ui/arrow_forward.svg",
-    "chevron_down": "ui/chevron_down.svg",
-    "settings_gear": "ui/settings_gear.svg",
-    "hud_lock": "ui/hud_lock.svg",
-    "hud_group_merge": "ui/hud_group_merge.svg",
-    "hud_reset": "ui/hud_reset.svg",
-    "action_back": "actions/back.svg",
-    "action_configure": "actions/configure.svg",
-    "action_copy": "actions/copy.svg",
-    "action_favorite_add": "actions/favorite_add.svg",
-    "action_favorite_remove": "actions/favorite_remove.svg",
-    "action_folder_open": "actions/folder_open.svg",
-    "action_liquid_glass_gallery": "actions/liquid_glass_gallery.svg",
-    "action_project_page": "actions/project_page.svg",
-    "action_restore_defaults": "actions/restore_defaults.svg",
-    "fps_boost": "modules/gameplay/fps_boost.svg"
-  },
-  "modules": [
+  "archive": "tidal-ui-pack.zip",
+  "project": "Tidal",
+  "style": "glassmorphism-oneconfig-inspired",
+  "solid_fills": false,
+  "accent": "#2B52FB",
+  "category": "module_icon_collection",
+  "assets": [
     {
-      "id": "cps",
-      "name": "CPS",
-      "type": "hud",
-      "category": "Input / CPS",
-      "description": "Displays both Left and Right CPS side by side.",
-      "implemented": true,
-      "icon": "modules/hud/cps.svg"
+      "id": "module.gameplay.custom_crosshair",
+      "filename": "custom_crosshair.svg",
+      "path": "tidal-ui-pack/modules/gameplay/custom_crosshair.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_gameplay",
+      "state": "default",
+      "module_name": "Custom Crosshair"
     },
     {
-      "id": "keystrokes",
-      "name": "Keystrokes",
-      "type": "hud",
-      "category": "Input / CPS",
-      "description": "Real-time WASD, Space, and mouse button overlay.",
-      "implemented": true,
-      "icon": "modules/hud/keystrokes.svg"
+      "id": "module.gameplay.fullbright",
+      "filename": "fullbright.svg",
+      "path": "tidal-ui-pack/modules/gameplay/fullbright.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_gameplay",
+      "state": "default",
+      "module_name": "Fullbright"
     },
     {
-      "id": "armor_status",
-      "name": "Armor Status",
-      "type": "hud",
-      "category": "Combat",
-      "description": "Renders equipped helmet, chestplate, leggings, and boots.",
-      "implemented": true,
-      "icon": "modules/hud/armor_status.svg"
+      "id": "module.gameplay.toggle_sneak",
+      "filename": "toggle_sneak.svg",
+      "path": "tidal-ui-pack/modules/gameplay/toggle_sneak.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_gameplay",
+      "state": "default",
+      "module_name": "Toggle Sneak"
     },
     {
-      "id": "armor_durability",
-      "name": "Armor Durability",
-      "type": "hud",
-      "category": "Combat",
-      "description": "Shows numeric or percentage durability for equipped armor.",
-      "implemented": true,
-      "icon": "modules/hud/armor_durability.svg"
+      "id": "module.gameplay.toggle_sprint",
+      "filename": "toggle_sprint.svg",
+      "path": "tidal-ui-pack/modules/gameplay/toggle_sprint.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_gameplay",
+      "state": "default",
+      "module_name": "Toggle Sprint"
     },
     {
-      "id": "totem_counter",
-      "name": "Totem Counter",
-      "type": "hud",
-      "category": "Combat",
-      "description": "Counts Totems of Undying across inventory and offhand.",
-      "implemented": true,
-      "icon": "modules/hud/totem_counter.svg"
+      "id": "module.gameplay.view_bobbing",
+      "filename": "view_bobbing.svg",
+      "path": "tidal-ui-pack/modules/gameplay/view_bobbing.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_gameplay",
+      "state": "default",
+      "module_name": "View Bobbing"
     },
     {
-      "id": "arrow_counter",
-      "name": "Arrow Counter",
-      "type": "hud",
-      "category": "Combat",
-      "description": "Tracks total arrows remaining in your inventory.",
-      "implemented": true,
-      "icon": "modules/hud/arrow_counter.svg"
+      "id": "module.gameplay.zoom",
+      "filename": "zoom.svg",
+      "path": "tidal-ui-pack/modules/gameplay/zoom.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_gameplay",
+      "state": "default",
+      "module_name": "Zoom"
     },
     {
-      "id": "potion_effects",
-      "name": "Potion Effects",
-      "type": "hud",
-      "category": "Combat",
-      "description": "Displays active status effect icons and amplifier levels.",
-      "implemented": true,
-      "icon": "modules/hud/potion_effects.svg"
+      "id": "module.hud.absorption",
+      "filename": "absorption.svg",
+      "path": "tidal-ui-pack/modules/hud/absorption.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Absorption"
     },
     {
-      "id": "potion_timers",
-      "name": "Potion Timers",
-      "type": "hud",
-      "category": "Combat",
-      "description": "Displays countdown durations for active potion effects.",
-      "implemented": true,
-      "icon": "modules/hud/potion_timers.svg"
+      "id": "module.hud.armor_durability",
+      "filename": "armor_durability.svg",
+      "path": "tidal-ui-pack/modules/hud/armor_durability.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Armor Durability"
     },
     {
-      "id": "health",
-      "name": "Health",
-      "type": "hud",
-      "category": "Player",
-      "description": "Displays player HP value and heart indicator.",
-      "implemented": true,
-      "icon": "modules/hud/health.svg"
+      "id": "module.hud.armor_status",
+      "filename": "armor_status.svg",
+      "path": "tidal-ui-pack/modules/hud/armor_status.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Armor Status"
     },
     {
-      "id": "hunger",
-      "name": "Hunger",
-      "type": "hud",
-      "category": "Player",
-      "description": "Displays current food saturation bar value.",
-      "implemented": true,
-      "icon": "modules/hud/hunger.svg"
+      "id": "module.hud.arrow_counter",
+      "filename": "arrow_counter.svg",
+      "path": "tidal-ui-pack/modules/hud/arrow_counter.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Arrow Counter"
     },
     {
-      "id": "saturation",
-      "name": "Saturation",
-      "type": "hud",
-      "category": "Player",
-      "description": "Displays hidden saturation reserve level.",
-      "implemented": true,
-      "icon": "modules/hud/saturation.svg"
+      "id": "module.hud.biome",
+      "filename": "biome.svg",
+      "path": "tidal-ui-pack/modules/hud/biome.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Biome"
     },
     {
-      "id": "combined_hunger",
-      "name": "Combined Hunger",
-      "type": "hud",
-      "category": "Player",
-      "description": "Combines Hunger and Saturation readouts into one module.",
-      "implemented": true,
-      "icon": "modules/hud/combined_hunger.svg"
+      "id": "module.hud.combined_cps",
+      "filename": "combined_cps.svg",
+      "path": "tidal-ui-pack/modules/hud/combined_cps.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Combined CPS"
     },
     {
-      "id": "absorption",
-      "name": "Absorption",
-      "type": "hud",
-      "category": "Player",
-      "description": "Tracks golden absorption hearts separately.",
-      "implemented": true,
-      "icon": "modules/hud/absorption.svg"
+      "id": "module.hud.combined_hunger",
+      "filename": "combined_hunger.svg",
+      "path": "tidal-ui-pack/modules/hud/combined_hunger.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Combined Hunger"
     },
     {
-      "id": "xp_level",
-      "name": "XP Level",
-      "type": "hud",
-      "category": "Player",
-      "description": "Shows experience level and progress percentage.",
-      "implemented": true,
-      "icon": "modules/hud/xp_level.svg"
+      "id": "module.hud.compass",
+      "filename": "compass.svg",
+      "path": "tidal-ui-pack/modules/hud/compass.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Compass"
     },
     {
-      "id": "coordinates",
-      "name": "Coordinates",
-      "type": "hud",
-      "category": "Position",
-      "description": "Displays live X, Y, Z world coordinates.",
-      "implemented": true,
-      "icon": "modules/hud/coordinates.svg"
+      "id": "module.hud.coordinates",
+      "filename": "coordinates.svg",
+      "path": "tidal-ui-pack/modules/hud/coordinates.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Coordinates"
     },
     {
-      "id": "direction",
-      "name": "Direction",
-      "type": "hud",
-      "category": "Position",
-      "description": "Shows cardinal and intercardinal facing direction (N/NE/E...).",
-      "implemented": true,
-      "icon": "modules/hud/direction.svg"
+      "id": "module.hud.day_counter",
+      "filename": "day_counter.svg",
+      "path": "tidal-ui-pack/modules/hud/day_counter.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Day Counter"
     },
     {
-      "id": "yaw_pitch",
-      "name": "Yaw/Pitch",
-      "type": "hud",
-      "category": "Position",
-      "description": "Displays exact camera yaw and pitch rotation angles.",
-      "implemented": true,
-      "icon": "modules/hud/yaw_pitch.svg"
+      "id": "module.hud.dimension",
+      "filename": "dimension.svg",
+      "path": "tidal-ui-pack/modules/hud/dimension.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Dimension"
     },
     {
-      "id": "movement_speed",
-      "name": "Movement Speed",
-      "type": "hud",
-      "category": "Position",
-      "description": "Calculates player velocity in blocks per second (b/s).",
-      "implemented": true,
-      "icon": "modules/hud/movement_speed.svg"
+      "id": "module.hud.direction",
+      "filename": "direction.svg",
+      "path": "tidal-ui-pack/modules/hud/direction.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Direction"
     },
     {
-      "id": "biome",
-      "name": "Biome",
-      "type": "hud",
-      "category": "Position",
-      "description": "Displays the name of the current Minecraft biome.",
-      "implemented": true,
-      "icon": "modules/hud/biome.svg"
+      "id": "module.hud.fps",
+      "filename": "fps.svg",
+      "path": "tidal-ui-pack/modules/hud/fps.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "FPS"
     },
     {
-      "id": "dimension",
-      "name": "Dimension",
-      "type": "hud",
-      "category": "Position",
-      "description": "Shows Overworld, The Nether, or The End status.",
-      "implemented": true,
-      "icon": "modules/hud/dimension.svg"
+      "id": "module.hud.frame_time",
+      "filename": "frame_time.svg",
+      "path": "tidal-ui-pack/modules/hud/frame_time.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Frame Time"
     },
     {
-      "id": "in_game_clock",
-      "name": "In-game Clock",
-      "type": "hud",
-      "category": "Time",
-      "description": "Displays current Minecraft world time (24h/12h).",
-      "implemented": true,
-      "icon": "modules/hud/in_game_clock.svg"
+      "id": "module.hud.health",
+      "filename": "health.svg",
+      "path": "tidal-ui-pack/modules/hud/health.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Health"
     },
     {
-      "id": "real_world_clock",
-      "name": "Real-world Clock",
-      "type": "hud",
-      "category": "Time",
-      "description": "Displays your local system clock on the HUD.",
-      "implemented": true,
-      "icon": "modules/hud/real_world_clock.svg"
+      "id": "module.hud.held_item",
+      "filename": "held_item.svg",
+      "path": "tidal-ui-pack/modules/hud/held_item.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Held Item"
     },
     {
-      "id": "day_counter",
-      "name": "Day Counter",
-      "type": "hud",
-      "category": "Time",
-      "description": "Displays total elapsed Minecraft days in the world.",
-      "implemented": true,
-      "icon": "modules/hud/day_counter.svg"
+      "id": "module.hud.hunger",
+      "filename": "hunger.svg",
+      "path": "tidal-ui-pack/modules/hud/hunger.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Hunger"
     },
     {
-      "id": "fps",
-      "name": "FPS",
-      "type": "hud",
-      "category": "Performance",
-      "description": "Real-time frames per second counter.",
-      "implemented": true,
-      "icon": "modules/hud/fps.svg"
+      "id": "module.hud.in_game_clock",
+      "filename": "in_game_clock.svg",
+      "path": "tidal-ui-pack/modules/hud/in_game_clock.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "In Game Clock"
     },
     {
-      "id": "frame_time",
-      "name": "Frame Time",
-      "type": "hud",
-      "category": "Performance",
-      "description": "Displays frame render latency in milliseconds (ms).",
-      "implemented": true,
-      "icon": "modules/hud/frame_time.svg"
+      "id": "module.hud.item_durability",
+      "filename": "item_durability.svg",
+      "path": "tidal-ui-pack/modules/hud/item_durability.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Item Durability"
     },
     {
-      "id": "ping",
-      "name": "Ping",
-      "type": "hud",
-      "category": "Performance",
-      "description": "Shows multiplayer server latency in milliseconds.",
-      "implemented": true,
-      "icon": "modules/hud/ping.svg"
+      "id": "module.hud.keystrokes",
+      "filename": "keystrokes.svg",
+      "path": "tidal-ui-pack/modules/hud/keystrokes.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Keystrokes"
     },
     {
-      "id": "memory_usage",
-      "name": "Memory Usage",
-      "type": "hud",
-      "category": "Performance",
-      "description": "Displays JVM allocated and used RAM percentage.",
-      "implemented": true,
-      "icon": "modules/hud/memory_usage.svg"
+      "id": "module.hud.left_cps",
+      "filename": "left_cps.svg",
+      "path": "tidal-ui-pack/modules/hud/left_cps.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Left CPS"
     },
     {
-      "id": "session_timer",
-      "name": "Session Timer",
-      "type": "hud",
-      "category": "Performance",
-      "description": "Tracks active play session duration since launch.",
-      "implemented": true,
-      "icon": "modules/hud/session_timer.svg"
+      "id": "module.hud.memory_usage",
+      "filename": "memory_usage.svg",
+      "path": "tidal-ui-pack/modules/hud/memory_usage.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Memory Usage"
     },
     {
-      "id": "server_address",
-      "name": "Server Address",
-      "type": "hud",
-      "category": "Server / World",
-      "description": "Displays connected multiplayer server IP or domain.",
-      "implemented": true,
-      "icon": "modules/hud/server_address.svg"
+      "id": "module.hud.movement_speed",
+      "filename": "movement_speed.svg",
+      "path": "tidal-ui-pack/modules/hud/movement_speed.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Movement Speed"
     },
     {
-      "id": "player_count",
-      "name": "Player Count",
-      "type": "hud",
-      "category": "Server / World",
-      "description": "Displays online players on the current server.",
-      "implemented": true,
-      "icon": "modules/hud/player_count.svg"
+      "id": "module.hud.ping",
+      "filename": "ping.svg",
+      "path": "tidal-ui-pack/modules/hud/ping.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Ping"
     },
     {
-      "id": "held_item",
-      "name": "Held Item",
-      "type": "hud",
-      "category": "Items / Misc",
-      "description": "Displays name and count of the currently held item.",
-      "implemented": true,
-      "icon": "modules/hud/held_item.svg"
+      "id": "module.hud.player_count",
+      "filename": "player_count.svg",
+      "path": "tidal-ui-pack/modules/hud/player_count.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Player Count"
     },
     {
-      "id": "item_durability",
-      "name": "Item Durability",
-      "type": "hud",
-      "category": "Items / Misc",
-      "description": "Displays remaining uses on your held tool or weapon.",
-      "implemented": true,
-      "icon": "modules/hud/item_durability.svg"
+      "id": "module.hud.potion_effects",
+      "filename": "potion_effects.svg",
+      "path": "tidal-ui-pack/modules/hud/potion_effects.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Potion Effects"
     },
     {
-      "id": "compass",
-      "name": "Compass",
-      "type": "hud",
-      "category": "Items / Misc",
-      "description": "Horizontal scrolling bossbar-style directional tape.",
-      "implemented": true,
-      "icon": "modules/hud/compass.svg"
+      "id": "module.hud.potion_timers",
+      "filename": "potion_timers.svg",
+      "path": "tidal-ui-pack/modules/hud/potion_timers.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Potion Timers"
     },
     {
-      "id": "resource_pack_display",
-      "name": "Resource Pack Display",
-      "type": "hud",
-      "category": "Items / Misc",
-      "description": "Displays active resource pack icon and title.",
-      "implemented": true,
-      "icon": "modules/hud/resource_pack_display.svg"
+      "id": "module.hud.real_world_clock",
+      "filename": "real_world_clock.svg",
+      "path": "tidal-ui-pack/modules/hud/real_world_clock.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Real World Clock"
     },
     {
-      "id": "toggle_sprint",
-      "name": "Toggle Sprint",
-      "type": "gameplay",
-      "category": "Movement",
-      "description": "Holds sprint on automatically without holding the sprint key.",
-      "implemented": true,
-      "icon": "modules/gameplay/toggle_sprint.svg"
+      "id": "module.hud.resource_pack_display",
+      "filename": "resource_pack_display.svg",
+      "path": "tidal-ui-pack/modules/hud/resource_pack_display.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Resource Pack Display"
     },
     {
-      "id": "toggle_sneak",
-      "name": "Toggle Sneak",
-      "type": "gameplay",
-      "category": "Movement",
-      "description": "Holds sneak on automatically without holding the sneak key.",
-      "implemented": true,
-      "icon": "modules/gameplay/toggle_sneak.svg"
+      "id": "module.hud.right_cps",
+      "filename": "right_cps.svg",
+      "path": "tidal-ui-pack/modules/hud/right_cps.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Right CPS"
     },
     {
-      "id": "zoom",
-      "name": "Zoom",
-      "type": "gameplay",
-      "category": "Movement",
-      "description": "Key-triggered smooth cinematic zoom (intensity 35 default).",
-      "implemented": true,
-      "icon": "modules/gameplay/zoom.svg"
+      "id": "module.hud.saturation",
+      "filename": "saturation.svg",
+      "path": "tidal-ui-pack/modules/hud/saturation.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Saturation"
     },
     {
-      "id": "fullbright",
-      "name": "Fullbright",
-      "type": "gameplay",
-      "category": "Visual",
-      "description": "Removes darkness and boosts gamma for full cave visibility.",
-      "implemented": true,
-      "icon": "modules/gameplay/fullbright.svg"
+      "id": "module.hud.server_address",
+      "filename": "server_address.svg",
+      "path": "tidal-ui-pack/modules/hud/server_address.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Server Address"
     },
     {
-      "id": "view_bobbing",
-      "name": "View Bobbing",
-      "type": "gameplay",
-      "category": "Visual",
-      "description": "Disables camera view bobbing while enabled.",
-      "implemented": true,
-      "icon": "modules/gameplay/view_bobbing.svg"
+      "id": "module.hud.session_timer",
+      "filename": "session_timer.svg",
+      "path": "tidal-ui-pack/modules/hud/session_timer.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Session Timer"
     },
     {
-      "id": "custom_crosshair",
-      "name": "Custom Crosshair",
-      "type": "gameplay",
-      "category": "Visual",
-      "description": "Replaces the vanilla crosshair with customizable geometry.",
-      "implemented": true,
-      "icon": "modules/gameplay/custom_crosshair.svg"
+      "id": "module.hud.totem_counter",
+      "filename": "totem_counter.svg",
+      "path": "tidal-ui-pack/modules/hud/totem_counter.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Totem Counter"
+    },
+    {
+      "id": "module.hud.xp_level",
+      "filename": "xp_level.svg",
+      "path": "tidal-ui-pack/modules/hud/xp_level.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "XP Level"
+    },
+    {
+      "id": "module.hud.yaw_pitch",
+      "filename": "yaw_pitch.svg",
+      "path": "tidal-ui-pack/modules/hud/yaw_pitch.svg",
+      "viewBox": "0 0 24 24",
+      "draw_size": [
+        24,
+        24
+      ],
+      "asset_category": "module_hud",
+      "state": "default",
+      "module_name": "Yaw Pitch"
     }
   ]
 }

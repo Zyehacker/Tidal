@@ -37,14 +37,10 @@ final class TidalCrosshair {
 
         if (TidalConfig.crosshairShape == 1) {
             int diameter = Math.max(thickness, size * 2 + 1);
-            int startX = centerX - diameter / 2;
-            int startY = centerY - diameter / 2;
             if (TidalConfig.crosshairOutline) {
-                graphics.fill(startX - 1, startY - 1, startX + diameter + 1,
-                        startY + diameter + 1, 0xCC000000);
+                drawDisc(graphics, centerX, centerY, diameter / 2 + 1, 0xCC000000);
             }
-            graphics.fill(startX, startY, startX + diameter, startY + diameter,
-                    TidalConfig.crosshairColor);
+            drawDisc(graphics, centerX, centerY, diameter / 2, TidalConfig.crosshairColor);
             return;
         }
 
@@ -96,5 +92,17 @@ final class TidalCrosshair {
         graphics.fill(left, bottom - thickness, right, bottom, color);
         graphics.fill(left, top + thickness, left + thickness, bottom - thickness, color);
         graphics.fill(right - thickness, top + thickness, right, bottom - thickness, color);
+    }
+
+    private static void drawDisc(GuiGraphicsExtractor graphics, int centerX, int centerY,
+                                 int radius, int color) {
+        if (radius <= 0) return;
+        int radiusSquared = radius * radius;
+        for (int dy = -radius; dy <= radius; dy++) {
+            int horizontal = (int) Math.floor(Math.sqrt(Math.max(0,
+                    radiusSquared - dy * dy)));
+            graphics.fill(centerX - horizontal, centerY + dy,
+                    centerX + horizontal + 1, centerY + dy + 1, color);
+        }
     }
 }

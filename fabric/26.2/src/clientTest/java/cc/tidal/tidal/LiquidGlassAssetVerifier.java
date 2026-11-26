@@ -20,6 +20,7 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -32,15 +33,17 @@ public final class LiquidGlassAssetVerifier {
 
     public static void main(String[] args) throws Exception {
         List<LiquidGlassAssets.Asset> assets = LiquidGlassAssets.all();
-        require(assets.size() == 178, "Expected 178 registered assets; found " + assets.size());
+        require(assets.size() == 179, "Expected 179 registered assets; found " + assets.size());
         long iconCount = assets.stream().filter(asset -> asset.path().startsWith("icons/")).count();
-        require(iconCount == 72, "Expected 72 legacy icons; found " + iconCount);
+        require(iconCount == 73, "Expected 73 legacy icons; found " + iconCount);
         require(assets.stream().filter(asset -> asset.path().startsWith("tidal/")).count()
                         == 83,
                 "Expected 83 Tidal assets");
         verifyTidalRegistry(assets);
         verifyUiAssetAliases();
+        verifyGraphineIconRegistry();
         verifyTitleScreenAssets();
+        verifyGlassFrostConfig();
 
         for (LiquidGlassAssets.Asset asset : assets) {
             require(asset.width() > 0 && asset.height() > 0,
@@ -66,11 +69,178 @@ public final class LiquidGlassAssetVerifier {
         verifyNineSlice("components/card_default", 420, 80);
         TidalModManagerVerifier.verify();
 
-        System.out.println("Verified 178 SVG assets, 72 legacy icons, 40 Tidal module icons, "
+        System.out.println("Verified 179 SVG assets, 73 legacy icons, 40 Tidal module icons, "
                 + "edge coverage at device scales 1-4, "
                 + "device-pixel snapping, premultiplied pixel packing, nine-slice output, "
-                + "STB text metrics/edge coverage/layout at scales 1-4, and cooperative mod "
-                + "toggle/search/path handling.");
+                + "native TTF font-provider registration, and cooperative mod "
+                + "toggle/search/path handling, and XML-configured glass frost.");
+    }
+
+    private static void verifyGraphineIconRegistry() {
+        require("tidal/ui/search".equals(
+                        cc.tidal.tidal.graphine.GraphineIconRegistry.resolve("search")),
+                "Search icon must resolve through the Graphine registry");
+        require("tidal/ui/nav_edit_hud".equals(
+                        cc.tidal.tidal.graphine.GraphineIconRegistry.resolve("nav_hud")),
+                "HUD navigation icon must resolve through the Graphine registry");
+        require("tidal/modules/hud/fps".equals(
+                        cc.tidal.tidal.graphine.GraphineIconRegistry.resolve("module.hud.fps")),
+                "Stable module IDs must resolve to the authoritative HUD icon");
+        require("tidal/modules/gameplay/fullbright".equals(
+                        cc.tidal.tidal.graphine.GraphineIconRegistry.resolve("fullbright")),
+                "Module IDs must resolve to the authoritative gameplay icon");
+        require("tidal/modules/hud/combined_cps".equals(
+                        cc.tidal.tidal.graphine.GraphineIconRegistry.resolveModuleIcon(
+                                TidalModules.byId("cps"))),
+                "CPS must resolve to the bundled combined-CPS HUD asset");
+        requireRejectedIconKey("not_an_icon");
+        requireRejectedIconKey(null);
+    }
+
+    private static void requireRejectedIconKey(String key) {
+        try {
+            cc.tidal.tidal.graphine.GraphineIconRegistry.resolve(key);
+        } catch (IllegalArgumentException expected) {
+            return;
+        }
+        throw new IllegalStateException("Invalid icon key was accepted: " + key);
+    }
+
+    private static void verifyGlassFrostConfig() throws Exception {
+        try (InputStream resource = LiquidGlassAssetVerifier.class
+                .getResourceAsStream("/tidal-glass-frost.xml")) {
+            require(resource != null, "Missing packaged tidal-glass-frost.xml");
+            String xml = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+            TidalGlassFrostConfig.Settings defaults = TidalGlassFrostConfig.parse(
+                    new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            require(defaults.frostPx() == 12 && defaults.passes() == 3
+                            && Math.abs(defaults.downsample() - 0.5f) < 0.0001f
+                            && defaults.shared(),
+                    "Legacy backdrop settings must remain parseable");
+            require(Math.abs(defaults.dimOpacity()) < 0.0001f
+                            && defaults.dimColor() == 0x0B1226,
+                    "Glass must not dim the Minecraft scene behind its surfaces");
+            require(defaults.glows().isEmpty()
+                            && Math.abs(defaults.grainOpacity()) < 0.0001f
+                            && Math.abs(defaults.grade().saturation() - 1.0f) < 0.0001f
+                            && Math.abs(defaults.grade().brightness() - 1.0f) < 0.0001f,
+                    "Backdrop must preserve the game image without added grade or grain");
+            require(defaults.performance().refreshHz() == 20
+                            && defaults.performance().shadowCacheEnabled()
+                            && defaults.performance().batchingEnabled()
+                            && !defaults.performance().hudBackdropBlurEnabled()
+                            && defaults.shapeRules().maxRadius() == 22,
+                    "Renderer cache, SDF radius and flat-HUD requirements must load from XML");
+            require(defaults.hudDefaults().edgePadding() == 10
+                            && defaults.hudDefaults().gap() == 6
+                            && defaults.hudDefaults().clampToScreen()
+                            && defaults.hudDefaults().resolveOverlaps()
+                            && defaults.hudDefaults().newLayoutsOnly()
+                            && defaults.bend().bend() == 0.0f
+                            && defaults.bend().dispersion() == 0.0f
+                            && defaults.rimShine() == 1.0f,
+                    "HUD defaults and glass parameters must load as configured");
+            require((defaults.typography().secondary() & 0x00FFFFFF) == 0xADB6C5
+                            && Math.abs(defaults.typography().secondaryAlpha() - 0.90f) < 0.0001f
+                            && Math.abs(defaults.typography().labelAlpha() - 0.84f) < 0.0001f
+                            && Math.abs(defaults.typography().disabledAlpha() - 0.70f) < 0.0001f,
+                    "Label and disabled-control contrast must load from typography settings");
+            TidalGlassFrostConfig.Style moduleCard = defaults.styleFor(
+                    "module-card", "", 300, 64, false, false, false);
+            require(moduleCard.radius() == 14 && moduleCard.tier().id().equals("card")
+                            && moduleCard.tier().backing().opacity() <= 0.04f,
+                    "Module-card binding must retain its rounded tier and translucent backing");
+            require(defaults.bindings().containsKey("hud-inspector-pill")
+                            && defaults.bindings().get("hud-inspector-pill").radius() == 12,
+                    "HUD editor buttons must resolve to a rounded-rectangle SDF binding");
+            TidalGlassFrostConfig.Style missingBinding = defaults.styleFor(
+                    "unbound-component", "unlisted/asset", 80, 32, false, false, false);
+            require(missingBinding.componentId().equals("unbound-component")
+                            && missingBinding.tier() == defaults.tiers().get("card")
+                            && missingBinding.radius() == 12,
+                    "An unknown native component must fall back to neutral card glass");
+            require(defaults.styleFor("hud-unbound-widget", "unlisted/asset",
+                            80, 32, false, false, false).tier() == defaults.tiers().get("hud")
+                            && defaults.styleFor("unlisted/asset", 80, 32) == null,
+                    "HUD fallbacks must stay flat and unmatched SVGs must remain unblurred");
+            require(defaults.bindings().get("main-window").assets()
+                            .contains("tidal/ui/polyglass_window_frame")
+                            && defaults.bindings().get("pill-control").assets()
+                            .contains("components/field_focus"),
+                    "Resource-relative glass asset paths must resolve to manifest asset IDs");
+            require(!defaults.bindings().containsKey("sidebar-panel")
+                            && defaults.bindings().get("sidebar-item").selectedTier()
+                            .equals("selected")
+                            && defaults.bindings().get("keystroke-key").selectedTier()
+                            .equals("hud-active"),
+                    "Omitted selected tiers must retain their code-defined accent tiers");
+            require(TidalGlassFrostConfig.settings().styleFor("hud-inspector-pill", "",
+                            80, 32, true, false, false) != null,
+                    "Built-in bindings without selected tiers must remain renderable");
+            TidalGlassFrostConfig.Style selectedCard = defaults.styleFor(
+                    "module-card", "", 300, 64,
+                    true, false, false);
+            require(selectedCard.tier().id().equals("selected")
+                            && selectedCard.tier().backing().opacity() <= 0.04f
+                            && selectedCard.tier().fill().stops().get(0).color() == 0x3D63FF,
+                    "Selected module cards must use accent glass without an opaque backing");
+            require(defaults.tiers().get("card").shadow().blur() == 18.0f,
+                    "Configured card shadows must remain available to the shadow cache");
+            require(Math.abs(TidalUiScale.forViewport(1200, 800, 1.0f) - 1.0f)
+                            < 0.0001f
+                            && TidalUiScale.forViewport(600, 360, 1.0f) < 0.75f,
+                    "UI scale must fit the Minecraft logical viewport automatically");
+
+            String tunedXml = xml.replace("frostPx=\"12\"", "frostPx=\"14\"")
+                    .replaceFirst("(<Component id=\"module-card\"[^>]*)(/>)",
+                            "$1 frostOverridePx=\"8\"$2");
+            TidalGlassFrostConfig.Settings tuned = TidalGlassFrostConfig.parse(
+                    new ByteArrayInputStream(tunedXml.getBytes(StandardCharsets.UTF_8)));
+            require(tuned.frostPx() == 14
+                            && tuned.styleFor("module-card",
+                            "", 300, 64, false, false, false).frostPx() == 8,
+                    "Global and per-component frost values must resolve independently");
+
+            String oversizedRadiusXml = xml.replaceFirst(
+                    "(<Component id=\"module-card\"[^>]*\\bradius=\")[0-9]+(\"[^>]*/>)",
+                    "$1" + 999 + "$2");
+            TidalGlassFrostConfig.Settings oversizedRadius = TidalGlassFrostConfig.parse(
+                    new ByteArrayInputStream(
+                            oversizedRadiusXml.getBytes(StandardCharsets.UTF_8)));
+            require(oversizedRadius.styleFor("module-card",
+                            "tidal/ui/polyglass_module_card", 300, 64,
+                            false, false, false).radius() == 22,
+                    "A component radius of 999 must be hard-capped by ShapeRules");
+
+            String legacyXml = xml.replace("<TidalGlassFrost version=\"4\">",
+                            "<TidalGlassFrost version=\"2\">")
+                    .replace("<GlassParams bend=\"0\" dispersion=\"0\" frostPx=\"12\" rimShine=\"1\"/>", "")
+                    .replaceAll("(?s)\\s*<Tier id=\"module-card\" extends=\"card\">.*?</Tier>", "")
+                    .replaceAll("(?m)^\\s*<Component id=\"sidebar-item\"[^>]*/>\\s*\\r?\\n",
+                            "");
+            TidalGlassFrostConfig.Settings legacy = TidalGlassFrostConfig.parse(
+                    new ByteArrayInputStream(legacyXml.getBytes(StandardCharsets.UTF_8)));
+            require(Math.abs(legacy.downsample() - 0.25f) < 0.0001f
+                            && legacy.bindings().containsKey("sidebar-item")
+                            && legacy.styleFor("module-card",
+                            "tidal/ui/polyglass_module_card", 300, 64,
+                            false, false, false).tier().id().equals("module-card"),
+                    "Version 2 glass settings must migrate without losing user tiers");
+
+            String unknownXml = xml.replace("<TidalGlassFrost version=\"4\">",
+                    "<TidalGlassFrost version=\"4\"><UnknownGlassEffect/>");
+            TidalGlassFrostConfig.parse(
+                    new ByteArrayInputStream(unknownXml.getBytes(StandardCharsets.UTF_8)));
+
+            String unsafeXml = xml.replace("blurText=\"false\"", "blurText=\"true\"");
+            try {
+                TidalGlassFrostConfig.parse(
+                        new ByteArrayInputStream(unsafeXml.getBytes(StandardCharsets.UTF_8)));
+                throw new IllegalStateException("Glass XML must reject foreground blur");
+            } catch (IllegalArgumentException expected) {
+                // Foreground blur is intentionally prohibited.
+            }
+        }
     }
 
     private static void verifyUiAssetAliases() {
@@ -86,7 +256,8 @@ public final class LiquidGlassAssetVerifier {
 
     private static void verifyTitleScreenAssets() {
         for (String icon : List.of("icon_profile", "icon_close", "icon_features",
-                "icon_cosmetics", "icon_options", "icon_language")) {
+                "icon_cosmetics", "icon_options", "icon_language",
+                "notification_bell")) {
             LiquidGlassAssets.Asset asset = LiquidGlassAssets.require("icons/ui/" + icon);
             require(asset.width() == 24 && asset.height() == 24,
                     "Invalid title icon dimensions for " + icon);
@@ -169,10 +340,14 @@ public final class LiquidGlassAssetVerifier {
             String id = entry.get("id").getAsString();
             String type = entry.get("type").getAsString();
             String expectedIcon = "modules/" + type + "/" + id + ".svg";
-            require(expectedIcon.equals(entry.get("icon").getAsString()),
+            String manifestIcon = entry.get("icon").getAsString();
+            boolean directMapping = expectedIcon.equals(manifestIcon);
+            boolean cpsAlias = id.equals("cps")
+                    && "modules/hud/combined_cps.svg".equals(manifestIcon);
+            require(directMapping || cpsAlias,
                     "Manifest icon does not match module ID " + id);
             LiquidGlassAssets.Asset icon = LiquidGlassAssets.require(
-                    "tidal/" + expectedIcon.substring(0, expectedIcon.length() - 4));
+                    "tidal/" + manifestIcon.substring(0, manifestIcon.length() - 4));
             require(icon.width() == 24 && icon.height() == 24,
                     "Unexpected icon dimensions for " + id);
             require(icon.currentColorTint() == icon.scene().usesCurrentColor(),
@@ -199,15 +374,16 @@ public final class LiquidGlassAssetVerifier {
                 "Tidal manifest implemented-module count is inconsistent");
 
         BufferedImage accented = LiquidGlassAssets.require(
-                "tidal/modules/hud/cps").scene()
-                .rasterize(24, 24, 1, 0xFF8E95A5);
+                "tidal/modules/hud/combined_cps").scene()
+                .rasterize(24, 24, 1, TidalTheme.DEFAULT_ACCENT);
         require(hasAccent(accented, 0),
-                "The CPS icon's static blue accent was not preserved");
+                "The CPS icon does not apply the centralized blue accent");
         accented.flush();
         BufferedImage statusIcon = LiquidGlassAssets.require(
-                "tidal/modules/hud/xp_level").scene().rasterize(24, 24);
-        require(hasAccent(statusIcon, 1),
-                "Static success accent was not preserved in the XP icon");
+                "tidal/modules/hud/xp_level").scene()
+                .rasterize(24, 24, 1, TidalTheme.DEFAULT_ACCENT);
+        require(hasAccent(statusIcon, 0),
+                "The XP icon does not support centralized accent tinting");
         statusIcon.flush();
 
         LiquidGlassAssets.Asset health =
@@ -241,8 +417,8 @@ public final class LiquidGlassAssetVerifier {
                         && TidalTheme.Glass.SIDEBAR_OPACITY == 240
                         && TidalTheme.Glass.BLUR_RADIUS > 0,
                 "Frosted window and sidebar surfaces are not enabled");
-        require(TidalTheme.Radius.WINDOW == 14 && TidalTheme.Radius.CARD == 8
-                        && TidalTheme.Radius.PILL == 6 && TidalTheme.Radius.TOGGLE == 999,
+        require(TidalTheme.Radius.WINDOW == 22 && TidalTheme.Radius.CARD == 16
+                        && TidalTheme.Radius.PILL == 999 && TidalTheme.Radius.TOGGLE == 999,
                 "PolyGlass Dark radii are not applied");
     }
 
@@ -302,7 +478,11 @@ public final class LiquidGlassAssetVerifier {
     }
 
     private static void verifyNativePixelPacking() {
-        int argb = 0x80201008;
+        int argb = LiquidGlassAssets.unpremultiplyArgb(0x80100804);
+        require(argb == 0x80201008,
+                "Premultiplied SVG color was not converted to straight alpha");
+        require(LiquidGlassAssets.unpremultiplyArgb(0x00000000) == 0,
+                "Transparent SVG pixels must not retain color");
         int abgr = ARGB.toABGR(argb);
         require(abgr == 0x80081020, "ARGB-to-ABGR channel conversion failed");
         byte[] expected = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN

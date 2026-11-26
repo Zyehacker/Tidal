@@ -11,19 +11,21 @@
 
 package cc.tidal.tidal;
 
-final class TidalMotion {
+import cc.tidal.tidal.graphine.GraphineComposer;
+
+public final class TidalMotion {
     private static long lastFrameNanos;
     private static float frameSeconds = 1.0f / 60.0f;
 
-    static final class Spring {
+    public static final class Spring {
         private float value;
         private float velocity;
 
-        Spring(float initialValue) {
+        public Spring(float initialValue) {
             value = initialValue;
         }
 
-        float step(float target, float stiffness, float dampingRatio) {
+        public float step(float target, float stiffness, float dampingRatio) {
             if (!TidalConfig.uiAnimations) {
                 value = target;
                 velocity = 0.0f;
@@ -48,7 +50,7 @@ final class TidalMotion {
 
     private TidalMotion() {}
 
-    static void beginFrame() {
+    public static void beginFrame() {
         long now = System.nanoTime();
         if (lastFrameNanos != 0) {
             frameSeconds = Math.min(0.05f,
@@ -57,9 +59,17 @@ final class TidalMotion {
         lastFrameNanos = now;
     }
 
-    static float approach(float value, float target, float response) {
-        if (!TidalConfig.uiAnimations) return target;
-        float amount = 1.0f - (float) Math.exp(-response * frameSeconds);
-        return value + (target - value) * amount;
+    public static float frameDeltaSeconds() {
+        return frameSeconds;
+    }
+
+    public static float durationMillis(float baseMillis) {
+        float duration = baseMillis * TidalConfig.motionDurationScale;
+        if (TidalConfig.reduceMotion) duration *= 0.55f;
+        return Math.max(32.0f, duration);
+    }
+
+    public static float approach(float value, float target, float response) {
+        return GraphineComposer.approach(value, target, response, frameSeconds);
     }
 }

@@ -16,6 +16,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import dev.tidal.graphine.core.BlurQuality;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,12 +48,27 @@ public final class TidalConfig {
     public static boolean hudEnabled = true;
     public static boolean useCefUi;
     public static boolean uiAnimations = true;
+    public static boolean reduceTransparency;
+    public static boolean reduceMotion;
+    public static float uiScale = 1.0f;
+    public static float motionDurationScale = 1.0f;
+    public static boolean pageTransitions = true;
+    public static boolean windowAnimations = true;
+    public static int windowAnimationDurationMillis = 210;
+    public static BlurQuality blurQuality = BlurQuality.Balanced;
+    public static boolean rememberLastPage = true;
+    public static int menuKeyBehaviour;
+    public static boolean firstLaunchMessageDismissed;
+    public static float hudDragOpacity = 0.55f;
+    public static float pageOpacity = 0.82f;
+    public static float sidebarOpacity = 0.88f;
     public static boolean uiTextShadow;
     public static boolean advancedDeveloperMode;
     public static boolean fpsBoostEnabled;
+    public static JsonObject fpsBoostSnapshot = new JsonObject();
     public static boolean enableAquaCosmetics;
     public static boolean showEquippedSkinIntegration;
-    public static int uiAntialiasing = 2;
+    public static int uiAntialiasing = 1;
     public static TidalModule.HudStyle defaultHudStyle = TidalModule.HudStyle.ROUNDED;
     public static int defaultHudAccent = TidalTheme.DEFAULT_ACCENT;
     public static boolean lightTheme;
@@ -75,11 +92,16 @@ public final class TidalConfig {
         CONFIG_PROFILES.clear();
         FAVORITE_MODS.clear();
         fpsBoostEnabled = false;
+        fpsBoostSnapshot = new JsonObject();
         enableAquaCosmetics = false;
         showEquippedSkinIntegration = false;
         if (Files.exists(FILE)) {
             try (Reader reader = Files.newBufferedReader(FILE)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+                fpsBoostEnabled = root.has("fpsBoostEnabled") && root.get("fpsBoostEnabled").getAsBoolean();
+                if (root.has("fpsBoostSnapshot") && root.get("fpsBoostSnapshot").isJsonObject()) {
+                    fpsBoostSnapshot = root.getAsJsonObject("fpsBoostSnapshot").deepCopy();
+                }
                 snapToGrid = root.has("snapToGrid") && root.get("snapToGrid").getAsBoolean();
                 snapToEdges = !root.has("snapToEdges") || root.get("snapToEdges").getAsBoolean();
                 hudEnabled = !root.has("hudEnabled") || root.get("hudEnabled").getAsBoolean();
@@ -90,6 +112,19 @@ public final class TidalConfig {
                 if (root.has("uiAnimations")) {
                     uiAnimations = root.get("uiAnimations").getAsBoolean();
                 }
+                if (root.has("reduceTransparency")) reduceTransparency = root.get("reduceTransparency").getAsBoolean();
+                if (root.has("reduceMotion")) reduceMotion = root.get("reduceMotion").getAsBoolean();
+                if (root.has("uiScale")) uiScale = Math.max(0.75f, Math.min(1.25f, root.get("uiScale").getAsFloat()));
+                if (root.has("motionDurationScale")) motionDurationScale = Math.max(0.5f, Math.min(2.0f, root.get("motionDurationScale").getAsFloat()));
+                if (root.has("pageTransitions")) pageTransitions = root.get("pageTransitions").getAsBoolean();
+                if (root.has("windowAnimations")) windowAnimations = root.get("windowAnimations").getAsBoolean();
+                if (root.has("windowAnimationDurationMillis")) windowAnimationDurationMillis = Math.max(80, Math.min(600, root.get("windowAnimationDurationMillis").getAsInt()));
+                if (root.has("rememberLastPage")) rememberLastPage = root.get("rememberLastPage").getAsBoolean();
+                if (root.has("menuKeyBehaviour")) menuKeyBehaviour = Math.max(0, Math.min(2, root.get("menuKeyBehaviour").getAsInt()));
+                if (root.has("firstLaunchMessageDismissed")) firstLaunchMessageDismissed = root.get("firstLaunchMessageDismissed").getAsBoolean();
+                if (root.has("hudDragOpacity")) hudDragOpacity = Math.max(0.2f, Math.min(1.0f, root.get("hudDragOpacity").getAsFloat()));
+                if (root.has("pageOpacity")) pageOpacity = Math.max(0.35f, Math.min(1.0f, root.get("pageOpacity").getAsFloat()));
+                if (root.has("sidebarOpacity")) sidebarOpacity = Math.max(0.35f, Math.min(1.0f, root.get("sidebarOpacity").getAsFloat()));
                 if (root.has("uiTextShadow")) {
                     uiTextShadow = root.get("uiTextShadow").getAsBoolean();
                 }
@@ -110,6 +145,10 @@ public final class TidalConfig {
                 }
                 if (root.has("uiAntialiasing")) {
                     uiAntialiasing = aaQuality(root.get("uiAntialiasing").getAsInt());
+                }
+                if (root.has("blurQuality")) {
+                    blurQuality = enumValue(BlurQuality.class,
+                            root.get("blurQuality").getAsString(), BlurQuality.Balanced);
                 }
                 if (root.has("defaultHudStyle")) {
                     defaultHudStyle = enumValue(TidalModule.HudStyle.class,
@@ -133,7 +172,6 @@ public final class TidalConfig {
                 }
                 if (root.has("modules")) {
                     applyModuleStates(root.getAsJsonObject("modules"), true);
-                    separateDefaultOverlaps();
                 }
                 if (root.has("hudLayouts") && root.get("hudLayouts").isJsonObject()) {
                     for (Map.Entry<String, JsonElement> entry
@@ -170,6 +208,7 @@ public final class TidalConfig {
             activeConfigProfile = CONFIG_PROFILES.keySet().iterator().next();
         }
         TidalTheme.apply(lightTheme, themeAccent);
+        TidalGlassFrostConfig.reload();
     }
 
     private static int aaQuality(int value) {
@@ -215,8 +254,13 @@ public final class TidalConfig {
 
     public static void initializeHudLayouts(int viewportWidth, int viewportHeight) {
         TidalHud.initializePositions(viewportWidth, viewportHeight);
-        ensureBuiltinLayouts();
+        boolean defaultLayoutMissing = !HUD_LAYOUTS.containsKey("Default");
+        ensureBuiltinLayouts(viewportWidth, viewportHeight);
         if (!HUD_LAYOUTS.containsKey(activeHudLayout)) activeHudLayout = "Default";
+        if (defaultLayoutMissing && "Default".equals(activeHudLayout)) {
+            JsonObject defaultModules = HUD_LAYOUTS.get("Default").getAsJsonObject("modules");
+            applyModuleStates(defaultModules, false);
+        }
     }
 
     private static void applyModuleStates(JsonObject modules, boolean includeKeybinds) {
@@ -286,33 +330,149 @@ public final class TidalConfig {
                 && value.getAsJsonObject().get("enabled").getAsBoolean();
     }
 
-    private static void ensureBuiltinLayouts() {
-        HUD_LAYOUTS.putIfAbsent("Default", captureHudLayout());
-        HUD_LAYOUTS.putIfAbsent("Minimal",
-                createPreset(Set.of("fps", "coordinates", "health")));
-        HUD_LAYOUTS.putIfAbsent("Performance",
-                createPreset(Set.of("fps", "ping", "memory_usage", "movement_speed")));
-        HUD_LAYOUTS.putIfAbsent("PvP", createPreset(Set.of("fps", "coordinates", "health",
-                "armor_status", "armor_durability", "totem_counter", "ender_pearl_counter")));
-        HUD_LAYOUTS.putIfAbsent("Custom", captureHudLayout());
+    private static void ensureBuiltinLayouts(int viewportWidth, int viewportHeight) {
+        if (!HUD_LAYOUTS.containsKey("Default")) {
+            JsonObject defaultLayout = captureHudLayout();
+            arrangeDefaultHudStack(defaultLayout, viewportWidth, viewportHeight);
+            HUD_LAYOUTS.put("Default", defaultLayout);
+        }
+        if (!HUD_LAYOUTS.containsKey("Minimal")) {
+            HUD_LAYOUTS.put("Minimal", createPreset(Set.of("fps", "coordinates", "health"),
+                    viewportWidth, viewportHeight));
+        }
+        if (!HUD_LAYOUTS.containsKey("Performance")) {
+            HUD_LAYOUTS.put("Performance",
+                    createPreset(Set.of("fps", "ping", "memory_usage", "movement_speed"),
+                            viewportWidth, viewportHeight));
+        }
+        if (!HUD_LAYOUTS.containsKey("PvP")) {
+            HUD_LAYOUTS.put("PvP", createPreset(Set.of("fps", "coordinates", "health",
+                    "armor_status", "armor_durability", "totem_counter", "ender_pearl_counter"),
+                    viewportWidth, viewportHeight));
+        }
+        if (!HUD_LAYOUTS.containsKey("Custom")) {
+            HUD_LAYOUTS.put("Custom", captureHudLayout());
+        }
     }
 
-    private static JsonObject createPreset(Set<String> enabledIds) {
+    private static void arrangeDefaultHudStack(JsonObject layout,
+                                               int viewportWidth, int viewportHeight) {
+        JsonObject states = layout.getAsJsonObject("modules");
+        TidalGlassFrostConfig.HudDefaults defaults =
+                TidalGlassFrostConfig.settings().hudDefaults();
+        int padding = layoutPadding(defaults);
+        int nextY = padding;
+        List<HudRect> placed = new ArrayList<>();
+        Set<String> primaryStack = Set.of("fps", "cps", "keystrokes");
+        for (String id : List.of("fps", "cps", "keystrokes")) {
+            TidalModule module = TidalModules.byId(id);
+            JsonObject state = states.getAsJsonObject(id);
+            if (module == null || state == null) {
+                throw new IllegalStateException("Missing default HUD element: " + id);
+            }
+            int widgetHeight = TidalHud.height(module);
+            int x = clampLayoutPosition(padding,
+                    viewportWidth - TidalHud.width(module) - padding, padding);
+            int y = clampLayoutPosition(nextY,
+                    viewportHeight - widgetHeight - padding, nextY);
+            setLayoutPosition(state, module, x, y, viewportWidth, viewportHeight);
+            placed.add(new HudRect(x, y, TidalHud.width(module), widgetHeight));
+            nextY = y + widgetHeight + defaults.gap();
+        }
+        for (TidalModule module : TidalModules.all()) {
+            if (primaryStack.contains(module.id) || !module.implemented
+                    || module.group != TidalModule.Group.HUD) continue;
+            JsonObject state = states.getAsJsonObject(module.id);
+            if (state == null || !enabled(state)) continue;
+            int widgetWidth = TidalHud.width(module);
+            int widgetHeight = TidalHud.height(module);
+            int x = state.has("x") ? state.get("x").getAsInt() : padding;
+            int y = state.has("y") ? state.get("y").getAsInt() : padding;
+            if (!fitsLayout(x, y, widgetWidth, widgetHeight,
+                    viewportWidth, viewportHeight, defaults, placed)) {
+                int[] position = findLayoutPosition(widgetWidth, widgetHeight,
+                        viewportWidth, viewportHeight, defaults, placed);
+                x = position[0];
+                y = position[1];
+            }
+            setLayoutPosition(state, module, x, y, viewportWidth, viewportHeight);
+            placed.add(new HudRect(x, y, widgetWidth, widgetHeight));
+        }
+    }
+
+    private static int clampLayoutPosition(int requested, int maximum, int fallback) {
+        return maximum < 0 ? Math.max(0, fallback) : Math.max(0, Math.min(requested, maximum));
+    }
+
+    private static int layoutPadding(TidalGlassFrostConfig.HudDefaults defaults) {
+        return defaults.clampToScreen() ? defaults.edgePadding() : 0;
+    }
+
+    private static void setLayoutPosition(JsonObject state, TidalModule module, int x, int y,
+                                          int viewportWidth, int viewportHeight) {
+        int maxX = Math.max(0, viewportWidth - TidalHud.width(module));
+        int maxY = Math.max(0, viewportHeight - TidalHud.height(module));
+        x = Math.max(0, Math.min(x, maxX));
+        y = Math.max(0, Math.min(y, maxY));
+        state.addProperty("anchor", TidalModule.Anchor.TOP_LEFT.name());
+        state.addProperty("x", x);
+        state.addProperty("y", y);
+        state.addProperty("normalizedX", maxX == 0 ? 0 : x / (float) maxX);
+        state.addProperty("normalizedY", maxY == 0 ? 0 : y / (float) maxY);
+    }
+
+    private static boolean fitsLayout(int x, int y, int width, int height,
+                                      int viewportWidth, int viewportHeight,
+                                      TidalGlassFrostConfig.HudDefaults defaults,
+                                      List<HudRect> placed) {
+        int padding = layoutPadding(defaults);
+        if (x < padding || y < padding || x + width > viewportWidth - padding
+                || y + height > viewportHeight - padding) return false;
+        if (!defaults.resolveOverlaps()) return true;
+        int gap = defaults.gap();
+        for (HudRect rect : placed) {
+            if (x < rect.x() + rect.width() + gap
+                    && x + width + gap > rect.x()
+                    && y < rect.y() + rect.height() + gap
+                    && y + height + gap > rect.y()) return false;
+        }
+        return true;
+    }
+
+    private static int[] findLayoutPosition(int width, int height, int viewportWidth,
+                                            int viewportHeight,
+                                            TidalGlassFrostConfig.HudDefaults defaults,
+                                            List<HudRect> placed) {
+        int padding = layoutPadding(defaults);
+        int step = Math.max(1, defaults.gap());
+        int maxX = viewportWidth - width - padding;
+        int maxY = viewportHeight - height - padding;
+        for (int y = padding; y <= maxY; y += step) {
+            for (int x = padding; x <= maxX; x += step) {
+                if (fitsLayout(x, y, width, height, viewportWidth, viewportHeight,
+                        defaults, placed)) return new int[]{x, y};
+            }
+        }
+        LOGGER.warn("No non-overlapping HUD position fits a {}x{} widget in {}x{}",
+                width, height, viewportWidth, viewportHeight);
+        return new int[]{Math.max(0, Math.min(padding, maxX)),
+                Math.max(0, Math.min(padding, maxY))};
+    }
+
+    private static JsonObject createPreset(Set<String> enabledIds,
+                                           int viewportWidth, int viewportHeight) {
         JsonObject layout = captureHudLayout();
         JsonObject states = layout.getAsJsonObject("modules");
-        int row = 0;
         for (TidalModule module : TidalModules.all()) {
             JsonObject state = states.getAsJsonObject(module.id);
             boolean enabled = module.implemented && enabledIds.contains(module.id);
             state.addProperty("enabled", enabled);
-            if (enabled) {
-                state.addProperty("anchor", TidalModule.Anchor.TOP_LEFT.name());
-                state.addProperty("normalizedX", 0.02f);
-                state.addProperty("normalizedY", Math.min(0.9f, 0.02f + row++ * 0.055f));
-            }
         }
+        arrangeDefaultHudStack(layout, viewportWidth, viewportHeight);
         return layout;
     }
+
+    private record HudRect(int x, int y, int width, int height) {}
 
     private static JsonObject captureHudLayout() {
         JsonObject layout = new JsonObject();
@@ -346,6 +506,10 @@ public final class TidalConfig {
         return new ArrayList<>(HUD_LAYOUTS.keySet());
     }
 
+    public static boolean isBuiltInHudLayout(String name) {
+        return BUILTIN_LAYOUTS.contains(name);
+    }
+
     public static List<String> configProfileNames() {
         return new ArrayList<>(CONFIG_PROFILES.keySet());
     }
@@ -371,7 +535,8 @@ public final class TidalConfig {
                 && profile.get("uiTextShadow").getAsBoolean();
         advancedDeveloperMode = profile.has("advancedDeveloperMode")
                 && profile.get("advancedDeveloperMode").getAsBoolean();
-        fpsBoostEnabled = false;
+        TidalPerformanceEngine.setEnabled(Minecraft.getInstance(),
+                profile.has("fpsBoostEnabled") && profile.get("fpsBoostEnabled").getAsBoolean());
         zoomSmoothness = profile.has("zoomSmoothness")
                 ? Math.max(0, Math.min(100, profile.get("zoomSmoothness").getAsInt())) : 75;
         zoomScrollEnabled = !profile.has("zoomScrollEnabled")
@@ -380,6 +545,10 @@ public final class TidalConfig {
         showEquippedSkinIntegration = false;
         if (profile.has("uiAntialiasing")) {
             uiAntialiasing = aaQuality(profile.get("uiAntialiasing").getAsInt());
+        }
+        if (profile.has("blurQuality")) {
+            blurQuality = enumValue(BlurQuality.class,
+                    profile.get("blurQuality").getAsString(), BlurQuality.Balanced);
         }
         defaultHudStyle = enumValue(TidalModule.HudStyle.class,
                 profile.has("defaultHudStyle") ? profile.get("defaultHudStyle").getAsString()
@@ -461,6 +630,10 @@ public final class TidalConfig {
         }
     }
 
+    public static Path configFolder() {
+        return FILE.getParent();
+    }
+
     public static boolean restoreDefaults() {
         return loadConfigProfile("Default");
     }
@@ -503,12 +676,13 @@ public final class TidalConfig {
         profile.addProperty("uiAnimations", uiAnimations);
         profile.addProperty("uiTextShadow", uiTextShadow);
         profile.addProperty("advancedDeveloperMode", advancedDeveloperMode);
-        profile.addProperty("fpsBoostEnabled", false);
+        profile.addProperty("fpsBoostEnabled", fpsBoostEnabled);
         profile.addProperty("zoomSmoothness", zoomSmoothness);
         profile.addProperty("zoomScrollEnabled", zoomScrollEnabled);
         profile.addProperty("enableAquaCosmetics", false);
         profile.addProperty("showEquippedSkinIntegration", false);
         profile.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
+        profile.addProperty("blurQuality", blurQuality.name());
         profile.addProperty("defaultHudStyle", defaultHudStyle.name());
         profile.addProperty("defaultHudAccent", defaultHudAccent);
         profile.addProperty("lightTheme", lightTheme);
@@ -576,39 +750,7 @@ public final class TidalConfig {
         }
     }
 
-    private static void separateDefaultOverlaps() {
-        java.util.List<TidalModule> overlappingDefaults = new java.util.ArrayList<>();
-        for (TidalModule module : TidalModules.all()) {
-            if (module.enabled && module.implemented && module.x == 12 && module.y == 12) {
-                overlappingDefaults.add(module);
-            }
-        }
-        if (overlappingDefaults.size() < 2) return;
-
-        int nextY = 12;
-        for (TidalModule module : overlappingDefaults) {
-            while (occupiedByEnabledModule(12, nextY, overlappingDefaults, module)) {
-                nextY += 26;
-            }
-            module.x = 12;
-            module.y = nextY;
-            nextY += 26;
-        }
-    }
-
-    private static boolean occupiedByEnabledModule(int x, int y,
-                                                    java.util.List<TidalModule> relocating,
-                                                    TidalModule current) {
-        for (TidalModule candidate : TidalModules.all()) {
-            if (candidate == current || relocating.contains(candidate)) continue;
-            if (candidate.enabled && candidate.implemented
-                    && candidate.x == x && candidate.y == y) return true;
-        }
-        return false;
-    }
-
     public static void save() {
-        fpsBoostEnabled = false;
         enableAquaCosmetics = false;
         showEquippedSkinIntegration = false;
         try {
@@ -619,17 +761,32 @@ public final class TidalConfig {
             root.addProperty("hudEnabled", hudEnabled);
             root.addProperty("useCefUi", useCefUi);
             root.addProperty("uiAnimations", uiAnimations);
+            root.addProperty("reduceTransparency", reduceTransparency);
+            root.addProperty("reduceMotion", reduceMotion);
+            root.addProperty("uiScale", uiScale);
+            root.addProperty("motionDurationScale", motionDurationScale);
+            root.addProperty("pageTransitions", pageTransitions);
+            root.addProperty("windowAnimations", windowAnimations);
+            root.addProperty("windowAnimationDurationMillis", windowAnimationDurationMillis);
+            root.addProperty("rememberLastPage", rememberLastPage);
+            root.addProperty("menuKeyBehaviour", menuKeyBehaviour);
+            root.addProperty("firstLaunchMessageDismissed", firstLaunchMessageDismissed);
+            root.addProperty("hudDragOpacity", hudDragOpacity);
+            root.addProperty("pageOpacity", pageOpacity);
+            root.addProperty("sidebarOpacity", sidebarOpacity);
             root.addProperty("uiTextShadow", uiTextShadow);
             JsonArray favoriteMods = new JsonArray();
             FAVORITE_MODS.stream().sorted().forEach(favoriteMods::add);
             root.add("favoriteMods", favoriteMods);
             root.addProperty("advancedDeveloperMode", advancedDeveloperMode);
-            root.addProperty("fpsBoostEnabled", false);
+            root.addProperty("fpsBoostEnabled", fpsBoostEnabled);
+            root.add("fpsBoostSnapshot", fpsBoostSnapshot.deepCopy());
             root.addProperty("zoomSmoothness", zoomSmoothness);
             root.addProperty("zoomScrollEnabled", zoomScrollEnabled);
             root.addProperty("enableAquaCosmetics", false);
             root.addProperty("showEquippedSkinIntegration", false);
             root.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
+            root.addProperty("blurQuality", blurQuality.name());
             root.addProperty("defaultHudStyle", defaultHudStyle.name());
             root.addProperty("defaultHudAccent", defaultHudAccent);
             root.addProperty("lightTheme", lightTheme);

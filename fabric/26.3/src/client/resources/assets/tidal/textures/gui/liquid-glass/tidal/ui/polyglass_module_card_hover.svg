@@ -1,3 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 812 64" width="812" height="64" fill="none">
-  <rect x="0.5" y="0.5" width="811" height="63" rx="8" fill="#1F2432" stroke="#2B52FB" stroke-opacity="0.65" stroke-width="1"/>
+  <defs>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="accentBorder" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6B8AFF" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#2B52FB" stop-opacity="0.56"/>
+    </linearGradient>
+    <linearGradient id="glassHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="811" height="63" rx="14" fill="#121620" fill-opacity="0.38"/>
+  <rect x="0.5" y="0.5" width="811" height="63" rx="14" fill="#2B52FB" fill-opacity="0.10"/>
+  <rect x="0.5" y="0.5" width="811" height="63" rx="14" fill="url(#glassSheen)"/>
+  <rect x="0.5" y="0.5" width="811" height="63" rx="14" fill="none" stroke="url(#accentBorder)" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="811" height="63" rx="14" fill="none" stroke="url(#glassHighlight)" stroke-width="1"/>
 </svg>

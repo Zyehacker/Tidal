@@ -1,10 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 680" width="320" height="680" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 640" width="320" height="640" fill="none" aria-label="Glassmorphism HUD Studio Inspector Drawer">
   <defs>
-    <linearGradient id="studioBg" x1="0" y1="0" x2="320" y2="680" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#13161F" stop-opacity="0.94"/>
-      <stop offset="100%" stop-color="#0D0F16" stop-opacity="0.97"/>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="glassBorder" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="headerSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="319" height="679" rx="12" fill="url(#studioBg)" stroke="#FFFFFF" stroke-opacity="0.09"/>
-  <line x1="16" y1="54" x2="304" y2="54" stroke="#FFFFFF" stroke-opacity="0.06"/>
+  <g>
+    <rect x="1" y="1" width="318" height="638" rx="20" fill="#121620" fill-opacity="0.38"/>
+    <rect x="1" y="1" width="318" height="638" rx="20" fill="url(#glassSheen)"/>
+    <rect x="1" y="1" width="318" height="638" rx="20" fill="none" stroke="url(#glassBorder)" stroke-width="1"/>
+    <rect x="2.5" y="2.5" width="315" height="211" rx="18" fill="url(#headerSheen)"/>
+    <rect x="16" y="72" width="288" height="96" rx="16" fill="#FFFFFF" fill-opacity="0.035" stroke="url(#glassBorder)" stroke-opacity="0.72" stroke-width="1"/>
+    <rect x="16" y="184" width="288" height="144" rx="16" fill="#FFFFFF" fill-opacity="0.035" stroke="url(#glassBorder)" stroke-opacity="0.72" stroke-width="1"/>
+    <rect x="16" y="344" width="288" height="128" rx="16" fill="#FFFFFF" fill-opacity="0.035" stroke="url(#glassBorder)" stroke-opacity="0.72" stroke-width="1"/>
+  </g>
 </svg>

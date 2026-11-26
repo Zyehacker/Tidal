@@ -55,13 +55,15 @@ final class LiquidGlassSvg {
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
             factory.setXIncludeAware(false);
             factory.setExpandEntityReferences(false);
+            String xmlSource = source.replaceAll("&(?![A-Za-z][A-Za-z0-9]*;|#\\d+;)", "&amp;");
             var document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(
-                    source.getBytes(StandardCharsets.UTF_8)));
+                    xmlSource.getBytes(StandardCharsets.UTF_8)));
             Element root = document.getDocumentElement();
             if (!"svg".equals(root.getTagName())) {
                 throw unsupported(assetPath, root.getTagName());
             }
             validateAttributes(root, Set.of("xmlns", "version", "width", "height", "viewBox",
+                    "aria-label",
                     "fill", "fill-opacity", "stroke", "stroke-opacity", "stroke-width",
                     "stroke-linecap", "stroke-linejoin", "stroke-dasharray",
                     "stroke-dashoffset"), assetPath);
@@ -119,7 +121,6 @@ final class LiquidGlassSvg {
             NodeList definitions = element.getChildNodes();
             for (int j = 0; j < definitions.getLength(); j++) {
                 if (!(definitions.item(j) instanceof Element definition)) continue;
-                if ("filter".equals(definition.getTagName())) continue;
                 if (!"linearGradient".equals(definition.getTagName())) {
                     throw unsupported(assetPath, definition.getTagName());
                 }
@@ -197,13 +198,15 @@ final class LiquidGlassSvg {
                                    List<Shape> shapes) {
         Set<String> paintAttributes = Set.of("fill", "fill-opacity", "stroke",
                 "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin",
-                "stroke-dasharray", "stroke-dashoffset", "filter");
+                "stroke-dasharray", "stroke-dashoffset");
         Set<String> allowed = switch (element.getTagName()) {
             case "path" -> union(Set.of("d"), paintAttributes);
             case "circle" -> union(Set.of("cx", "cy", "r"), paintAttributes);
+            case "ellipse" -> union(Set.of("cx", "cy", "rx", "ry"), paintAttributes);
             case "rect" -> union(Set.of("x", "y", "width", "height", "rx"), paintAttributes);
             case "line" -> union(Set.of("x1", "y1", "x2", "y2"), paintAttributes);
             case "polygon" -> union(Set.of("points"), paintAttributes);
+            case "polyline" -> union(Set.of("points"), paintAttributes);
             default -> throw unsupported(assetPath, element.getTagName());
         };
         validateAttributes(element, allowed, assetPath);
@@ -214,6 +217,13 @@ final class LiquidGlassSvg {
                 double cy = optionalNumber(element, "cy", 0);
                 double radius = number(element, "r", assetPath);
                 yield new Ellipse2D.Double(cx - radius, cy - radius, radius * 2, radius * 2);
+            }
+            case "ellipse" -> {
+                double cx = optionalNumber(element, "cx", 0);
+                double cy = optionalNumber(element, "cy", 0);
+                double rx = number(element, "rx", assetPath);
+                double ry = number(element, "ry", assetPath);
+                yield new Ellipse2D.Double(cx - rx, cy - ry, rx * 2, ry * 2);
             }
             case "rect" -> {
                 double x = optionalNumber(element, "x", 0);
@@ -229,6 +239,7 @@ final class LiquidGlassSvg {
                     optionalNumber(element, "x1", 0), optionalNumber(element, "y1", 0),
                     optionalNumber(element, "x2", 0), optionalNumber(element, "y2", 0));
             case "polygon" -> polygon(required(element, "points", assetPath), assetPath);
+            case "polyline" -> polyline(required(element, "points", assetPath), assetPath);
             default -> throw unsupported(assetPath, element.getTagName());
         };
         if (!transform.isIdentity()) shape = transform.createTransformedShape(shape);
@@ -275,16 +286,24 @@ final class LiquidGlassSvg {
     }
 
     private static Path2D.Double polygon(String points, String assetPath) {
+        return pointsShape(points, assetPath, true);
+    }
+
+    private static Path2D.Double polyline(String points, String assetPath) {
+        return pointsShape(points, assetPath, false);
+    }
+
+    private static Path2D.Double pointsShape(String points, String assetPath, boolean closed) {
         double[] coordinates = numbers(points);
-        if (coordinates.length < 6 || coordinates.length % 2 != 0) {
-            throw new IllegalArgumentException("Invalid polygon points in " + assetPath);
+        if (coordinates.length < (closed ? 6 : 4) || coordinates.length % 2 != 0) {
+            throw new IllegalArgumentException("Invalid point list in " + assetPath);
         }
         Path2D.Double result = new Path2D.Double(Path2D.WIND_NON_ZERO);
         result.moveTo(coordinates[0], coordinates[1]);
         for (int i = 2; i < coordinates.length; i += 2) {
             result.lineTo(coordinates[i], coordinates[i + 1]);
         }
-        result.closePath();
+        if (closed) result.closePath();
         return result;
     }
 
@@ -333,16 +352,11 @@ final class LiquidGlassSvg {
         if (!units.isBlank() && !"userSpaceOnUse".equals(units)) {
             throw unsupported(assetPath, "linearGradient gradientUnits");
         }
-        float x1 = (float) optionalNumber(element, "x1", 0);
-        float y1 = (float) optionalNumber(element, "y1", 0);
-        float x2 = (float) optionalNumber(element, "x2", 0);
-        float y2 = (float) optionalNumber(element, "y2", 0);
-        if (units.isBlank()) {
-            x1 *= (float) viewWidth;
-            x2 *= (float) viewWidth;
-            y1 *= (float) viewHeight;
-            y2 *= (float) viewHeight;
-        }
+        boolean objectBoundingBox = units.isBlank();
+        float x1 = (float) gradientCoordinate(element, "x1", viewWidth, objectBoundingBox);
+        float y1 = (float) gradientCoordinate(element, "y1", viewHeight, objectBoundingBox);
+        float x2 = (float) gradientCoordinate(element, "x2", viewWidth, objectBoundingBox);
+        float y2 = (float) gradientCoordinate(element, "y2", viewHeight, objectBoundingBox);
         if (x1 == x2 && y1 == y2) {
             throw new IllegalArgumentException("Zero-length gradient in " + assetPath);
         }
@@ -402,11 +416,26 @@ final class LiquidGlassSvg {
             }
             return paint;
         }
-        if (value.startsWith("#")) return parseColor(value, assetPath);
+        if (value.startsWith("#") || value.startsWith("rgba(")) {
+            return parseColor(value, assetPath);
+        }
         throw unsupported(assetPath, "paint " + value);
     }
 
     private static Color parseColor(String value, String assetPath) {
+        if (value.startsWith("rgba(") && value.endsWith(")")) {
+            String[] channels = value.substring(5, value.length() - 1).split(",");
+            if (channels.length == 4) {
+                int red = Integer.parseInt(channels[0].trim());
+                int green = Integer.parseInt(channels[1].trim());
+                int blue = Integer.parseInt(channels[2].trim());
+                float alpha = Float.parseFloat(channels[3].trim());
+                if (red >= 0 && red <= 255 && green >= 0 && green <= 255
+                        && blue >= 0 && blue <= 255 && alpha >= 0 && alpha <= 1) {
+                    return new Color(red, green, blue, Math.round(alpha * 255));
+                }
+            }
+        }
         if (value.length() == 4 && value.charAt(0) == '#') {
             int red = Integer.parseInt(value.substring(1, 2), 16) * 17;
             int green = Integer.parseInt(value.substring(2, 3), 16) * 17;
@@ -443,6 +472,17 @@ final class LiquidGlassSvg {
     private static double optionalNumber(Element element, String attribute, double fallback) {
         String value = element.getAttribute(attribute);
         return value.isBlank() ? fallback : Double.parseDouble(value);
+    }
+
+    private static double gradientCoordinate(Element element, String attribute,
+                                             double extent, boolean objectBoundingBox) {
+        String text = element.getAttribute(attribute);
+        if (text.isBlank()) return 0;
+        boolean percentage = text.endsWith("%");
+        double value = Double.parseDouble(percentage
+                ? text.substring(0, text.length() - 1) : text);
+        if (percentage) return value * extent / 100;
+        return objectBoundingBox ? value * extent : value;
     }
 
     private static String required(Element element, String attribute, String assetPath) {

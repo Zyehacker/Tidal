@@ -29,6 +29,11 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
 import cc.tidal.tidal.mixin.KeyMappingAccessor;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import dev.tidal.graphine.core.Graphine;
+import dev.tidal.graphine.core.GraphineConfiguration;
+import dev.tidal.graphine.core.BlurQuality;
+import dev.tidal.graphine.theme.GraphineTheme;
 import org.lwjgl.glfw.GLFW;
 
 public final class TidalClient implements ClientModInitializer {
@@ -40,22 +45,52 @@ public final class TidalClient implements ClientModInitializer {
     private static boolean originalViewBobbing;
     private static final KeyMapping.Category CATEGORY =
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath("tidal", "main"));
+    public static final GraphineRenderBackend1211 GRAPHINE_BACKEND =
+            new GraphineRenderBackend1211();
 
     @Override
     public void onInitializeClient() {
         TidalConfig.load();
+        Graphine.INSTANCE.updateConfiguration(configuration -> new GraphineConfiguration(
+                1f, false, false, 1f, true, true, 210, BlurQuality.Balanced));
+        Graphine.INSTANCE.setTheme(TidalConfig.lightTheme
+                ? GraphineTheme.Companion.frost(TidalTheme.DEFAULT_ACCENT)
+                : GraphineTheme.Companion.obsidian(TidalTheme.DEFAULT_ACCENT));
+        Graphine.INSTANCE.installRenderBackend(GRAPHINE_BACKEND);
+        TidalPerformanceEngine.resume(Minecraft.getInstance());
         if (!CEF_ENABLED) TidalConfig.useCefUi = false;
         Minecraft minecraft = Minecraft.getInstance();
         TidalData.refresh(minecraft);
         aquaIntegration = TidalAquaIntegration.start();
+        ResourceManagerHelper.get(net.minecraft.server.packs.PackType.CLIENT_RESOURCES)
+                .registerReloadListener(
+                        new net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener() {
+                            @Override
+                            public Identifier getFabricId() {
+                                return Identifier.fromNamespaceAndPath("tidal", "svg_reload");
+                            }
+
+                            @Override
+                            public void onResourceManagerReload(
+                                    net.minecraft.server.packs.resources.ResourceManager manager) {
+                                LiquidGlassAssets.clearCache();
+                                GraphineAtlasSource1211.release();
+                                GraphineAtlasSource1211.initialize();
+                            }
+                        });
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
                 TidalConfig.initializeHudLayouts(client.getWindow().getGuiScaledWidth(),
                         client.getWindow().getGuiScaledHeight());
-                LiquidGlassAssets.preload(LiquidGlassAssets.all().stream()
-                        .map(LiquidGlassAssets.Asset::path).toList());
+                GraphineAtlasSource1211.initialize();
+                if (Boolean.getBoolean("tidal.graphineSmokeTest")) {
+                    client.setScreen(new TidalScreen());
+                }
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             restoreVisualOverrides(client);
+            LiquidGlassAssets.clearCache();
+            GraphineAtlasSource1211.release();
+            Graphine.INSTANCE.shutdown();
             if (aquaIntegration != null) aquaIntegration.close();
         });
         openDrawer = KeyBindingHelper.registerKeyBinding(new KeyMapping(

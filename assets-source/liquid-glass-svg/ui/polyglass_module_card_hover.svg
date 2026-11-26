@@ -1,9 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 812 62" width="812" height="62" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120" viewBox="0 0 360 120" fill="none">
   <defs>
-    <linearGradient id="cardHoverGrad" x1="0" y1="0" x2="812" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#222735" stop-opacity="0.94"/>
-      <stop offset="100%" stop-color="#1C202C" stop-opacity="0.90"/>
+    <linearGradient id="cardHoverBg" x1="180" y1="0" x2="180" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#262F3E" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#1D2430" stop-opacity="0.82"/>
+    </linearGradient>
+    <linearGradient id="cardHoverSheen" x1="180" y1="0" x2="180" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DCE8FF" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cardHoverRim" x1="180" y1="0" x2="180" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="45%" stop-color="#A8C7FA" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.09"/>
     </linearGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="811" height="61" rx="8" fill="url(#cardHoverGrad)" stroke="#385BFF" stroke-opacity="0.45"/>
+  <rect x="0.5" y="0.5" width="359" height="119" rx="10" fill="url(#cardHoverBg)"/>
+  <rect x="0.5" y="0.5" width="359" height="64" rx="10" fill="url(#cardHoverSheen)"/>
+  <rect x="14.5" y="34.5" width="51" height="51" rx="9" fill="#131822" fill-opacity="0.55" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="359" height="119" rx="10" stroke="url(#cardHoverRim)" stroke-width="1"/>
 </svg>
