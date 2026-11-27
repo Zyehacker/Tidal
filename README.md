@@ -2,13 +2,13 @@
 
 ![Tidal logo](fabric/26.2/src/client/resources/assets/tidal/textures/gui/liquid-glass/tidal/brand/logo.png)
 
-**Graphine Studios · Version 1.0 Beta**
+**Graphine Studios · Version 1.0 Stable**
 
 Tidal is a client-side Fabric mod for Minecraft, providing a customizable
 interface, HUD tools, and gameplay features.
 
 - **Configured Minecraft targets:** 26.2, 26.3, and 1.21.11
-- **Technical version:** `1.0.0-beta`
+- **Technical version:** `1.0.0`
 - **Studio and maintainer:** Graphine Studios
 - **Related product ecosystem:** Aqua Client
 - **Mod icon:** [logo.png](fabric/26.2/src/client/resources/assets/tidal/textures/gui/liquid-glass/tidal/brand/logo.png)

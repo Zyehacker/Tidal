@@ -194,7 +194,7 @@ final class TidalTitleScreen extends Screen {
         String tidalVersion = FabricLoader.getInstance().getModContainer("tidal")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
-        if (tidalVersion.equals("1.0.0-beta")) tidalVersion = "1.0 Beta";
+        if (tidalVersion.equals("1.0.0")) tidalVersion = "1.0 Stable";
         String version = "Tidal " + tidalVersion + " \u00b7 Minecraft "
                 + SharedConstants.getCurrentVersion().name();
         TidalTextRenderer.draw(graphics, Minecraft.getInstance().font, version,

@@ -270,7 +270,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
                 }
                 JsonObject body = new JsonObject();
                 body.addProperty("action", "heartbeat");
-                body.addProperty("client_version", "1.0.0-beta");
+                body.addProperty("client_version", "1.0.0");
                 HttpResponse<String> response = post(body, session);
                 if (response.statusCode() == 200 && isOk(response.body())) {
                     heartbeatFailures = 0;
