@@ -84,6 +84,15 @@ The HUD Studio opens from the Tidal menu or with the configurable `H` key; its
 compact inspector is initially docked at the right edge to preserve the central
 gameplay preview.
 
+## Upscaling and frame generation
+
+The client renderer uses depth reprojection and motion-vector frame generation.
+FSR upscaling is disabled. GPU snapshots use 26.2 `GpuFormat`
+metadata and `CommandEncoder` texture copies. Its post-processing passes still
+use OpenGL entry points; unsupported backends are rejected, and Vulkan is not
+claimed as supported or runtime-tested. Attribution for Pitsail and Raffy311
+is retained in `fabric.mod.json` and the repository credits.
+
 ## Embedded CEF interface
 
 The React/TypeScript interface in [`cef/`](./cef/) is selected by default with

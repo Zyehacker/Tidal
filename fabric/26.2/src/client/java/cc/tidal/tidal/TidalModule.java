@@ -73,13 +73,14 @@ public final class TidalModule {
         this.id = id;
         this.name = name;
         this.description = switch (id) {
-            case "fps" -> "Shows the current client frame rate.";
-            case "frame_time" -> "Shows the measured time between rendered frames.";
-            case "ping" -> "Shows server latency; hidden in single-player.";
+            case "fps" -> "Shows current FPS.";
+            case "frame_time" -> "Shows frame time.";
+            case "ping" -> "Shows server ping.";
             case "memory_usage" -> "Shows used and maximum Java heap memory.";
-            case "fullbright" -> "Brightens the 26.2 lightmap without changing saved gamma; intensity is configurable.";
-            case "custom_crosshair" -> "Replaces the vanilla crosshair with a configurable client-side reticle.";
-            case "view_bobbing" -> "Temporarily disables vanilla view bobbing while enabled.";
+            case "fullbright" -> "Brightens the world.";
+            case "ddrop_beam" -> "Shows rarity-colored beams above dropped items.";
+            case "custom_crosshair" -> "Replaces the vanilla crosshair.";
+            case "view_bobbing" -> "Disables view bobbing.";
             case "server_address" -> "Shows the connected multiplayer server address.";
             case "resource_pack_display" -> "Shows the names of currently selected resource packs.";
             case "player_count" -> "Shows the number of online players reported by the server.";
@@ -89,7 +90,7 @@ public final class TidalModule {
             case "yaw_pitch" -> "Shows the player's camera yaw and pitch.";
             case "compass" -> "Shows the player's current compass heading.";
             case "dimension" -> "Shows the current dimension identifier.";
-            case "movement_speed" -> "Shows horizontal movement speed sampled from player positions.";
+            case "movement_speed" -> "Shows horizontal movement speed.";
             case "biome" -> "Shows the biome at the player's current position.";
             case "in_game_clock" -> "Shows the current Minecraft world time.";
             case "real_world_clock" -> "Shows the local system time.";
@@ -99,7 +100,7 @@ public final class TidalModule {
             case "hunger" -> "Shows the player's current hunger level.";
             case "saturation" -> "Shows the player's current saturation level.";
             case "combined_hunger" -> "Shows hunger and saturation together.";
-            case "xp_level" -> "Shows the player's experience level and progress to the next level.";
+            case "xp_level" -> "Shows XP level and progress.";
             case "armor_status" -> "Shows the player's total equipped armor points.";
             case "armor_durability" -> "Shows the lowest remaining durability among worn armor pieces.";
             case "potion_effects" -> "Shows the number of active status effects.";
@@ -111,12 +112,12 @@ public final class TidalModule {
             case "ender_pearl_counter" -> "Counts ender pearls in the player's inventory.";
             case "golden_apple_counter" -> "Counts regular and enchanted golden apples in inventory.";
             case "cps" -> "Shows left and right clicks per second.";
-            case "keystrokes" -> "Shows live movement keys, mouse buttons, and click rate.";
-            case "toggle_sprint" -> "Holds the sprint input while enabled; movement rules still apply.";
+            case "keystrokes" -> "Shows movement keys and mouse buttons.";
+            case "toggle_sprint" -> "Holds sprint while enabled.";
             case "toggle_sneak" -> "Holds the sneak input while enabled.";
-            case "zoom" -> "Hold the keybind to zoom; adjust level, smoothness, and scroll behavior.";
-            case "hud_layout_profiles" -> "HUD layout presets are available in the HUD editor; this catalogue entry is not independently toggleable.";
-            default -> "Coming soon.";
+            case "zoom" -> "Narrows the camera view while enabled.";
+            case "hud_layout_profiles" -> "Manage layout presets in the HUD editor.";
+            default -> "Planned.";
         };
         this.group = group;
         this.implemented = implemented;

@@ -11,6 +11,8 @@
 
 package cc.tidal.tidal;
 
+import org.lwjgl.glfw.GLFW;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -40,7 +42,7 @@ public final class TidalModules {
                 "Freelook", "Perspective Toggle", "Auto-jump Toggle",
                 "Sprint Key Customization", "Input Display Settings");
         add(TidalModule.Group.VISUAL, false,
-                "Fullbright", "Custom Crosshair", "Crosshair Color", "Crosshair Size",
+                "Drop Beam", "Fullbright", "Custom Crosshair", "Crosshair Color", "Crosshair Size",
                 "Crosshair Gap/Thickness", "View Bobbing", "Camera Shake", "Hand Animations",
                 "Weather Visibility", "Particle Density");
         add(TidalModule.Group.INVENTORY, false,
@@ -58,8 +60,9 @@ public final class TidalModules {
 
     private static void add(TidalModule.Group group, boolean hud, String... names) {
         for (String name : names) {
-            String id = name.toLowerCase(java.util.Locale.ROOT)
-                    .replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+            String id = name.equals("Drop Beam") ? "ddrop_beam"
+                    : name.toLowerCase(java.util.Locale.ROOT)
+                            .replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
             boolean implemented = hud && switch (id) {
                 case "cps", "keystrokes",
                         "fps", "frame_time", "coordinates", "direction", "armor_status",
@@ -73,11 +76,15 @@ public final class TidalModules {
                 default -> false;
             } || switch (id) {
                 case "fullbright", "view_bobbing", "zoom", "custom_crosshair", "toggle_sprint",
-                        "toggle_sneak" -> true;
+                        "toggle_sneak", "ddrop_beam" -> true;
                 default -> false;
             };
             TidalModule module = new TidalModule(id, name, group, implemented);
-            if (id.equals("zoom")) module.intensity = 35;
+            if (id.equals("zoom")) {
+                module.intensity = 35;
+                module.keyCode = GLFW.GLFW_KEY_C;
+                module.enabled = true;
+            }
             if (id.equals("fullbright")) fullbright = module;
             if (implemented) {
                 module.x = 12;

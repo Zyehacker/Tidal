@@ -48,7 +48,7 @@ final class TidalProfileScreen extends Screen {
                 TidalUi.PRIMARY);
         TidalUi.label(graphics, font, Minecraft.getInstance().getUser().getName(),
                 panelX + 12, panelY + 16, TidalUi.PRIMARY);
-        TidalUi.label(graphics, font, "Aqua account",
+        TidalUi.label(graphics, font, "Account status",
                 panelX + 12, panelY + 28,
                 TidalUi.SECONDARY);
         TidalAquaIntegration.AccountStatus status = TidalClient.aquaAccountStatus();

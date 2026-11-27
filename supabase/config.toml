@@ -1,0 +1,4 @@
+project_id = "utdljwcrvilnytizejyv"
+
+[functions.tidal-presence]
+verify_jwt = true

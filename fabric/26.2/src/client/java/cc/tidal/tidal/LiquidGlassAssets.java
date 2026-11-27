@@ -40,19 +40,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 final class LiquidGlassAssets {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Liquid Glass");
     private static final String RESOURCE_ROOT = "/assets/tidal/textures/gui/liquid-glass/";
     private static final String TIDAL_ROOT = RESOURCE_ROOT + "tidal/";
     private static final long CACHE_LIMIT_BYTES = 128L * 1024 * 1024;
-    private static final ExecutorService RASTER_THREAD = Executors.newSingleThreadExecutor(task -> {
-        Thread thread = new Thread(task, "Tidal Liquid Glass Rasterizer");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final int MAX_PENDING_RASTERIZATIONS = 256;
+    private static final int MAX_CACHED_FAILURES = 128;
+    private static final ExecutorService RASTER_THREAD = new ThreadPoolExecutor(1, 1, 0,
+            TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(MAX_PENDING_RASTERIZATIONS), task -> {
+                Thread thread = new Thread(task, "Tidal Liquid Glass Rasterizer");
+                thread.setDaemon(true);
+                return thread;
+            }, new ThreadPoolExecutor.AbortPolicy());
     private static final Map<String, Asset> ASSETS = loadAssets();
     private static final Map<TextureKey, CompletableFuture<NativeImage>> PENDING =
             new ConcurrentHashMap<>();
@@ -197,7 +203,7 @@ final class LiquidGlassAssets {
             throw new IllegalStateException("Liquid Glass rasterization failed for "
                     + asset.path, failure);
         }
-        PENDING.computeIfAbsent(key, ignored -> rasterizeAsync(asset, key));
+        requestRasterization(asset, key);
         return null;
     }
 
@@ -266,6 +272,49 @@ final class LiquidGlassAssets {
         return fallbackScale > 0 && fallbackScale <= 16 ? fallbackScale : 1;
     }
 
+    private static void requestRasterization(Asset asset, TextureKey key) {
+        CompletableFuture<NativeImage> future;
+        synchronized (PENDING) {
+            if (PENDING.containsKey(key) || PENDING.size() >= MAX_PENDING_RASTERIZATIONS) {
+                return;
+            }
+            try {
+                future = rasterizeAsync(asset, key);
+            } catch (RejectedExecutionException exception) {
+                return;
+            }
+            PENDING.put(key, future);
+        }
+        future.whenComplete((image, failure) -> {
+            if (failure != null) {
+                PENDING.remove(key, future);
+                cacheFailure(key, failure);
+                LOGGER.error("Unable to rasterize Liquid Glass asset {}", asset.path, failure);
+                return;
+            }
+            try {
+                Minecraft.getInstance().execute(() -> {
+                    try {
+                        RenderSystem.queueFencedTask(() -> upload(asset, key, image, future));
+                    } catch (RuntimeException exception) {
+                        failUpload(asset, key, image, future, exception);
+                    }
+                });
+            } catch (RuntimeException exception) {
+                failUpload(asset, key, image, future, exception);
+            }
+        });
+    }
+
+    private static void failUpload(Asset asset, TextureKey key, NativeImage image,
+                                   CompletableFuture<NativeImage> future,
+                                   RuntimeException exception) {
+        image.close();
+        PENDING.remove(key, future);
+        cacheFailure(key, exception);
+        LOGGER.error("Unable to queue Liquid Glass asset upload {}", asset.path, exception);
+    }
+
     private static CompletableFuture<NativeImage> rasterizeAsync(Asset asset, TextureKey key) {
         return CompletableFuture.supplyAsync(() -> {
             BufferedImage rendered = asset.scene.rasterize(
@@ -286,18 +335,11 @@ final class LiquidGlassAssets {
             } finally {
                 rendered.flush();
             }
-        }, RASTER_THREAD).whenComplete((image, failure) -> {
-            if (failure != null) {
-                PENDING.remove(key);
-                FAILURES.put(key, failure);
-                LOGGER.error("Unable to rasterize Liquid Glass asset {}", asset.path, failure);
-                return;
-            }
-            RenderSystem.queueFencedTask(() -> upload(asset, key, image));
-        });
+        }, RASTER_THREAD);
     }
 
-    private static void upload(Asset asset, TextureKey key, NativeImage image) {
+    private static void upload(Asset asset, TextureKey key, NativeImage image,
+                               CompletableFuture<NativeImage> future) {
         try {
             Identifier id = Identifier.fromNamespaceAndPath("tidal",
                     "dynamic/liquid_glass/" + asset.path + "/" + key.width + "x"
@@ -318,10 +360,21 @@ final class LiquidGlassAssets {
             }
         } catch (RuntimeException exception) {
             image.close();
-            FAILURES.put(key, exception);
+            cacheFailure(key, exception);
             LOGGER.error("Unable to upload Liquid Glass asset {}", asset.path, exception);
         } finally {
-            PENDING.remove(key);
+            PENDING.remove(key, future);
+        }
+    }
+
+    private static void cacheFailure(TextureKey key, Throwable failure) {
+        synchronized (FAILURES) {
+            FAILURES.put(key, failure);
+            while (FAILURES.size() > MAX_CACHED_FAILURES) {
+                var iterator = FAILURES.keySet().iterator();
+                if (!iterator.hasNext()) break;
+                FAILURES.remove(iterator.next());
+            }
         }
     }
 

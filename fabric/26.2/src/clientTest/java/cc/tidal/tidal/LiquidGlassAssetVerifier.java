@@ -32,12 +32,13 @@ public final class LiquidGlassAssetVerifier {
 
     public static void main(String[] args) throws Exception {
         List<LiquidGlassAssets.Asset> assets = LiquidGlassAssets.all();
-        require(assets.size() == 178, "Expected 178 registered assets; found " + assets.size());
+        require(assets.size() == 179, "Expected 179 registered assets; found " + assets.size());
         long iconCount = assets.stream().filter(asset -> asset.path().startsWith("icons/")).count();
         require(iconCount == 72, "Expected 72 legacy icons; found " + iconCount);
         require(assets.stream().filter(asset -> asset.path().startsWith("tidal/")).count()
-                        == 83,
-                "Expected 83 Tidal assets");
+                        == 84,
+                "Expected 84 Tidal assets");
+        verifyFpsBoostRefreshCadence();
         verifyTidalRegistry(assets);
         verifyUiAssetAliases();
         verifyTitleScreenAssets();
@@ -66,11 +67,26 @@ public final class LiquidGlassAssetVerifier {
         verifyNineSlice("components/card_default", 420, 80);
         TidalModManagerVerifier.verify();
 
-        System.out.println("Verified 178 SVG assets, 72 legacy icons, 40 Tidal module icons, "
+        System.out.println("Verified 179 SVG assets, 72 legacy icons, 41 Tidal module icons, "
                 + "edge coverage at device scales 1-4, "
                 + "device-pixel snapping, premultiplied pixel packing, nine-slice output, "
                 + "STB text metrics/edge coverage/layout at scales 1-4, and cooperative mod "
                 + "toggle/search/path handling.");
+    }
+
+    private static void verifyFpsBoostRefreshCadence() {
+        require(TidalPerformanceEngine.shouldRefreshHudValues(
+                        false, 1_000_000_000L, 1_000_000_000L, true),
+                "FPS Boost off must keep HUD values updating without throttling");
+        require(TidalPerformanceEngine.shouldRefreshHudValues(
+                        true, 1_000_000_000L, 0, false),
+                "FPS Boost must refresh HUD values immediately when first enabled");
+        require(!TidalPerformanceEngine.shouldRefreshHudValues(
+                        true, 1_099_999_999L, 1_000_000_000L, true),
+                "FPS Boost must avoid refreshing values before 100 ms elapses");
+        require(TidalPerformanceEngine.shouldRefreshHudValues(
+                        true, 1_100_000_000L, 1_000_000_000L, true),
+                "FPS Boost must refresh HUD values after 100 ms");
     }
 
     private static void verifyUiAssetAliases() {
@@ -190,8 +206,8 @@ public final class LiquidGlassAssetVerifier {
             require(LiquidGlassAssets.require(TidalUi.moduleIconPath(module)) != null,
                     "Missing registered module icon for " + module.id);
         }
-        require(packIds.size() == 40 && packIds.equals(registryIds),
-                "Implemented module registry does not match the 40 Tidal IDs");
+        require(packIds.size() == 41 && packIds.equals(registryIds),
+                "Implemented module registry does not match the 41 Tidal IDs");
         require(placeholderCount == 44,
                 "Expected 44 hidden placeholder modules; found " + placeholderCount);
         require(manifest.getAsJsonObject("counts").get("total_implemented_modules").getAsInt()

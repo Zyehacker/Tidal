@@ -13,6 +13,7 @@ package cc.tidal.tidal.mixin;
 
 import cc.tidal.tidal.TidalModule;
 import cc.tidal.tidal.TidalModules;
+import cc.tidal.tidal.TidalZoom;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,7 +29,7 @@ public abstract class TidalCameraZoomMixin {
                                  CallbackInfoReturnable<Float> callback) {
         TidalModule zoom = TidalModules.byId("zoom");
         if (zoom == null || !zoom.enabled) return;
-        double fieldOfViewScale = Math.max(0.1, Math.min(1.0, zoom.intensity / 100.0));
+        float fieldOfViewScale = TidalZoom.fieldOfViewScale();
         double halfFov = Math.toRadians(callback.getReturnValue() * 0.5);
         callback.setReturnValue((float) Math.toDegrees(
                 2.0 * Math.atan(Math.tan(halfFov) * fieldOfViewScale)));

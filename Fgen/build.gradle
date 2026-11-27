@@ -1,0 +1,61 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = '2.0-alpha-26.2'
+group = 'cc.tidal.tsunami'
+base {
+    archivesName = 'tsunami-26.2'
+}
+
+repositories {
+    maven { url = 'https://maven.terraformersmc.com/releases/' }
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        tsunami {
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mc_26_2}"
+    clientImplementation "net.fabricmc:fabric-loader:${loader_26_2}"
+    clientImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_2}"
+    clientCompileOnly 'com.terraformersmc:modmenu:22.0.0-alpha.7'
+}
+
+processClientResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+    withSourcesJar()
+}
+
+sourceSets {
+    main {
+        java.setSrcDirs([])
+        resources.setSrcDirs([])
+    }
+    client {
+        java {
+            srcDir '.'
+            include 'cc/tidal/tsunami/**/*.java'
+        }
+        resources {
+            srcDir '.'
+            include 'fabric.mod.json', 'tsunami.mixins.json', 'pack.mcmeta', 'assets/**'
+        }
+    }
+}

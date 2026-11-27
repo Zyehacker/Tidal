@@ -15,6 +15,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -35,28 +36,43 @@ public final class TidalClient implements ClientModInitializer {
     private static KeyMapping openDrawer;
     private static KeyMapping openHudEditor;
     private static TidalAquaIntegration aquaIntegration;
+    private static TidalSupabaseClient socialClient;
+    private static boolean socialWorldActive;
+    private static long nextRankRosterRefreshNanos;
     private static boolean viewBobbingWasEnabled;
     private static boolean originalViewBobbing;
     @Override
     public void onInitializeClient() {
         TidalSoundEvents.register();
         TidalConfig.load();
+        TidalDiscordPresence.start(TidalConfig.discordRichPresence);
         TidalKeybinds.register();
         if (!CEF_ENABLED) TidalConfig.useCefUi = false;
         Minecraft minecraft = Minecraft.getInstance();
         TidalData.refresh(minecraft);
         aquaIntegration = TidalAquaIntegration.start();
+        socialClient = new TidalSupabaseClient(aquaIntegration,
+                TidalConfig.shareTidalPresence,
+                true);
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+                TidalDiscordPresence.clientStarted(client);
+                TidalNametagIconRenderer.preload();
                 TidalConfig.initializeHudLayouts(client.getWindow().getGuiScaledWidth(),
                         client.getWindow().getGuiScaledHeight());
                 LiquidGlassAssets.preload(LiquidGlassAssets.all().stream()
                         .map(LiquidGlassAssets.Asset::path).toList());
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            TidalDiscordPresence.close();
             restoreVisualOverrides(client);
             TidalSounds.stopAmbient();
+            if (socialClient != null) socialClient.close();
             if (aquaIntegration != null) aquaIntegration.close();
         });
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
+                TidalDiscordPresence.update(client));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+                TidalDiscordPresence.disconnected());
         openDrawer = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.tidal.open_drawer", InputConstants.Type.KEYSYM,
                 InputConstants.KEY_RSHIFT, TidalKeybinds.CATEGORY));
@@ -106,14 +122,18 @@ public final class TidalClient implements ClientModInitializer {
             ScreenKeyboardEvents.allowKeyPress(screen).register((currentScreen, event) -> {
                 if (!openDrawer.matches(event)
                         || currentScreen.getFocused() instanceof EditBox) return true;
+                if (currentScreen instanceof TidalScreen) return true;
                 openTidal(client, currentScreen);
                 return false;
             });
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            TidalDiscordPresence.update(client);
             TidalKeybinds.tick(client);
             TidalModManager.tick();
+            TidalDropBeamRenderer.tick(client);
+            updateSocialPlayers(client);
             if (aquaIntegration != null && client.player != null) {
                 for (TidalAquaIntegration.NotificationEvent event
                         : aquaIntegration.drainNotifications(client.player.getUUID())) {
@@ -173,6 +193,57 @@ public final class TidalClient implements ClientModInitializer {
 
     static void refreshAquaIntegration() {
         if (aquaIntegration != null) aquaIntegration.refresh();
+    }
+
+    static void setPresenceSharingEnabled(boolean enabled) {
+        if (socialClient != null) socialClient.setPresenceEnabled(enabled);
+    }
+
+    static void setDiscordRichPresenceEnabled(boolean enabled) {
+        TidalDiscordPresence.setEnabled(enabled);
+    }
+
+    static void rankSettingsChanged() {
+        if (socialClient != null) socialClient.setRankDisplayEnabled(true);
+        nextRankRosterRefreshNanos = 0;
+    }
+
+    static String socialStatusMessage() {
+        return socialClient == null
+                ? "Aqua session is unavailable; gameplay continues normally."
+                : socialClient.statusMessage();
+    }
+
+    static TidalSupabaseClient.RankBadge rankBadge(java.util.UUID playerId) {
+        return socialClient == null ? null : socialClient.rank(playerId);
+    }
+
+    public static boolean isTidalPlayer(java.util.UUID playerId) {
+        if (playerId == null) return false;
+        Minecraft client = Minecraft.getInstance();
+        return (client.player != null && client.player.getUUID().equals(playerId))
+                || (socialClient != null && socialClient.isTidalPlayer(playerId));
+    }
+
+    private static void updateSocialPlayers(Minecraft client) {
+        if (socialClient == null) return;
+        socialClient.setRankDisplayEnabled(true);
+        if (client.player == null || client.getConnection() == null) {
+            if (socialWorldActive) socialClient.clearRankCache();
+            socialWorldActive = false;
+            nextRankRosterRefreshNanos = 0;
+            return;
+        }
+        socialWorldActive = true;
+        long now = System.nanoTime();
+        if (now < nextRankRosterRefreshNanos) return;
+        nextRankRosterRefreshNanos = now + java.util.concurrent.TimeUnit.SECONDS.toNanos(35);
+        java.util.List<java.util.UUID> playerIds = new java.util.ArrayList<>();
+        client.getConnection().getOnlinePlayers().stream()
+                .map(info -> info.getProfile().id())
+                .forEach(playerIds::add);
+        playerIds.add(client.player.getUUID());
+        socialClient.refreshRanks(playerIds);
     }
 
     private static void updateVisualOverrides(Minecraft client) {

@@ -926,9 +926,9 @@ public final class TidalHudEditorScreen extends Screen {
         for (TidalModule module : selection) {
             int selectionX = TidalHud.x(module, width);
             int selectionY = TidalHud.y(module, height);
-            TidalUi.drawAsset(graphics, "borders/focus-ring-r7",
-                    selectionX - 2, selectionY - 2, TidalHud.width(module) + 4,
-                    TidalHud.height(module) + 4);
+            TidalUi.outline(graphics, selectionX - 1, selectionY - 1,
+                    TidalHud.width(module) + 2, TidalHud.height(module) + 2,
+                    TidalUi.withAlpha(TidalTheme.ACCENT, 220));
         }
 
         int x = TidalHud.x(selected, width);

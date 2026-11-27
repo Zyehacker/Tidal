@@ -1,0 +1,232 @@
+import groovy.json.JsonSlurper
+import java.util.zip.ZipFile
+
+def proguardTool = configurations.maybeCreate('proguardTool')
+dependencies.add(proguardTool.name, 'com.guardsquare:proguard-base:7.10.0')
+
+def archiveBaseName = base.archivesName.get()
+def projectVersion = project.version.toString()
+def rulesFile = rootProject.file('proguard-rules.pro')
+def devJar = tasks.named('jar', Jar)
+def hasRemapJar = tasks.findByName('remapJar') != null
+def obfuscatedJarName = hasRemapJar
+        ? "${archiveBaseName}-${projectVersion}-pre-remap.jar"
+        : "${archiveBaseName}-${projectVersion}.jar"
+def obfuscatedJarDirectory = layout.buildDirectory.dir(hasRemapJar
+        ? 'obfuscation' : 'libs')
+def obfuscatedJar = obfuscatedJarDirectory.map { it.file(obfuscatedJarName) }
+def rawObfuscatedJar = layout.buildDirectory.file(
+        "obfuscation/raw/${archiveBaseName}-${projectVersion}.jar")
+def mappingFile = layout.buildDirectory.file(
+        "obfuscation/private/${archiveBaseName}-${projectVersion}.map")
+def proguardConfig = layout.buildDirectory.file(
+        "obfuscation/${archiveBaseName}-${projectVersion}.pro")
+def productionArtifact
+
+devJar.configure {
+    archiveClassifier.set('dev')
+}
+
+def obfuscateJar = tasks.register('obfuscateJar', JavaExec) {
+    group = 'build'
+    description = 'Obfuscates the development jar before Fabric remapping.'
+    dependsOn devJar
+    classpath = proguardTool
+    mainClass.set('proguard.ProGuard')
+    inputs.file(devJar.flatMap { it.archiveFile })
+    inputs.files(configurations.clientCompileClasspath)
+    inputs.file(rulesFile)
+    outputs.file(rawObfuscatedJar)
+    outputs.file(mappingFile)
+    outputs.file(proguardConfig)
+
+    doFirst {
+        def inputFile = devJar.get().archiveFile.get().asFile
+        def outputFile = rawObfuscatedJar.get().asFile
+        def privateMap = mappingFile.get().asFile
+        outputFile.parentFile.mkdirs()
+        privateMap.parentFile.mkdirs()
+
+        def javaHome = javaToolchains.launcherFor(java.toolchain)
+                .get().metadata.installationPath.asFile
+        def jmods = new File(javaHome, 'jmods')
+        if (!jmods.isDirectory()) {
+            def java21Home = javaToolchains.launcherFor {
+                languageVersion = JavaLanguageVersion.of(21)
+            }.get().metadata.installationPath.asFile
+            jmods = new File(java21Home, 'jmods')
+            logger.lifecycle("Using Java 21 JDK modules for ProGuard: ${jmods}")
+        }
+        def modules = jmods.listFiles()
+        if (modules == null || modules.length == 0) {
+            throw new GradleException("No Java module libraries found under ${jmods}")
+        }
+        def quote = { String value ->
+            '"' + value.replace('\\', '/').replace('"', '\\"') + '"'
+        }
+        def configLines = [
+                "-injars ${quote(inputFile.absolutePath)}",
+                "-outjars ${quote(outputFile.absolutePath)}",
+                "-printmapping ${quote(privateMap.absolutePath)}",
+                "-include ${quote(rulesFile.absolutePath)}"
+        ]
+        modules.findAll { it.name.endsWith('.jmod') }
+                .sort { left, right -> left.name <=> right.name }
+                .each { module ->
+                    configLines.add("-libraryjars ${quote(module.absolutePath)}"
+                            + "(!**.jar;!**/module-info.class)")
+                }
+        configurations.clientCompileClasspath.files
+                .sort { left, right -> left.absolutePath <=> right.absolutePath }
+                .each { library ->
+                    configLines.add("-libraryjars ${quote(library.absolutePath)}")
+                }
+
+        proguardConfig.get().asFile.text = configLines.join(System.lineSeparator())
+        setArgs(['-include', proguardConfig.get().asFile.absolutePath])
+    }
+}
+
+def normalizeObfuscatedJar = tasks.register('normalizeObfuscatedJar', Zip) {
+    group = 'build'
+    description = 'Writes a reproducible obfuscated jar with stable entry order and timestamps.'
+    dependsOn obfuscateJar
+    from { zipTree(rawObfuscatedJar.get().asFile) }
+    archiveFileName.set(obfuscatedJarName)
+    destinationDirectory.set(obfuscatedJarDirectory)
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+if (hasRemapJar) {
+    def remapJar = tasks.named('remapJar')
+    remapJar.configure {
+        dependsOn normalizeObfuscatedJar
+        inputFile.set(obfuscatedJar)
+        archiveClassifier.set('')
+    }
+    productionArtifact = remapJar.flatMap { it.archiveFile }
+} else {
+    productionArtifact = layout.buildDirectory.file(
+            "libs/${archiveBaseName}-${projectVersion}.jar")
+}
+
+def productionJar = tasks.register('productionJar') {
+    group = 'build'
+    description = 'Builds the obfuscated distributable Fabric jar.'
+    dependsOn hasRemapJar ? tasks.named('remapJar') : normalizeObfuscatedJar
+    outputs.file(productionArtifact)
+}
+
+tasks.named('assemble') {
+    dependsOn productionJar
+}
+
+tasks.register('verifyProductionJar') {
+    group = 'verification'
+    description = 'Checks production metadata, mixins, resources, and obfuscation.'
+    dependsOn productionJar
+    inputs.file(productionArtifact)
+    inputs.file(mappingFile)
+
+    doLast {
+        def archiveFile = productionArtifact.get().asFile
+        def privateMap = mappingFile.get().asFile
+        if (!archiveFile.isFile()) {
+            throw new GradleException("Production jar was not created: ${archiveFile}")
+        }
+        if (!privateMap.isFile()) {
+            throw new GradleException("Private ProGuard mapping was not created: ${privateMap}")
+        }
+
+        def zip = new ZipFile(archiveFile)
+        try {
+            def entries = zip.entries().collect { it.name } as Set
+            def hasEntry = { String name -> zip.getEntry(name) != null }
+            def metadataEntry = zip.getEntry('fabric.mod.json')
+            if (metadataEntry == null) {
+                throw new GradleException('Production jar is missing fabric.mod.json')
+            }
+
+            def parser = new JsonSlurper()
+            def metadata = parser.parse(zip.getInputStream(metadataEntry))
+            def entrypointNames = []
+            metadata.entrypoints.values().each { configuredEntrypoints ->
+                (configuredEntrypoints instanceof Collection
+                        ? configuredEntrypoints : [configuredEntrypoints]).each { entrypoint ->
+                    def value = entrypoint instanceof Map ? entrypoint.value : entrypoint
+                    if (value instanceof String) entrypointNames.add(value)
+                }
+            }
+            entrypointNames.each { entrypoint ->
+                def classPath = "${entrypoint.replace('.', '/')}.class"
+                if (!hasEntry(classPath)) {
+                    throw new GradleException(
+                            "Production metadata entrypoint is missing: ${classPath}")
+                }
+            }
+
+            (metadata.mixins ?: []).each { mixinConfig ->
+                def configEntry = zip.getEntry(mixinConfig.toString())
+                if (configEntry == null) {
+                    throw new GradleException(
+                            "Production jar is missing mixin config ${mixinConfig}")
+                }
+                def config = parser.parse(zip.getInputStream(configEntry))
+                def packageName = config.package ?: ''
+                ['mixins', 'client', 'server'].each { section ->
+                    (config[section] ?: []).each { mixinName ->
+                        def qualifiedName = mixinName.toString().contains('.')
+                                ? mixinName.toString()
+                                : packageName ? "${packageName}.${mixinName}" : mixinName.toString()
+                        def classPath = "${qualifiedName.replace('.', '/')}.class"
+                        if (!hasEntry(classPath)) {
+                            throw new GradleException(
+                                    "Production mixin config references missing ${classPath}")
+                        }
+                    }
+                }
+            }
+
+            [
+                    'assets/tidal/textures/gui/liquid-glass/tidal/manifest.json',
+                    'assets/tidal/textures/gui/liquid-glass/tidal/brand/logo.png',
+                    'assets/tidal/shaders/fsr_easu.fsh',
+                    'assets/tidal/shaders/fg_warp.fsh'
+            ].each { resource ->
+                if (!hasEntry(resource)) {
+                    throw new GradleException("Production jar is missing ${resource}")
+                }
+            }
+
+            if (entries.any { it.endsWith('.java') || it.endsWith('.map') }) {
+                throw new GradleException('Production jar contains source or mapping files')
+            }
+            if (entries.any { it.startsWith('net/minecraft/')
+                    || it.startsWith('net/fabricmc/') }) {
+                throw new GradleException('Production jar contains Minecraft/Fabric classes')
+            }
+
+            def configMapping = privateMap.readLines('UTF-8')
+                    .find { it.startsWith('cc.tidal.tidal.TidalConfig -> ') }
+            if (configMapping == null) {
+                throw new GradleException('ProGuard did not transform TidalConfig')
+            }
+            def obfuscatedName = configMapping.substring(
+                    'cc.tidal.tidal.TidalConfig -> '.length()).replace(':', '').trim()
+            def obfuscatedPath = "${obfuscatedName.replace('.', '/')}.class"
+            if (!hasEntry(obfuscatedPath)
+                    || hasEntry('cc/tidal/tidal/TidalConfig.class')) {
+                throw new GradleException('TidalConfig was not obfuscated in the production jar')
+            }
+
+            logger.lifecycle("Verified obfuscated production jar: ${archiveFile.name}")
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyProductionJar')
+}

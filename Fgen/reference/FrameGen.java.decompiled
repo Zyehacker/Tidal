@@ -1,0 +1,904 @@
+/* Decompiler 868ms, total 1316ms, lines 904 */
+package cc.tidal.tsunami.client.render;
+
+import com.mojang.blaze3d.TracyFrameCapture;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.Std140Builder;
+import com.mojang.blaze3d.buffers.GpuBuffer.MappedView;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.TextureFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import cc.tidal.tsunami.Tsunami;
+import cc.tidal.tsunami.config.TsunamiConfig;
+import cc.tidal.tsunami.config.TsunamiConfig.FrameGenMode;
+import java.util.Arrays;
+import java.util.OptionalInt;
+import java.util.concurrent.locks.LockSupport;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.state.OptionsRenderState;
+import net.minecraft.client.renderer.state.level.CameraEntityRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.util.Mth;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+
+public final class FrameGen {
+   public static final FrameGen INSTANCE = new FrameGen();
+   private static final long UBO_SIZE = 128L;
+   private static final int UBO_USAGE = 131;
+   private static final double MIN_FRAME_SECONDS = 0.001D;
+   private static final double MAX_TRUSTED_FRAME_SECONDS = 0.5D;
+   private boolean vsyncSuppressed;
+   private double presentInterval = 0.004166666666666667D;
+   private long lastPresentNanos;
+   private boolean pacingBehind;
+   private long paceSleepNanos;
+   private static final double MAX_PACING_SLEEP_RATIO = 0.5D;
+   private static final double MIN_PRESENT_INTERVAL = 0.001D;
+   private static final boolean PERF_DEBUG = Boolean.getBoolean("tsunami.pacingDebug");
+   private static final boolean SHADER_PIPELINE = FabricLoader.getInstance().isModLoaded("iris") || FabricLoader.getInstance().isModLoaded("oculus");
+   private final Matrix4f prevViewRotation = new Matrix4f();
+   private final Matrix4f currViewRotation = new Matrix4f();
+   private final Matrix4f currProjection = new Matrix4f();
+   private final Matrix4f prevProjection = new Matrix4f();
+   private final Matrix4f prevBobPose = new Matrix4f();
+   private final Matrix4f rotDelta = new Matrix4f();
+   private double prevPosX;
+   private double prevPosY;
+   private double prevPosZ;
+   private double currPosX;
+   private double currPosY;
+   private double currPosZ;
+   private double camDeltaX;
+   private double camDeltaY;
+   private double camDeltaZ;
+   private final Matrix4f bobPose = new Matrix4f();
+   private double realFrameSeconds = 0.016666666666666666D;
+   private long lastCaptureNanos;
+   private boolean hasCameraDelta;
+   private boolean hasPrevCamera;
+   private GpuTexture[] worldSnapshots = new GpuTexture[2];
+   private GpuTextureView[] worldSnapshotViews = new GpuTextureView[2];
+   private final boolean[] worldSnapshotReady = new boolean[2];
+   private int worldW = -1;
+   private int worldH = -1;
+   private GpuTexture[] hudSnapshots = new GpuTexture[2];
+   private GpuTextureView[] hudSnapshotViews = new GpuTextureView[2];
+   private final boolean[] hudSnapshotReady = new boolean[2];
+   private int hudW = -1;
+   private int hudH = -1;
+   private GpuTexture[] handDepthSnapshots = new GpuTexture[2];
+   private GpuTextureView[] handDepthSnapshotViews = new GpuTextureView[2];
+   private final boolean[] handDepthSnapshotReady = new boolean[2];
+   private int handDepthW = -1;
+   private int handDepthH = -1;
+   private int depthW = -1;
+   private int depthH = -1;
+   private int captureParity;
+   private GpuTexture[] depthSnapshots = new GpuTexture[2];
+   private GpuTextureView[] depthSnapshotViews = new GpuTextureView[2];
+   private final boolean[] depthSnapshotReady = new boolean[2];
+   private TextureTarget[] mvTargets = new TextureTarget[2];
+   private GpuBuffer mvUbo;
+   private boolean mvFresh;
+   private int bakeLogCount;
+   private final GpuBuffer[] warpUbos = new GpuBuffer[5];
+   private TextureTarget syntheticTarget;
+   private boolean depthCaptured;
+   private boolean colorCaptured;
+   private boolean syntheticPending;
+   private long syntheticFrames;
+   private boolean disabledForSession;
+   private String disableReason;
+   private String inactiveReason;
+
+   private FrameGen() {
+   }
+
+   public void onWorldRenderEnd(Minecraft mc) {
+      this.depthCaptured = false;
+      this.colorCaptured = false;
+      this.syntheticPending = false;
+      this.mvFresh = false;
+      this.inactiveReason = null;
+      if (this.disabledForSession) {
+         this.inactiveReason = this.disableReason;
+      } else if (TsunamiConfig.frameGeneration()) {
+         if (mc.level != null && !mc.getWindow().isMinimized()) {
+            this.captureParity = 1 - this.captureParity;
+
+            try {
+               FrameGenDiag.onWorldFrame(mc);
+               if (!this.captureCameraState(mc)) {
+                  return;
+               }
+
+               this.copyDepthSnapshot(mc);
+               this.depthCaptured = true;
+            } catch (Throwable var3) {
+               this.disable("capturing the world depth failed", var3);
+               this.inactiveReason = this.disableReason;
+            }
+
+         }
+      }
+   }
+
+   public void onRenderLevelEnd(Minecraft mc) {
+      if (!this.disabledForSession && this.depthCaptured) {
+         try {
+            this.captureWorldSnapshot(mc);
+            this.captureHandDepthMask(mc);
+            if (TsunamiConfig.frameGenMode() == FrameGenMode.MOTION_VECTORS && this.hasCameraDelta && this.hasPrevCamera) {
+               this.renderMotionVectorPass();
+               this.mvFresh = true;
+            }
+
+            this.syntheticPending = true;
+         } catch (Throwable var3) {
+            this.disable("capturing the world frame failed", var3);
+            this.inactiveReason = this.disableReason;
+         }
+
+      }
+   }
+
+   public void onPrePresent(Minecraft mc) {
+      this.updatePacingState(mc);
+      this.generateSynthetics(mc);
+   }
+
+   public void onPreFlip(Minecraft mc) {
+      if (PERF_DEBUG) {
+         Tsunami.LOGGER.info("Tsunami PACING DEBUG: preFlip tick - disabled={} fg={} level={} screen={} minimized={} synth={} stall={}", new Object[]{this.disabledForSession, TsunamiConfig.frameGeneration(), TsunamiConfig.enabled(), mc.level != null, mc.screen != null, mc.getWindow().isMinimized(), this.syntheticFrames, this.realFrameSeconds > 0.5D});
+      }
+
+      this.updatePacingState(mc);
+      if (!this.pacingActive()) {
+         this.restoreVsync(mc);
+      } else {
+         this.paceToInterval();
+      }
+   }
+
+   private boolean pacingActive() {
+      return this.vsyncSuppressed;
+   }
+
+   private void updatePacingState(Minecraft mc) {
+      boolean wantPacing = !this.disabledForSession && TsunamiConfig.frameGeneration() && TsunamiConfig.enabled() && mc.level != null && mc.screen == null && !mc.getWindow().isMinimized() && this.syntheticFrames > 0L && this.realFrameSeconds <= 0.5D;
+      if (wantPacing) {
+         int cap = TsunamiConfig.fpsCap();
+         if (!this.vsyncSuppressed) {
+            Tsunami.LOGGER.info("Tsunami PACING DEBUG: activating - cap={} mult={} realFps={}", new Object[]{cap, TsunamiConfig.frameGenMultiplier(), Math.round(1.0D / Math.max(0.001D, this.realFrameSeconds))});
+         }
+
+         double unpacedFps = 1.0D / Math.max(0.001D, this.realFrameSeconds);
+         double presentRate = Math.max(1.0D, unpacedFps * (double)TsunamiConfig.frameGenMultiplier());
+         if (cap > 0) {
+            presentRate = Math.min(presentRate, (double)cap);
+         }
+
+         this.presentInterval = 1.0D / presentRate;
+         int presentsPerFrame = Math.max(1, TsunamiConfig.frameGenMultiplier());
+         double maxInterval = Math.max(0.001D, this.realFrameSeconds * 0.5D / (double)presentsPerFrame);
+         if (this.presentInterval > maxInterval) {
+            this.presentInterval = maxInterval;
+         }
+
+         if (this.presentInterval < 0.001D) {
+            this.presentInterval = 0.001D;
+         }
+
+         if (!this.vsyncSuppressed) {
+            mc.getWindow().updateVsync(false);
+            this.vsyncSuppressed = true;
+            this.lastPresentNanos = 0L;
+            this.pacingBehind = false;
+            Tsunami.LOGGER.info("Tsunami: frame gen pacing active (vsync deferred, cap {} fps)", cap > 0 ? Integer.toString(cap) : "none");
+         }
+      } else {
+         if (PERF_DEBUG && mc.level != null && mc.screen == null && !this.vsyncSuppressed) {
+            Throwable where = new Throwable("wantPacing=false");
+            StackTraceElement top = where.getStackTrace().length > 0 ? null : null;
+            Tsunami.LOGGER.info("Tsunami PACING DEBUG: not pacing - disabled={} fg={} enabled={} level={} screen={} minimized={} synth={} stall={}", new Object[]{this.disabledForSession, TsunamiConfig.frameGeneration(), TsunamiConfig.enabled(), mc.level != null, mc.screen != null, mc.getWindow().isMinimized(), this.syntheticFrames, this.realFrameSeconds > 0.5D});
+         }
+
+         this.restoreVsync(mc);
+      }
+
+   }
+
+   private void restoreVsync(Minecraft mc) {
+      this.paceSleepNanos = 0L;
+      if (this.vsyncSuppressed) {
+         this.vsyncSuppressed = false;
+         this.pacingBehind = false;
+
+         try {
+            mc.getWindow().updateVsync((Boolean)mc.options.enableVsync().get());
+         } catch (Throwable var3) {
+            Tsunami.LOGGER.warn("Tsunami: could not restore vsync", var3);
+         }
+
+         Tsunami.LOGGER.info("Tsunami: frame gen pacing idle - vsync restored");
+      }
+
+   }
+
+   private void paceToInterval() {
+      long now = System.nanoTime();
+      if (this.lastPresentNanos != 0L) {
+         long deadline = this.lastPresentNanos + (long)(this.presentInterval * 1.0E9D);
+         if (now < deadline) {
+            long sleepStart = now;
+            long parkNanos = deadline - now - 300000L;
+            if (parkNanos > 0L) {
+               LockSupport.parkNanos(parkNanos);
+            }
+
+            while((now = System.nanoTime()) < deadline) {
+               Thread.onSpinWait();
+            }
+
+            this.paceSleepNanos += now - sleepStart;
+         } else if (now - deadline > 2000000L) {
+            this.pacingBehind = true;
+         }
+      }
+
+      this.lastPresentNanos = System.nanoTime();
+      if (this.pacingBehind) {
+         this.pacingBehind = false;
+         this.lastPresentNanos = System.nanoTime();
+      }
+
+   }
+
+   private void paceSyntheticPresent() {
+      if (this.vsyncSuppressed) {
+         this.paceToInterval();
+      }
+
+   }
+
+   private void generateSynthetics(Minecraft mc) {
+      if (this.syntheticPending) {
+         this.syntheticPending = false;
+         this.depthCaptured = false;
+         this.colorCaptured = false;
+         if (!mc.getWindow().isMinimized()) {
+            try {
+               this.captureHudSnapshot(mc);
+            } catch (Throwable var9) {
+               this.disable("copying the finished frame failed", var9);
+               this.inactiveReason = this.disableReason;
+               return;
+            }
+
+            if (mc.screen == null) {
+               if (this.realFrameSeconds <= 0.5D) {
+                  boolean needsPrevSlot = true;
+                  if (this.hasCameraDelta && this.worldSnapshots[this.captureParity] != null && this.depthSnapshots[this.captureParity] != null && this.worldSnapshotReady[this.captureParity] && this.depthSnapshotReady[this.captureParity] && this.handDepthSnapshotReady[this.captureParity] && this.hudSnapshotReady[this.captureParity] && (!needsPrevSlot || this.worldSnapshots[1 - this.captureParity] != null && this.depthSnapshots[1 - this.captureParity] != null && this.worldSnapshotReady[1 - this.captureParity] && this.depthSnapshotReady[1 - this.captureParity] && this.handDepthSnapshotReady[1 - this.captureParity] && this.hudSnapshotReady[1 - this.captureParity])) {
+                     if (!needsPrevSlot || !this.mvFresh || Math.abs(this.prevProjection.m00() - 1.0F) >= 1.0E-6F || Math.abs(this.prevProjection.m11() - 1.0F) >= 1.0E-6F || Math.abs(this.prevProjection.m22() - 1.0F) >= 1.0E-6F) {
+                        if (this.worldW == this.hudW && this.worldH == this.hudH) {
+                           boolean mvec = TsunamiConfig.frameGenMode() == FrameGenMode.MOTION_VECTORS;
+                           if (!mvec || this.mvFresh) {
+                              int count = mvec ? Math.max(1, TsunamiConfig.frameGenMultiplier() - 1) : 1;
+
+                              try {
+                                 for(int k = 1; k <= count; ++k) {
+                                    float t = (float)k / (float)(count + 1);
+                                    long passStart = FrameGenDiag.perfEnabled() ? System.nanoTime() : 0L;
+                                    this.renderSyntheticFrame(k - 1, t, mvec);
+                                    FrameGenDiag.noteSyntheticT(t);
+                                    FrameGenDiag.onSyntheticFrame(t, mvec);
+                                    if (passStart != 0L) {
+                                       FrameGenDiag.onPerfSynthetic((double)(System.nanoTime() - passStart) / 1.0E9D);
+                                    }
+
+                                    ++this.syntheticFrames;
+                                 }
+
+                                 if (this.syntheticFrames == (long)count) {
+                                    Tsunami.LOGGER.debug("Tsunami: first synthetic frame sequence rendered ({}x{}, {} per real frame)", new Object[]{this.worldW, this.worldH, count});
+                                 }
+                              } catch (Throwable var10) {
+                                 this.disable("rendering the synthetic frame failed", var10);
+                                 this.inactiveReason = this.disableReason;
+                              }
+
+                           }
+                        }
+                     }
+                  }
+               }
+            }
+         }
+      }
+   }
+
+   public void disable(String reason, Throwable error) {
+      this.disabledForSession = true;
+      this.disableReason = reason + (error != null ? ": " + String.valueOf(error) : "");
+      this.syntheticPending = false;
+      this.depthCaptured = false;
+      this.colorCaptured = false;
+      Tsunami.LOGGER.error("Tsunami: {} - frame generation is disabled for the rest of this session", reason, error);
+   }
+
+   int parityForDiag() {
+      return this.captureParity;
+   }
+
+   GpuTexture worldSnapshotForDiag() {
+      return this.worldSnapshots[this.captureParity];
+   }
+
+   GpuTexture hudSnapshotForDiag() {
+      return this.hudSnapshots[this.captureParity];
+   }
+
+   GpuTexture depthSnapshotForDiag() {
+      return this.depthSnapshots[this.captureParity];
+   }
+
+   GpuTexture handDepthSnapshotForDiag() {
+      return this.handDepthSnapshots[this.captureParity];
+   }
+
+   private TextureTarget currentMvTarget() {
+      return this.mvTargets[this.captureParity];
+   }
+
+   GpuTexture mvTextureForDiag() {
+      TextureTarget target = this.currentMvTarget();
+      return target != null ? target.getColorTexture() : null;
+   }
+
+   GpuTexture syntheticTargetTextureForDiag() {
+      return this.syntheticTarget != null ? this.syntheticTarget.getColorTexture() : null;
+   }
+
+   private boolean captureCameraState(Minecraft mc) {
+      CameraRenderState crs = mc.gameRenderer.getGameRenderState().levelRenderState.cameraRenderState;
+      if (crs != null && crs.initialized && crs.projectionMatrix != null && crs.viewRotationMatrix != null && crs.pos != null) {
+         Matrix4f newViewRotation = new Matrix4f(crs.viewRotationMatrix);
+         Matrix4f newProjection = new Matrix4f(crs.projectionMatrix);
+         Matrix4f newBobPose = buildBobPose(mc, crs);
+         double newX = crs.pos.x;
+         double newY = crs.pos.y;
+         double newZ = crs.pos.z;
+         if (newViewRotation.isFinite() && newProjection.isFinite() && newBobPose.isFinite() && Double.isFinite(newX) && Double.isFinite(newY) && Double.isFinite(newZ) && (Math.abs(newProjection.m00() - 1.0F) >= 1.0E-6F || Math.abs(newProjection.m11() - 1.0F) >= 1.0E-6F || Math.abs(newProjection.m22() - 1.0F) >= 1.0E-6F)) {
+            this.prevProjection.set(this.currProjection);
+            this.prevBobPose.set(this.bobPose);
+            this.prevViewRotation.set(this.currViewRotation);
+            this.prevPosX = this.currPosX;
+            this.prevPosY = this.currPosY;
+            this.prevPosZ = this.currPosZ;
+            this.currViewRotation.set(newViewRotation);
+            this.currProjection.set(newProjection);
+            this.bobPose.set(newBobPose);
+            this.currPosX = newX;
+            this.currPosY = newY;
+            this.currPosZ = newZ;
+            if (FrameGenDiag.active()) {
+               double[] diagPos = new double[]{this.currPosX, this.currPosY, this.currPosZ};
+               FrameGenDiag.freezeCapturedCameraIfNeeded(this.currViewRotation, this.currProjection, this.bobPose, diagPos);
+               FrameGenDiag.spinCapturedCameraIfNeeded(this.currViewRotation);
+               this.currPosX = diagPos[0];
+               this.currPosY = diagPos[1];
+               this.currPosZ = diagPos[2];
+            }
+
+            if (this.hasCameraDelta) {
+               this.rotDelta.set(this.currViewRotation).mul((new Matrix4f(this.prevViewRotation)).invert());
+               this.camDeltaX = this.currPosX - this.prevPosX;
+               this.camDeltaY = this.currPosY - this.prevPosY;
+               this.camDeltaZ = this.currPosZ - this.prevPosZ;
+            } else {
+               this.rotDelta.identity();
+               this.camDeltaX = 0.0D;
+               this.camDeltaY = 0.0D;
+               this.camDeltaZ = 0.0D;
+            }
+
+            this.hasPrevCamera = this.hasCameraDelta;
+            this.hasCameraDelta = true;
+            long now = System.nanoTime();
+            if (this.lastCaptureNanos != 0L) {
+               long busyNanos = now - this.lastCaptureNanos - this.paceSleepNanos;
+               this.paceSleepNanos = 0L;
+               if (busyNanos > 0L) {
+                  this.realFrameSeconds = Mth.clamp((double)busyNanos / 1.0E9D, 0.001D, 1.0D);
+               }
+            }
+
+            this.lastCaptureNanos = now;
+            return true;
+         } else {
+            return false;
+         }
+      } else {
+         throw new IllegalStateException("camera render state not available");
+      }
+   }
+
+   private void copyDepthSnapshot(Minecraft mc) {
+      RenderTarget depthOwner = null;
+      if (FsrUpscaler.INSTANCE.fsrFrameActive()) {
+         depthOwner = FsrUpscaler.INSTANCE.sceneRenderTarget();
+      }
+
+      if (depthOwner == null) {
+         depthOwner = mc.getMainRenderTarget();
+      }
+
+      if (depthOwner == null) {
+         throw new IllegalStateException("no render target to read depth from");
+      } else {
+         GpuTexture depthTex = ((RenderTarget)depthOwner).getDepthTexture();
+         if (depthTex == null) {
+            throw new IllegalStateException("depth owner target has no depth attachment");
+         } else {
+            this.ensureDepthResources(((RenderTarget)depthOwner).width, ((RenderTarget)depthOwner).height);
+            CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+            encoder.copyTextureToTexture(depthTex, this.depthSnapshots[this.captureParity], 0, 0, 0, 0, 0, this.depthW, this.depthH);
+            this.depthSnapshotReady[this.captureParity] = true;
+         }
+      }
+   }
+
+   private void captureWorldSnapshot(Minecraft mc) {
+      RenderTarget main = mc.getMainRenderTarget();
+      if (main == null) {
+         throw new IllegalStateException("main render target missing");
+      } else {
+         this.ensureWorldSnapshot(main.width, main.height);
+         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+         encoder.copyTextureToTexture(main.getColorTexture(), this.worldSnapshots[this.captureParity], 0, 0, 0, 0, 0, this.worldW, this.worldH);
+         this.worldSnapshotReady[this.captureParity] = true;
+      }
+   }
+
+   private void captureHandDepthMask(Minecraft mc) {
+      RenderTarget depthOwner = mc.getMainRenderTarget();
+      if (depthOwner == null) {
+         throw new IllegalStateException("no render target to read the hand depth from");
+      } else {
+         GpuTexture depthTex = depthOwner.getDepthTexture();
+         if (depthTex == null) {
+            throw new IllegalStateException("depth owner target has no depth attachment");
+         } else {
+            if (this.handDepthSnapshots[this.captureParity] == null || this.handDepthW != depthOwner.width || this.handDepthH != depthOwner.height) {
+               this.closeHandDepthSlots();
+               GpuDevice device = RenderSystem.getDevice();
+
+               for(int i = 0; i < this.handDepthSnapshots.length; ++i) {
+                  this.handDepthSnapshots[i] = device.createTexture(() -> {
+                     return "Tsunami FG HandDepth";
+                  }, 7, TextureFormat.DEPTH32, depthOwner.width, depthOwner.height, 1, 1);
+                  this.handDepthSnapshotViews[i] = device.createTextureView(this.handDepthSnapshots[i]);
+               }
+
+               this.handDepthW = depthOwner.width;
+               this.handDepthH = depthOwner.height;
+            }
+
+            CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+            encoder.copyTextureToTexture(depthTex, this.handDepthSnapshots[this.captureParity], 0, 0, 0, 0, 0, depthOwner.width, depthOwner.height);
+            this.handDepthSnapshotReady[this.captureParity] = true;
+         }
+      }
+   }
+
+   private void closeHandDepthSlots() {
+      for(int i = 0; i < this.handDepthSnapshots.length; ++i) {
+         if (this.handDepthSnapshots[i] != null) {
+            this.handDepthSnapshots[i].close();
+            this.handDepthSnapshotViews[i].close();
+            this.handDepthSnapshots[i] = null;
+            this.handDepthSnapshotViews[i] = null;
+            this.handDepthSnapshotReady[i] = false;
+         }
+      }
+
+   }
+
+   private void captureHudSnapshot(Minecraft mc) {
+      FrameGenDiag.probeMainTargetAtHudCapture(mc);
+      RenderTarget main = mc.getMainRenderTarget();
+      if (main == null) {
+         throw new IllegalStateException("main render target missing");
+      } else {
+         this.ensureHudSnapshot(main.width, main.height);
+         CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+         encoder.copyTextureToTexture(main.getColorTexture(), this.hudSnapshots[this.captureParity], 0, 0, 0, 0, 0, this.hudW, this.hudH);
+         this.hudSnapshotReady[this.captureParity] = true;
+         this.colorCaptured = true;
+      }
+   }
+
+   private void ensureWorldSnapshot(int w, int h) {
+      if (w > 0 && h > 0) {
+         if (this.worldSnapshots[this.captureParity] == null || this.worldW != w || this.worldH != h) {
+            Arrays.fill(this.worldSnapshotReady, false);
+
+            for(int i = 0; i < this.worldSnapshots.length; ++i) {
+               if (this.worldSnapshots[i] != null) {
+                  this.worldSnapshots[i].close();
+                  this.worldSnapshotViews[i].close();
+               }
+            }
+
+            GpuDevice device = RenderSystem.getDevice();
+            this.worldW = w;
+            this.worldH = h;
+
+            for(int i = 0; i < this.worldSnapshots.length; ++i) {
+               this.worldSnapshots[i] = device.createTexture(() -> {
+                  return "Tsunami FG World";
+               }, 7, TextureFormat.RGBA8, w, h, 1, 1);
+               this.worldSnapshotViews[i] = device.createTextureView(this.worldSnapshots[i]);
+            }
+         }
+
+      } else {
+         throw new IllegalStateException("main target has no size: " + w + "x" + h);
+      }
+   }
+
+   private void ensureHudSnapshot(int w, int h) {
+      if (w > 0 && h > 0) {
+         if (this.hudSnapshots[this.captureParity] == null || this.hudW != w || this.hudH != h) {
+            Arrays.fill(this.hudSnapshotReady, false);
+
+            for(int i = 0; i < this.hudSnapshots.length; ++i) {
+               if (this.hudSnapshots[i] != null) {
+                  this.hudSnapshots[i].close();
+                  this.hudSnapshotViews[i].close();
+               }
+            }
+
+            GpuDevice device = RenderSystem.getDevice();
+            this.hudW = w;
+            this.hudH = h;
+
+            for(int i = 0; i < this.hudSnapshots.length; ++i) {
+               this.hudSnapshots[i] = device.createTexture(() -> {
+                  return "Tsunami FG Hud";
+               }, 7, TextureFormat.RGBA8, w, h, 1, 1);
+               this.hudSnapshotViews[i] = device.createTextureView(this.hudSnapshots[i]);
+            }
+         }
+
+      } else {
+         throw new IllegalStateException("main target has no size: " + w + "x" + h);
+      }
+   }
+
+   private void ensureDepthResources(int w, int h) {
+      if (w > 0 && h > 0) {
+         int i;
+         if (this.depthSnapshots[this.captureParity] == null || this.depthW != w || this.depthH != h) {
+            Arrays.fill(this.depthSnapshotReady, false);
+
+            for(i = 0; i < this.depthSnapshots.length; ++i) {
+               if (this.depthSnapshots[i] != null) {
+                  this.depthSnapshots[i].close();
+                  this.depthSnapshotViews[i].close();
+               }
+            }
+
+            for(i = 0; i < this.mvTargets.length; ++i) {
+               if (this.mvTargets[i] != null) {
+                  this.mvTargets[i].destroyBuffers();
+                  this.mvTargets[i] = null;
+               }
+            }
+
+            GpuDevice device = RenderSystem.getDevice();
+            this.depthW = w;
+            this.depthH = h;
+
+            for(int i = 0; i < this.depthSnapshots.length; ++i) {
+               this.depthSnapshots[i] = device.createTexture(() -> {
+                  return "Tsunami FG Depth";
+               }, 7, TextureFormat.DEPTH32, w, h, 1, 1);
+               this.depthSnapshotViews[i] = device.createTextureView(this.depthSnapshots[i]);
+            }
+         }
+
+         if (this.warpUbos[0] == null) {
+            for(i = 0; i < this.warpUbos.length; ++i) {
+               this.warpUbos[i] = RenderSystem.getDevice().createBuffer(() -> {
+                  return "Tsunami FG UBO " + i;
+               }, 131, 128L);
+            }
+         }
+
+      } else {
+         throw new IllegalStateException("depth owner has no size: " + w + "x" + h);
+      }
+   }
+
+   private static Matrix4f buildBobPose(Minecraft mc, CameraRenderState crs) {
+      PoseStack pose = new PoseStack();
+      CameraEntityRenderState entity = crs.entityRenderState;
+      OptionsRenderState options = mc.gameRenderer.getGameRenderState().optionsRenderState;
+      if (options == null) {
+         return pose.last().pose();
+      } else {
+         float hurtTime;
+         float f;
+         if (entity != null && entity.isLiving) {
+            hurtTime = entity.hurtTime;
+            if (entity.isDeadOrDying) {
+               pose.mulPose(Axis.ZP.rotationDegrees(40.0F - 8000.0F / (Math.min(entity.deathTime, 20.0F) + 200.0F)));
+            }
+
+            if (hurtTime >= 0.0F && entity.hurtDuration != 0) {
+               f = hurtTime / (float)entity.hurtDuration;
+               f = Mth.sin((double)(f * f * f * f * 3.1415927F));
+               float hurtDir = entity.hurtDir;
+               pose.mulPose(Axis.YP.rotationDegrees(-hurtDir));
+               float tilt = -f * 14.0F * (float)options.damageTiltStrength;
+               pose.mulPose(Axis.ZP.rotationDegrees(tilt));
+               pose.mulPose(Axis.YP.rotationDegrees(hurtDir));
+            }
+         }
+
+         if (options.bobView && entity != null && entity.isPlayer) {
+            hurtTime = entity.backwardsInterpolatedWalkDistance;
+            f = entity.bob;
+            pose.translate(Mth.sin((double)(hurtTime * 3.1415927F)) * f * 0.5F, -Math.abs(Mth.cos((double)(hurtTime * 3.1415927F)) * f), 0.0F);
+            pose.mulPose(Axis.ZP.rotationDegrees(Mth.sin((double)(hurtTime * 3.1415927F)) * f * 3.0F));
+            pose.mulPose(Axis.XP.rotationDegrees(Math.abs(Mth.cos((double)(hurtTime * 3.1415927F - 0.2F)) * f) * 5.0F));
+         }
+
+         return pose.last().pose();
+      }
+   }
+
+   private Matrix4f interpolatedVp(float t) {
+      Quaternionf deltaQuat = this.rotDelta.getNormalizedRotation(new Quaternionf());
+      Quaternionf quat = (new Quaternionf()).slerp(deltaQuat, t);
+      Matrix4f rotation = (new Matrix4f(this.prevBobPose)).mul((new Matrix4f()).rotation(quat)).mul(this.prevViewRotation);
+      double px = this.prevPosX + this.camDeltaX * (double)t;
+      double py = this.prevPosY + this.camDeltaY * (double)t;
+      double pz = this.prevPosZ + this.camDeltaZ * (double)t;
+      return (new Matrix4f(this.prevProjection)).mul(rotation).translate((float)(-px), (float)(-py), (float)(-pz));
+   }
+
+   private Matrix4f anchoredVp(float t) {
+      return this.interpolatedVp(t);
+   }
+
+   private void renderMotionVectorPass() {
+      Matrix4f vpCaptured = this.interpolatedVp(0.0F);
+      Matrix4f vpFinal = this.interpolatedVp(1.0F);
+      GpuDevice device = RenderSystem.getDevice();
+      CommandEncoder encoder = device.createCommandEncoder();
+      if (this.mvUbo == null) {
+         this.mvUbo = device.createBuffer(() -> {
+            return "Tsunami FG MV UBO";
+         }, 131, 128L);
+      }
+
+      MappedView view = encoder.mapBuffer(this.mvUbo, true, true);
+
+      try {
+         Std140Builder.intoBuffer(view.data()).putMat4f((new Matrix4f(vpFinal)).invert()).putMat4f(vpCaptured);
+      } catch (Throwable var11) {
+         if (view != null) {
+            try {
+               view.close();
+            } catch (Throwable var9) {
+               var11.addSuppressed(var9);
+            }
+         }
+
+         throw var11;
+      }
+
+      if (view != null) {
+         view.close();
+      }
+
+      if (this.bakeLogCount < 3 && Boolean.getBoolean("tsunami.bakeLog")) {
+         ++this.bakeLogCount;
+         int var10001 = this.bakeLogCount;
+         Tsunami.LOGGER.info("Tsunami BAKE #" + var10001 + ": capt=\n" + String.valueOf(vpCaptured) + "\nfinal=\n" + String.valueOf(vpFinal) + "\nprevPos=" + this.prevPosX + "/" + this.prevPosY + "/" + this.prevPosZ + " currPos=" + this.currPosX + "/" + this.currPosY + "/" + this.currPosZ + " camDelta=" + this.camDeltaX + "/" + this.camDeltaY + "/" + this.camDeltaZ + " parity=" + this.captureParity);
+      }
+
+      TextureTarget mvTarget = this.mvTargets[this.captureParity];
+      if (mvTarget == null) {
+         mvTarget = new TextureTarget("Tsunami MV", this.depthW, this.depthH, false);
+         this.mvTargets[this.captureParity] = mvTarget;
+      } else if (mvTarget.width != this.depthW || mvTarget.height != this.depthH) {
+         mvTarget.destroyBuffers();
+         mvTarget = new TextureTarget("Tsunami MV", this.depthW, this.depthH, false);
+         this.mvTargets[this.captureParity] = mvTarget;
+      }
+
+      RenderPass pass = encoder.createRenderPass(() -> {
+         return "Tsunami FrameGen MV";
+      }, mvTarget.getColorTextureView(), OptionalInt.empty());
+
+      try {
+         pass.setPipeline(FsrPipelines.FRAME_GEN_MVEC);
+         RenderSystem.bindDefaultUniforms(pass);
+         pass.setUniform("FgConfig", this.mvUbo);
+         pass.bindTexture("DepthSampler", this.depthSnapshotViews[this.captureParity], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+         pass.draw(0, 3);
+      } catch (Throwable var12) {
+         if (pass != null) {
+            try {
+               pass.close();
+            } catch (Throwable var10) {
+               var12.addSuppressed(var10);
+            }
+         }
+
+         throw var12;
+      }
+
+      if (pass != null) {
+         pass.close();
+      }
+
+      FrameGenDiag.probeMvTexture(mvTarget.getColorTexture(), this.captureParity);
+   }
+
+   private void renderSyntheticFrame(int index, float t, boolean mvec) {
+      GpuDevice device = RenderSystem.getDevice();
+      CommandEncoder encoder = device.createCommandEncoder();
+      GpuBuffer warpUbo = this.warpUbos[index];
+      if (warpUbo == null) {
+         throw new IllegalStateException("warp UBO missing for slot " + index);
+      } else {
+         if (mvec) {
+            MappedView view = encoder.mapBuffer(warpUbo, true, true);
+
+            try {
+               Std140Builder.intoBuffer(view.data()).putVec4(t, 0.0F, 0.0F, 0.0F);
+            } catch (Throwable var17) {
+               if (view != null) {
+                  try {
+                     view.close();
+                  } catch (Throwable var14) {
+                     var17.addSuppressed(var14);
+                  }
+               }
+
+               throw var17;
+            }
+
+            if (view != null) {
+               view.close();
+            }
+         } else {
+            Matrix4f vpSource = this.anchoredVp(0.0F);
+            Matrix4f reproject = vpSource.mul((new Matrix4f(this.anchoredVp(t))).invert(), new Matrix4f());
+            MappedView view = encoder.mapBuffer(warpUbo, true, true);
+
+            try {
+               Std140Builder.intoBuffer(view.data()).putMat4f(reproject);
+            } catch (Throwable var15) {
+               if (view != null) {
+                  try {
+                     view.close();
+                  } catch (Throwable var13) {
+                     var15.addSuppressed(var13);
+                  }
+               }
+
+               throw var15;
+            }
+
+            if (view != null) {
+               view.close();
+            }
+         }
+
+         int srcSlot = 1 - this.captureParity;
+         FrameGenDiag.probeWarpInputs(this.worldSnapshots[srcSlot], this.hudSnapshots[srcSlot], this.hudSnapshots[1 - srcSlot], srcSlot);
+         if (this.syntheticTarget == null || this.syntheticTarget.width != this.worldW || this.syntheticTarget.height != this.worldH) {
+            if (this.syntheticTarget != null) {
+               this.syntheticTarget.destroyBuffers();
+            }
+
+            this.syntheticTarget = new TextureTarget("Tsunami Synthetic", this.worldW, this.worldH, false);
+         }
+
+         RenderPass pass = encoder.createRenderPass(() -> {
+            return "Tsunami FrameGen";
+         }, this.syntheticTarget.getColorTextureView(), OptionalInt.empty());
+
+         try {
+            pass.setPipeline(mvec ? FsrPipelines.FRAME_GEN_WARP_MV : FsrPipelines.FRAME_GEN_WARP);
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("FgParams", warpUbo);
+            pass.bindTexture("InSampler", this.worldSnapshotViews[srcSlot], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            pass.bindTexture("HudSampler", this.hudSnapshotViews[srcSlot], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.bindTexture("PrevHudSampler", this.hudSnapshotViews[1 - srcSlot], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.bindTexture("WorldDstSampler", this.worldSnapshotViews[1 - srcSlot], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.bindTexture("HandDepthSampler", this.handDepthSnapshotViews[srcSlot], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            if (mvec) {
+               pass.bindTexture("CurrentHandDepthSampler", this.handDepthSnapshotViews[1 - srcSlot], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+               TextureTarget mvTarget = this.currentMvTarget();
+               if (mvTarget == null) {
+                  throw new IllegalStateException("motion vector target missing");
+               }
+
+               pass.bindTexture("MvSampler", mvTarget.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            } else {
+               pass.bindTexture("DepthSampler", this.depthSnapshotViews[srcSlot], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            }
+
+            pass.draw(0, 3);
+         } catch (Throwable var16) {
+            if (pass != null) {
+               try {
+                  pass.close();
+               } catch (Throwable var12) {
+                  var16.addSuppressed(var12);
+               }
+            }
+
+            throw var16;
+         }
+
+         if (pass != null) {
+            pass.close();
+         }
+
+         this.syntheticTarget.blitToScreen();
+         RenderSystem.flipFrame((TracyFrameCapture)null);
+         this.paceSyntheticPresent();
+      }
+   }
+
+   public String statusLine() {
+      if (this.disabledForSession) {
+         return "FG DISABLED - " + this.disableReason;
+      } else if (!TsunamiConfig.frameGeneration()) {
+         return null;
+      } else if (this.inactiveReason != null) {
+         return "FG INACTIVE - " + this.inactiveReason;
+      } else if (this.syntheticFrames == 0L) {
+         return "FG waiting for first world frames";
+      } else {
+         FrameGenMode mode = TsunamiConfig.frameGenMode();
+         String modeLabel = mode == FrameGenMode.MOTION_VECTORS ? TsunamiConfig.frameGenMultiplier() + "x mvec" : "2x depth";
+         modeLabel = modeLabel + " interp";
+         if (SHADER_PIPELINE) {
+            modeLabel = modeLabel + " | shaders: rotation-only";
+         }
+
+         return "FG " + modeLabel + ": +" + this.syntheticFrames + " (" + Math.round(1.0D / Math.max(0.001D, this.realFrameSeconds)) + " fps real)";
+      }
+   }
+
+   public boolean isActive() {
+      return !this.disabledForSession && TsunamiConfig.frameGeneration() && this.syntheticFrames > 0L;
+   }
+
+   public boolean isDisabledForSession() {
+      return this.disabledForSession;
+   }
+
+   public long syntheticFrames() {
+      return this.syntheticFrames;
+   }
+}

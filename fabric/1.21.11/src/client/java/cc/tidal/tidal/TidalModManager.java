@@ -327,7 +327,14 @@ final class TidalModManager {
             image = decodeIconImage(path);
             entry.iconData = encodeIcon(image);
             NativeImage decodedImage = image;
-            RenderSystem.queueFencedTask(() -> uploadIcon(entry, decodedImage));
+            Minecraft.getInstance().execute(() -> {
+                try {
+                    RenderSystem.queueFencedTask(() -> uploadIcon(entry, decodedImage));
+                } catch (RuntimeException exception) {
+                    decodedImage.close();
+                    LOGGER.warn("Could not queue icon upload for mod {}", entry.id, exception);
+                }
+            });
         } catch (IOException | RuntimeException exception) {
             if (image != null) image.close();
             LOGGER.warn("Could not load icon for mod {} from {}", entry.id, path, exception);

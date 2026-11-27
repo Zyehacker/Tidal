@@ -5,6 +5,13 @@
   "client": [
     "LightmapRenderStateExtractorMixin",
     "TidalFontTextureMixin",
+    "TidalOwnNametagMixin",
+    "TidalOwnLivingNametagMixin",
+    "TidalNametagIconMixin",
+    "TidalWindowTitleMixin",
+    "TidalDropBeamMixin",
+    "TidalDropBeamRenderStateMixin",
+    "TidalRankTabMixin",
     "TidalMouseInputMixin",
     "TidalCameraZoomMixin",
     "TidalZoomSensitivityMixin",

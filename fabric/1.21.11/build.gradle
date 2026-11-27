@@ -40,6 +40,7 @@ dependencies {
 sourceSets {
     client {
         java {
+            srcDir rootProject.file('fabric/shared/src/client/java')
             exclude 'cc/tidal/tidal/TidalCef*.java', 'org/cef/**'
         }
     }
@@ -49,3 +50,5 @@ java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
     withSourcesJar()
 }
+
+apply from: rootProject.file('gradle/obfuscation.gradle')

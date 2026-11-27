@@ -1,0 +1,9 @@
+{
+  "key.tsunami.open_config": "Open Tsunami settings",
+  "key.tsunami.toggle_overlay": "Toggle Tsunami status overlay",
+  "tsunami.config.title": "Tsunami Settings",
+  "tsunami.config.section.framegen": "Frame Generation",
+  "tsunami.config.framegen": "Enable Frame Generation",
+  "tsunami.config.generated_frames": "Generated Frames: %sx",
+  "tsunami.config.performance_stats": "Show performance statistics"
+}

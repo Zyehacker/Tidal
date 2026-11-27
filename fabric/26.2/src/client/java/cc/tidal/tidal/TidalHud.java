@@ -30,6 +30,7 @@ public final class TidalHud {
     private static final int KEYSTROKES_WIDTH = 80;
     private static final int KEYSTROKES_HEIGHT = 102;
     private static final int[] SEEN_SURFACE_GROUPS = new int[MODULES.size()];
+    private static TidalModule previousPreview;
     private TidalHud() {}
 
     public static void render(GuiGraphicsExtractor graphics) {
@@ -79,12 +80,17 @@ public final class TidalHud {
     }
 
     private static void updateFrameValues(TidalModule preview, Minecraft client) {
+        boolean refresh = preview != null || preview != previousPreview
+                || TidalPerformanceEngine.shouldRefreshHudValues();
+        previousPreview = preview;
+        if (!refresh) return;
         Arrays.fill(CURRENT_VALUES, "");
         for (int i = 0; i < MODULES.size(); i++) {
             TidalModule module = MODULES.get(i);
             if (!module.implemented || module.group != TidalModule.Group.HUD
                     || !module.enabled && module != preview) continue;
-            String value = TidalData.value(module.id);
+            String value = preview != null && module.id.equals("fps")
+                    ? Integer.toString(client.getFps()) : TidalData.value(module.id);
             if (value.isEmpty() && (preview != null && module.enabled || module == preview)) {
                 value = module.id.equals("cps") ? "L 0  ·  R 0" : "Preview";
             }

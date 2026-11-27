@@ -11,7 +11,7 @@
   ],
   "license": "LicenseRef-Tidal-Proprietary-View-Only",
   "icon": "assets/tidal/textures/gui/liquid-glass/tidal/brand/logo.png",
-  "description": "Tidal mod scaffold.",
+  "description": "Client-side UI, HUD tools, and gameplay features.",
   "environment": "client",
   "entrypoints": {
     "main": [
@@ -22,7 +22,8 @@
     ]
   },
   "mixins": [
-    "tidal.mixins.json"
+    "tidal.mixins.json",
+    "tidal-framegen.mixins.json"
   ],
   "depends": {
     "fabricloader": "*",

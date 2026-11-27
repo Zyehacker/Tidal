@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.tidal.framegen.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "TidalFrameGenGameRendererAccessor",
+    "TidalFrameGenGameRendererMixin",
+    "TidalFrameGenLevelRendererMixin",
+    "TidalFrameGenMinecraftMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

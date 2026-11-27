@@ -30,6 +30,20 @@ complete terms and contributor-rights qualifications.
 The root Gradle project includes version-specific Fabric targets. The default
 build target is `fabric/26.2`.
 
+## Production builds
+
+Build both production jars with `.\gradlew.bat :fabric:26.2:build :fabric:1.21.11:build`.
+The distributable jars are written to each target's `build/libs` directory;
+unobfuscated development jars use the `-dev` classifier. Private ProGuard
+mappings are kept under each target's ignored `build/obfuscation/private`
+directory and are not packaged.
+
+Production builds shrink, rename, and repackage eligible implementation
+classes. Fabric entrypoints and mixin classes retain the names required by
+metadata. This raises the effort of reverse-engineering but does not prevent
+decompilation; ordinary string encryption and control-flow obfuscation are not
+enabled.
+
 ## Credits
 
 See [CREDITS.md](./CREDITS.md) for contributor recognition.

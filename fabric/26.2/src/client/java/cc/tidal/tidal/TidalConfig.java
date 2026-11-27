@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -51,7 +52,21 @@ public final class TidalConfig {
     public static boolean fpsBoostEnabled;
     public static boolean enableAquaCosmetics;
     public static boolean showEquippedSkinIntegration;
+    public static boolean showOwnNametag = true;
+    public static boolean shareTidalPresence;
+    public static boolean discordRichPresence = true;
+    public static boolean showTidalRankBadges = true;
+    public static boolean showTidalRankNametags = true;
     public static int uiAntialiasing = 2;
+    public static boolean fsrEnabled;
+    public static boolean frameGenerationEnabled;
+    public static String frameGenMode = "DEPTH_REPROJECT";
+    public static int frameGenMultiplier = 2;
+    public static int frameGenScalePercent = 75;
+    public static int frameGenOutputWidth;
+    public static int frameGenOutputHeight;
+    public static boolean frameGenAspectLock = true;
+    public static int frameGenRcasSharpening = 80;
     public static TidalModule.HudStyle defaultHudStyle = TidalModule.HudStyle.ROUNDED;
     public static int defaultHudAccent = TidalTheme.DEFAULT_ACCENT;
     public static boolean lightTheme;
@@ -77,6 +92,13 @@ public final class TidalConfig {
         fpsBoostEnabled = false;
         enableAquaCosmetics = false;
         showEquippedSkinIntegration = false;
+        showOwnNametag = true;
+        shareTidalPresence = false;
+        discordRichPresence = true;
+        showTidalRankBadges = true;
+        showTidalRankNametags = true;
+        TidalDropBeamSettings.reset();
+        loadFrameGenSettings(new JsonObject());
         if (Files.exists(FILE)) {
             try (Reader reader = Files.newBufferedReader(FILE)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
@@ -101,6 +123,24 @@ public final class TidalConfig {
                 if (root.has("advancedDeveloperMode")) {
                     advancedDeveloperMode = root.get("advancedDeveloperMode").getAsBoolean();
                 }
+                if (root.has("fpsBoostEnabled")) {
+                    fpsBoostEnabled = root.get("fpsBoostEnabled").getAsBoolean();
+                }
+                if (root.has("showOwnNametag")) {
+                    showOwnNametag = root.get("showOwnNametag").getAsBoolean();
+                }
+                if (root.has("shareTidalPresence")) {
+                    shareTidalPresence = root.get("shareTidalPresence").getAsBoolean();
+                }
+                if (root.has("discordRichPresence")) {
+                    discordRichPresence = root.get("discordRichPresence").getAsBoolean();
+                }
+                if (root.has("showTidalRankBadges")) {
+                    showTidalRankBadges = root.get("showTidalRankBadges").getAsBoolean();
+                }
+                if (root.has("showTidalRankNametags")) {
+                    showTidalRankNametags = root.get("showTidalRankNametags").getAsBoolean();
+                }
                 if (root.has("zoomSmoothness")) {
                     zoomSmoothness = Math.max(0, Math.min(100,
                             root.get("zoomSmoothness").getAsInt()));
@@ -111,6 +151,8 @@ public final class TidalConfig {
                 if (root.has("uiAntialiasing")) {
                     uiAntialiasing = aaQuality(root.get("uiAntialiasing").getAsInt());
                 }
+                loadFrameGenSettings(root);
+                TidalDropBeamSettings.load(root);
                 if (root.has("defaultHudStyle")) {
                     defaultHudStyle = enumValue(TidalModule.HudStyle.class,
                             root.get("defaultHudStyle").getAsString(),
@@ -174,6 +216,110 @@ public final class TidalConfig {
 
     private static int aaQuality(int value) {
         return value == 4 ? 4 : value == 2 ? 2 : 1;
+    }
+
+    private static void loadFrameGenSettings(JsonObject source) {
+        fsrEnabled = readFrameGenBoolean(source, "fsrEnabled", false);
+        frameGenerationEnabled = readFrameGenBoolean(
+                source, "frameGenerationEnabled", false);
+        String mode = readFrameGenString(source, "frameGenMode", "DEPTH_REPROJECT");
+        frameGenMode = mode.equals("MOTION_VECTORS")
+                ? "MOTION_VECTORS" : "DEPTH_REPROJECT";
+        if (!mode.equals("MOTION_VECTORS") && !mode.equals("DEPTH_REPROJECT")) {
+            LOGGER.warn("Invalid FrameGen mode '{}'; using DEPTH_REPROJECT", mode);
+        }
+        frameGenMultiplier = readFrameGenInt(source, "frameGenMultiplier", 2, 2, 6);
+        frameGenScalePercent = readFrameGenInt(source, "frameGenScalePercent", 75, 25, 100);
+        frameGenOutputWidth = readFrameGenInt(source, "frameGenOutputWidth", 0, 0, 7680);
+        frameGenOutputHeight = readFrameGenInt(source, "frameGenOutputHeight", 0, 0, 7680);
+        frameGenAspectLock = readFrameGenBoolean(source, "frameGenAspectLock", true);
+        frameGenRcasSharpening = readFrameGenInt(
+                source, "frameGenRcasSharpening", 80, 0, 100);
+    }
+
+    private static boolean readFrameGenBoolean(JsonObject source, String name,
+                                               boolean defaultValue) {
+        if (!source.has(name)) return defaultValue;
+        JsonElement element = source.get(name);
+        if (element != null && element.isJsonPrimitive()
+                && element.getAsJsonPrimitive().isBoolean()) {
+            return element.getAsBoolean();
+        }
+        LOGGER.warn("Invalid FrameGen setting '{}'; using default {}", name, defaultValue);
+        return defaultValue;
+    }
+
+    private static String readFrameGenString(JsonObject source, String name,
+                                             String defaultValue) {
+        if (!source.has(name)) return defaultValue;
+        JsonElement element = source.get(name);
+        if (element != null && element.isJsonPrimitive()
+                && element.getAsJsonPrimitive().isString()) {
+            return element.getAsString();
+        }
+        LOGGER.warn("Invalid FrameGen setting '{}'; using default {}", name, defaultValue);
+        return defaultValue;
+    }
+
+    private static int readFrameGenInt(JsonObject source, String name, int defaultValue,
+                                       int minimum, int maximum) {
+        if (!source.has(name)) return defaultValue;
+        JsonElement element = source.get(name);
+        if (element == null || !element.isJsonPrimitive()
+                || !element.getAsJsonPrimitive().isNumber()) {
+            LOGGER.warn("Invalid FrameGen setting '{}'; using default {}", name, defaultValue);
+            return defaultValue;
+        }
+        int value;
+        try {
+            value = new BigDecimal(element.getAsString()).intValueExact();
+        } catch (ArithmeticException | NumberFormatException exception) {
+            LOGGER.warn("Invalid FrameGen setting '{}'; using default {}", name, defaultValue);
+            return defaultValue;
+        }
+        int clamped = Math.max(minimum, Math.min(maximum, value));
+        if (clamped != value) {
+            LOGGER.warn("FrameGen setting '{}' out of range; clamping to {}", name, clamped);
+        }
+        return clamped;
+    }
+
+    private static void writeFrameGenSettings(JsonObject target) {
+        target.addProperty("fsrEnabled", fsrEnabled);
+        target.addProperty("frameGenerationEnabled", frameGenerationEnabled);
+        target.addProperty("frameGenMode", frameGenMode);
+        target.addProperty("frameGenMultiplier", frameGenMultiplier);
+        target.addProperty("frameGenScalePercent", frameGenScalePercent);
+        target.addProperty("frameGenOutputWidth", frameGenOutputWidth);
+        target.addProperty("frameGenOutputHeight", frameGenOutputHeight);
+        target.addProperty("frameGenAspectLock", frameGenAspectLock);
+        target.addProperty("frameGenRcasSharpening", frameGenRcasSharpening);
+    }
+
+    public static int frameGenRenderWidth(int outputWidth, int outputHeight) {
+        if (outputWidth <= 0 || outputHeight <= 0) return 0;
+        double width = frameGenOutputWidth > 0 ? frameGenOutputWidth
+                : frameGenAspectLock && frameGenOutputHeight > 0
+                ? (double) frameGenOutputHeight * outputWidth / outputHeight
+                : (double) outputWidth * frameGenScalePercent / 100.0;
+        return clampFrameGenDimension(width, outputWidth);
+    }
+
+    public static int frameGenRenderHeight(int outputWidth, int outputHeight) {
+        if (outputWidth <= 0 || outputHeight <= 0) return 0;
+        double height = frameGenAspectLock
+                ? (double) frameGenRenderWidth(outputWidth, outputHeight)
+                * outputHeight / outputWidth
+                : frameGenOutputHeight > 0 ? frameGenOutputHeight
+                : (double) outputHeight * frameGenScalePercent / 100.0;
+        return clampFrameGenDimension(height, outputHeight);
+    }
+
+    private static int clampFrameGenDimension(double dimension, int outputLimit) {
+        int maximum = Math.max(1, outputLimit);
+        int minimum = Math.min(240, maximum);
+        if (!Double.isFinite(dimension)) return maximum;
+        return (int) Math.round(Math.max(minimum, Math.min(maximum, dimension)));
     }
 
     private static int migrateLegacyAccent(int color) {
@@ -371,16 +517,21 @@ public final class TidalConfig {
                 && profile.get("uiTextShadow").getAsBoolean();
         advancedDeveloperMode = profile.has("advancedDeveloperMode")
                 && profile.get("advancedDeveloperMode").getAsBoolean();
-        fpsBoostEnabled = false;
+        fpsBoostEnabled = profile.has("fpsBoostEnabled")
+                && profile.get("fpsBoostEnabled").getAsBoolean();
         zoomSmoothness = profile.has("zoomSmoothness")
                 ? Math.max(0, Math.min(100, profile.get("zoomSmoothness").getAsInt())) : 75;
         zoomScrollEnabled = !profile.has("zoomScrollEnabled")
                 || profile.get("zoomScrollEnabled").getAsBoolean();
         enableAquaCosmetics = false;
         showEquippedSkinIntegration = false;
+        showOwnNametag = !profile.has("showOwnNametag")
+                || profile.get("showOwnNametag").getAsBoolean();
         if (profile.has("uiAntialiasing")) {
             uiAntialiasing = aaQuality(profile.get("uiAntialiasing").getAsInt());
         }
+        loadFrameGenSettings(profile);
+        TidalDropBeamSettings.load(profile);
         defaultHudStyle = enumValue(TidalModule.HudStyle.class,
                 profile.has("defaultHudStyle") ? profile.get("defaultHudStyle").getAsString()
                         : TidalModule.HudStyle.ROUNDED.name(),
@@ -503,17 +654,20 @@ public final class TidalConfig {
         profile.addProperty("uiAnimations", uiAnimations);
         profile.addProperty("uiTextShadow", uiTextShadow);
         profile.addProperty("advancedDeveloperMode", advancedDeveloperMode);
-        profile.addProperty("fpsBoostEnabled", false);
+        profile.addProperty("fpsBoostEnabled", fpsBoostEnabled);
         profile.addProperty("zoomSmoothness", zoomSmoothness);
         profile.addProperty("zoomScrollEnabled", zoomScrollEnabled);
         profile.addProperty("enableAquaCosmetics", false);
         profile.addProperty("showEquippedSkinIntegration", false);
+        profile.addProperty("showOwnNametag", showOwnNametag);
         profile.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
         profile.addProperty("defaultHudStyle", defaultHudStyle.name());
         profile.addProperty("defaultHudAccent", defaultHudAccent);
         profile.addProperty("lightTheme", lightTheme);
         profile.addProperty("themeAccent", themeAccent);
         writeCrosshairSettings(profile);
+        writeFrameGenSettings(profile);
+        TidalDropBeamSettings.write(profile);
         profile.add("modules", captureHudLayout().getAsJsonObject("modules"));
         return profile;
     }
@@ -608,7 +762,6 @@ public final class TidalConfig {
     }
 
     public static void save() {
-        fpsBoostEnabled = false;
         enableAquaCosmetics = false;
         showEquippedSkinIntegration = false;
         try {
@@ -624,12 +777,19 @@ public final class TidalConfig {
             FAVORITE_MODS.stream().sorted().forEach(favoriteMods::add);
             root.add("favoriteMods", favoriteMods);
             root.addProperty("advancedDeveloperMode", advancedDeveloperMode);
-            root.addProperty("fpsBoostEnabled", false);
+            root.addProperty("fpsBoostEnabled", fpsBoostEnabled);
             root.addProperty("zoomSmoothness", zoomSmoothness);
             root.addProperty("zoomScrollEnabled", zoomScrollEnabled);
             root.addProperty("enableAquaCosmetics", false);
             root.addProperty("showEquippedSkinIntegration", false);
+            root.addProperty("showOwnNametag", showOwnNametag);
+            root.addProperty("shareTidalPresence", shareTidalPresence);
+            root.addProperty("discordRichPresence", discordRichPresence);
+            root.addProperty("showTidalRankBadges", showTidalRankBadges);
+            root.addProperty("showTidalRankNametags", showTidalRankNametags);
             root.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
+            writeFrameGenSettings(root);
+            TidalDropBeamSettings.write(root);
             root.addProperty("defaultHudStyle", defaultHudStyle.name());
             root.addProperty("defaultHudAccent", defaultHudAccent);
             root.addProperty("lightTheme", lightTheme);

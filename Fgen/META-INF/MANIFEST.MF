@@ -1,0 +1,18 @@
+Manifest-Version: 1.0
+Specification-Title: Tsunami
+Specification-Vendor: Pitsail, Raffy311
+Specification-Version: 1
+Implementation-Title: Tsunami
+Implementation-Version: 2.0-alpha-26.2
+Implementation-Vendor: Pitsail, Raffy311
+Implementation-Timestamp: 2026-09-26T10:15:47+0200
+Fabric-Mapping-Namespace: official
+Fabric-Gradle-Version: 9.5.1
+Fabric-Loom-Version: 1.17.20
+Fabric-Mixin-Compile-Extensions-Version: 0.6.0
+Fabric-Minecraft-Version: 26.2
+Fabric-Tiny-Remapper-Version: 0.14.0
+Fabric-Loader-Version: 0.20.1
+Fabric-Mixin-Version: 0.17.4+mixin.0.8.7
+Fabric-Mixin-Group: net.fabricmc
+

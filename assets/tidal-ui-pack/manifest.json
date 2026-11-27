@@ -4,9 +4,9 @@
   "design_spec": "OneClient / PolyGlass Dark",
   "icon_grid": "24x24px stroke=1.85px round-cap",
   "counts": {
-    "total_implemented_modules": 40,
+    "total_implemented_modules": 41,
     "hud_elements": 34,
-    "gameplay_modules": 6,
+    "gameplay_modules": 7,
     "ui_assets": 31,
     "filtered_unimplemented_count": 44
   },
@@ -407,6 +407,15 @@
       "description": "Removes darkness and boosts gamma for full cave visibility.",
       "implemented": true,
       "icon": "modules/gameplay/fullbright.svg"
+    },
+    {
+      "id": "ddrop_beam",
+      "name": "Drop Beam",
+      "type": "gameplay",
+      "category": "Visual",
+      "description": "Configurable rarity-colored beams above dropped items.",
+      "implemented": true,
+      "icon": "modules/gameplay/ddrop_beam.svg"
     },
     {
       "id": "view_bobbing",
