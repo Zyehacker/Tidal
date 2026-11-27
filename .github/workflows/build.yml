@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build Minecraft ${{ matrix.mc }} (Java ${{ matrix.java_release }})
+    name: Build Minecraft ${{ matrix.mc }} (Gradle Java ${{ matrix.gradle_java_release }}, bytecode Java ${{ matrix.java_release }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -35,8 +35,10 @@ jobs:
         include:
           - mc: '1.21.11'
             java_release: 21
+            gradle_java_release: 25
           - mc: '26.2'
             java_release: 25
+            gradle_java_release: 25
 
     steps:
       - name: Checkout
@@ -44,11 +46,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Java ${{ matrix.java_release }}
+      - name: Set up Gradle Java ${{ matrix.gradle_java_release }}
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: ${{ matrix.java_release }}
+          java-version: ${{ matrix.gradle_java_release }}
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -60,7 +62,12 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew --version
+          gradle_version="$(./gradlew --version)"
+          printf '%s\n' "$gradle_version"
+          if ! grep -Eq 'Launcher JVM: 25([.]| )' <<<"$gradle_version"; then
+            echo "::error::Gradle must run on Java 25"
+            exit 1
+          fi
 
       - name: Build Fabric ${{ matrix.mc }}
         run: ./gradlew --no-daemon --stacktrace :fabric:${{ matrix.mc }}:build

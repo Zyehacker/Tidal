@@ -47,8 +47,12 @@ sourceSets {
 }
 
 java {
-    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
     withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
 }
 
 apply from: rootProject.file('gradle/obfuscation.gradle')
