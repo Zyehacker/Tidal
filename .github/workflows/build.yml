@@ -81,6 +81,8 @@ jobs:
           fi
           if [[ "$daemon_line" =~ ([0-9]+)\.[0-9]+ ]]; then
             daemon_major="${BASH_REMATCH[1]}"
+          elif [[ "$daemon_line" =~ temurin-([0-9]+)-jdk ]]; then
+            daemon_major="${BASH_REMATCH[1]}"
           else
             daemon_major=""
           fi
