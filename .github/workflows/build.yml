@@ -62,10 +62,31 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
+          if [[ -z "${JAVA_HOME:-}" ]]; then
+            echo "::error::JAVA_HOME is not set"
+            exit 1
+          fi
+          java_home_binary="$(readlink -f "$JAVA_HOME/bin/java")"
+          path_java_binary="$(readlink -f "$(command -v java)")"
+          java_major="$(java -XshowSettings:properties -version 2>&1 \
+            | sed -nE 's/^[[:space:]]*java.specification.version = ([0-9]+)$/\1/p')"
           gradle_version="$(./gradlew --version)"
           printf '%s\n' "$gradle_version"
-          if ! grep -Eq 'Launcher JVM: 25([.]| )' <<<"$gradle_version"; then
-            echo "::error::Gradle must run on Java 25"
+          launcher_line="$(grep '^Launcher JVM:' <<<"$gradle_version" || true)"
+          daemon_line="$(grep '^Daemon JVM:' <<<"$gradle_version" || true)"
+          if [[ "$launcher_line" =~ ^Launcher\ JVM:[[:space:]]*([0-9]+)\. ]]; then
+            launcher_major="${BASH_REMATCH[1]}"
+          else
+            launcher_major=""
+          fi
+          if [[ "$daemon_line" =~ ([0-9]+)\.[0-9]+ ]]; then
+            daemon_major="${BASH_REMATCH[1]}"
+          else
+            daemon_major=""
+          fi
+          if [[ "$java_major" != "25" || "$launcher_major" != "25" \
+              || "$daemon_major" != "25" || "$java_home_binary" != "$path_java_binary" ]]; then
+            echo "::error::Java runtime mismatch (JAVA_HOME=$java_major, Launcher=$launcher_major, Daemon=$daemon_major)"
             exit 1
           fi
 
