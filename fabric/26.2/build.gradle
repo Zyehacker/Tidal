@@ -32,7 +32,7 @@ loom {
 
 dependencies {
     minecraft "com.mojang:minecraft:${mc_26_2}"
-    clientImplementation "net.fabricmc:fabric-loader:${loader_26_2}"
+    clientImplementation "net.fabricmc:fabric-loader:${tidal_loader_26_2}"
     clientImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_2}"
 }
 
