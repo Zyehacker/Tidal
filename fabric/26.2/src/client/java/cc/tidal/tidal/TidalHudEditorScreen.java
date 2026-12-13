@@ -62,7 +62,7 @@ public final class TidalHudEditorScreen extends Screen {
     private TidalUi.ActionButton collapseButton;
     private TidalUi.ActionButton undoButton;
     private TidalUi.ActionButton redoButton;
-    private TidalUi.ChoiceStrip styleControl;
+    private TidalUi.Segmented styleControl;
     private TidalUi.ValueSlider opacitySlider;
     private TidalUi.SearchField layoutName;
     private boolean dragging;
@@ -194,7 +194,7 @@ public final class TidalHudEditorScreen extends Screen {
                     TidalConfig.save();
                     updateLabels();
                 });
-        styleControl = addRenderableWidget(new TidalUi.ChoiceStrip(panelX + contentX,
+        styleControl = addRenderableWidget(new TidalUi.Segmented(panelX + contentX,
                 panelY + 350, contentWidth, 54, "Corner style", null,
                 List.of("Square", "Rounded"),
                 () -> selected.hudStyle == TidalModule.HudStyle.ROUNDED ? 1 : 0,

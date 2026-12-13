@@ -14,15 +14,11 @@ package cc.tidal.tidal;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
@@ -84,39 +80,47 @@ final class TidalTitleScreen extends Screen {
         Layout layout = calculateLayout();
         profileButton = addRenderableWidget(new TitleButton(layout.edge, layout.edge,
                 layout.iconButtonSize, layout.iconButtonSize, "Profile", "icon_profile",
+                TidalUi.ActionButton.Style.ICON,
                 () -> Minecraft.getInstance().gui.setScreen(new TidalProfileScreen(this))));
         profileButton.setTidalTooltip("Profile");
         quitButton = addRenderableWidget(new TitleButton(
                 width - layout.edge - layout.iconButtonSize, layout.edge,
                 layout.iconButtonSize, layout.iconButtonSize, "Quit game", "icon_close",
+                TidalUi.ActionButton.Style.ICON,
                 () -> pressVanilla(quit, "quit")));
         quitButton.setTidalTooltip("Quit game");
 
         singleplayerButton = addRenderableWidget(new TitleButton(layout.primaryX,
                 layout.primaryY, layout.primaryWidth, layout.primaryHeight, "SINGLEPLAYER", null,
+                TidalUi.ActionButton.Style.PRIMARY,
                 () -> pressVanilla(singleplayer, "singleplayer")));
         singleplayerButton.active = singleplayer != null && singleplayer.isActive();
         singleplayerButton.visible = singleplayerButton.active;
         multiplayerButton = addRenderableWidget(new TitleButton(layout.primaryX,
                 layout.secondaryY, layout.primaryWidth, layout.primaryHeight, "MULTIPLAYER", null,
+                TidalUi.ActionButton.Style.PRIMARY,
                 () -> pressVanilla(multiplayer, "multiplayer")));
         multiplayerButton.active = multiplayer != null && multiplayer.isActive();
         multiplayerButton.visible = multiplayerButton.active;
 
         featuresButton = addRenderableWidget(new TitleButton(layout.navStart, layout.bottomY,
                 layout.navWidth, layout.iconButtonSize, "Features", "icon_features",
+                TidalUi.ActionButton.Style.ICON,
                 () -> Minecraft.getInstance().gui.setScreen(new TidalScreen(this))));
         cosmeticsButton = addRenderableWidget(new TitleButton(
                 layout.navStart + layout.navStep, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Cosmetics", "icon_cosmetics",
+                TidalUi.ActionButton.Style.ICON,
                 () -> Minecraft.getInstance().gui.setScreen(TidalScreen.cosmeticsScreen(this))));
         optionsButton = addRenderableWidget(new TitleButton(
                 layout.navStart + layout.navStep * 2, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Options", "icon_options",
+                TidalUi.ActionButton.Style.ICON,
                 () -> pressVanilla(options, "options")));
         languageButton = addRenderableWidget(new TitleButton(
                 layout.navStart + layout.navStep * 3, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Language", "icon_language",
+                TidalUi.ActionButton.Style.ICON,
                 () -> pressVanilla(language, "language")));
         featuresButton.visible = layout.showNav;
         cosmeticsButton.visible = layout.showNav;
@@ -322,97 +326,22 @@ final class TidalTitleScreen extends Screen {
     @Override
     public void onClose() {}
 
-    private static final class TitleButton extends TidalClickableWidget {
-        private final String icon;
-        private final boolean iconAvailable;
-        private final Runnable action;
+    private static final class TitleButton extends TidalUi.ActionButton {
         private String tidalTooltip;
-        private float hover;
 
         private TitleButton(int x, int y, int width, int height, String message,
-                            String icon, Runnable action) {
-            super(x, y, width, height, Component.literal(message));
-            this.icon = icon;
-            this.iconAvailable = icon == null
-                    || LiquidGlassAssets.contains("icons/ui/" + icon);
-            if (icon != null && !iconAvailable) {
+                            String icon, TidalUi.ActionButton.Style style, Runnable action) {
+            super(x, y, width, height, message, style, action,
+                    icon == null ? null : "icons/ui/" + icon,
+                    TidalTheme.TypeScale.SECTION);
+            if (icon != null && !LiquidGlassAssets.contains("icons/ui/" + icon)) {
                 LOGGER.error("Missing Tidal title-screen icon asset: icons/ui/{}", icon);
             }
-            this.action = action;
             this.tidalTooltip = message;
         }
 
         private void setTidalTooltip(String text) {
             this.tidalTooltip = text;
-        }
-
-        @Override
-        protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
-                                                int mouseY, float delta) {
-            hover = TidalMotion.approach(hover,
-                    active && isHoveredOrFocused() ? 1.0f : 0.0f, 14.0f);
-            String surface = icon == null
-                    ? "components/menu_button" : "components/menu_icon_button";
-            String hoveredSurface = icon == null
-                    ? "components/menu_button_hover" : "components/menu_icon_button_hover";
-            int surfaceAlpha = active ? 255 : 128;
-            TidalUi.drawAsset(graphics, surface, getX(), getY(), getWidth(), getHeight(),
-                    TidalUi.withAlpha(0xFFFFFFFF, surfaceAlpha));
-            if (active && hover > 0.01f) {
-                TidalUi.drawAsset(graphics, hoveredSurface, getX(), getY(),
-                        getWidth(), getHeight(), TidalUi.withAlpha(0xFFFFFFFF,
-                                Math.round(hover * 255)));
-            }
-
-            if (icon != null) {
-                if (iconAvailable) {
-                    int iconSize = Math.min(18,
-                            Math.min(getWidth() - 6, getHeight() - 6));
-                    if (iconSize > 0) {
-                        int color = TidalUi.withAlpha(active ? 0xFFE6EDF8 : 0xFF828892,
-                                Math.round(TidalUi.frameAlpha() * 255));
-                        TidalUi.drawAsset(graphics, "icons/ui/" + icon,
-                                getX() + (getWidth() - iconSize) / 2,
-                                getY() + (getHeight() - iconSize) / 2,
-                                iconSize, iconSize, color);
-                    }
-                }
-            } else {
-                Font font = Minecraft.getInstance().font;
-                String label = getMessage().getString();
-                float textWidth = 0.45f * Math.max(0, label.length() - 1);
-                for (int i = 0; i < label.length(); i++) {
-                    textWidth += TidalUi.textWidth(font, String.valueOf(label.charAt(i)));
-                }
-                float scale = Math.min(1.0f, Math.max(0.1f,
-                        (getHeight() - 1.0f) / font.lineHeight));
-                if (textWidth > getWidth() - 6) {
-                    scale = Math.min(scale, Math.max(0.1f, (getWidth() - 6) / textWidth));
-                }
-                var pose = graphics.pose();
-                pose.pushMatrix();
-                float centerX = getX() + getWidth() / 2.0f;
-                float centerY = getY() + getHeight() / 2.0f;
-                pose.translate(centerX * (1.0f - scale), centerY * (1.0f - scale));
-                pose.scale(scale, scale);
-                drawSpacedText(graphics, font, label, getX() + getWidth() / 2,
-                        getY() + (getHeight() - font.lineHeight) / 2,
-                        TidalUi.withAlpha(active ? 0xFFF0F4FA : 0xFF898D94,
-                                Math.round(TidalUi.frameAlpha() * 255)),
-                        0.45f, false);
-                pose.popMatrix();
-            }
-        }
-
-        @Override
-        protected void onActivated(MouseButtonEvent event, boolean doubleClick) {
-            if (!active) return;
-            action.run();
-        }
-
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput output) {
-            defaultButtonNarrationText(output);
         }
     }
 }

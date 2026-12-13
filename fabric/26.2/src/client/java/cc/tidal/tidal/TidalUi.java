@@ -329,19 +329,49 @@ final class TidalUi {
         Minecraft client = Minecraft.getInstance();
         int screenWidth = client.getWindow().getGuiScaledWidth();
         int screenHeight = client.getWindow().getGuiScaledHeight();
-        int maxTextWidth = Math.min(220, Math.max(112, screenWidth - 32));
+        int maxTextWidth = Math.max(1, Math.min(220, screenWidth - 28));
         java.util.List<String> lines = wrapTooltipText(font, text, maxTextWidth - 16);
         int tooltipWidth = 16;
         for (String line : lines) tooltipWidth = Math.max(tooltipWidth,
-                font.width(line) + 16);
+                textWidth(font, line) + 16);
         tooltipWidth = Math.min(maxTextWidth, tooltipWidth);
-        int tooltipHeight = 8 + lines.size() * font.lineHeight;
+        int maxHeight = Math.max(1, screenHeight - 12);
+        int maxLines = Math.max(1, (maxHeight - 8) / font.lineHeight);
+        if (lines.size() > maxLines) {
+            lines = new java.util.ArrayList<>(lines.subList(0, maxLines));
+            int last = lines.size() - 1;
+            lines.set(last, fitText(font, lines.get(last), maxTextWidth - 24) + "…");
+        }
+        int tooltipHeight = Math.min(maxHeight, 8 + lines.size() * font.lineHeight);
 
         int x = anchorX + (anchorWidth - tooltipWidth) / 2;
-        int y = anchorY - tooltipHeight - 8;
-        if (y < 6) y = anchorY + anchorHeight + 8;
         x = Math.max(6, Math.min(x, screenWidth - tooltipWidth - 6));
+        int aboveY = anchorY - tooltipHeight - 8;
+        int belowY = anchorY + anchorHeight + 8;
+        int y;
+        if (aboveY >= 6) {
+            y = aboveY;
+        } else if (belowY + tooltipHeight <= screenHeight - 6) {
+            y = belowY;
+        } else {
+            int aboveSpace = Math.max(0, anchorY - 14);
+            int belowSpace = Math.max(0, screenHeight - anchorY - anchorHeight - 14);
+            boolean placeAbove = aboveSpace >= belowSpace;
+            int availableHeight = Math.max(aboveSpace, belowSpace);
+            int availableLines = (availableHeight - 8) / font.lineHeight;
+            if (availableLines < 1) return;
+            if (lines.size() > availableLines) {
+                lines = new java.util.ArrayList<>(lines.subList(0, availableLines));
+                int last = lines.size() - 1;
+                lines.set(last, fitText(font, lines.get(last), maxTextWidth - 24) + "…");
+            }
+            tooltipHeight = Math.min(availableHeight,
+                    8 + lines.size() * font.lineHeight);
+            y = placeAbove ? anchorY - tooltipHeight - 8
+                    : anchorY + anchorHeight + 8;
+        }
         y = Math.max(6, Math.min(y, screenHeight - tooltipHeight - 6));
+        if (y < anchorY + anchorHeight && y + tooltipHeight > anchorY) return;
 
         panel(graphics, x, y, tooltipWidth, tooltipHeight,
                 withAlpha(TidalTheme.ELEVATED, 0xF2), 6);
@@ -359,8 +389,8 @@ final class TidalUi {
         StringBuilder line = new StringBuilder();
         for (String word : words) {
             if (line.length() == 0) {
-                line.append(word);
-            } else if (font.width(line + " " + word) <= maxWidth) {
+                line.append(fitText(font, word, maxWidth));
+            } else if (textWidth(font, line + " " + word) <= maxWidth) {
                 line.append(' ').append(word);
             } else {
                 lines.add(line.toString());
@@ -648,10 +678,22 @@ final class TidalUi {
     static void windowShell(GuiGraphicsExtractor graphics, Font font, int x, int y,
                             int width, int height, String title, String subtitle) {
         windowSurface(graphics, x, y, width, height);
-        strongLabel(graphics, font, title, x + 24, y + 16, PRIMARY);
+        header(graphics, font, x, y, width, title, subtitle);
+    }
+
+    static void header(GuiGraphicsExtractor graphics, Font font, int x, int y, int width,
+                       String title, String subtitle) {
+        int titleWidth = Math.max(0, width - 48);
+        String fittedTitle = fitText(font, title,
+                Math.round(titleWidth / TidalTheme.TypeScale.TITLE));
+        TidalTextRenderer.draw(graphics, font, fittedTitle, x + 24, y + 14, PRIMARY, true,
+                TidalTheme.TypeScale.TITLE);
         if (subtitle != null && !subtitle.isBlank()) {
-            label(graphics, font, subtitle, x + 24, y + 36, SECONDARY);
+            captionLabel(graphics, font,
+                    fitText(font, subtitle, Math.max(0, width - 48)),
+                    x + 24, y + 36, SECONDARY);
         }
+        graphics.fill(x + 16, y + 60, x + width - 16, y + 61, BORDER);
     }
 
     static void windowSurface(GuiGraphicsExtractor graphics, int x, int y,
@@ -693,8 +735,62 @@ final class TidalUi {
 
     static void cleanCard(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
                           boolean hovered) {
+        card(graphics, x, y, width, height, hovered);
+    }
+
+    static void card(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
+                     boolean hovered) {
         drawSurface(graphics, x, y, width, height, TidalTheme.Surface.PANEL,
                 frameAlpha * (hovered ? 1.0f : 0.94f));
+    }
+
+    static void emptyState(GuiGraphicsExtractor graphics, Font font, String title,
+                           String detail, int x, int y, int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        card(graphics, x, y, width, height, false);
+        int contentWidth = Math.max(1, width - 24);
+        String fittedTitle = fitText(font, title, Math.max(1,
+                Math.round(contentWidth / TidalTheme.TypeScale.SECTION)));
+        int titleWidth = strongWidth(font, fittedTitle);
+        List<String> details = wrapText(font, detail, contentWidth);
+        int maxDetailLines = Math.max(1,
+                (height - font.lineHeight - 20) / font.lineHeight);
+        if (details.size() > maxDetailLines) {
+            details = details.subList(0, maxDetailLines);
+        }
+        int contentHeight = font.lineHeight + 8 + details.size() * font.lineHeight;
+        int textY = y + Math.max(8, (height - contentHeight) / 2);
+        strongLabel(graphics, font, fittedTitle, x + (width - titleWidth) / 2, textY, PRIMARY);
+        textY += font.lineHeight + 8;
+        for (String line : details) {
+            centeredLabel(graphics, font, fitText(font, line, contentWidth),
+                    x + width / 2, textY, SECONDARY);
+            textY += font.lineHeight;
+        }
+    }
+
+    static void skeleton(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
+                         int radius) {
+        if (width <= 0 || height <= 0) return;
+        roundedPanel(graphics, x, y, width, height,
+                withAlpha(SECONDARY, Math.round(frameAlpha * 34)), radius);
+        if (!TidalConfig.uiAnimations || width < 8) return;
+        int shineWidth = Math.max(4, width / 5);
+        float progress = (nowMillis() % 1000L) / 1000.0f;
+        int shineX = x - shineWidth + Math.round((width + shineWidth) * progress);
+        graphics.enableScissor(x, y, x + width, y + height);
+        roundedPanel(graphics, shineX, y, shineWidth, height,
+                withAlpha(PRIMARY, Math.round(frameAlpha * 34)), radius);
+        graphics.disableScissor();
+    }
+
+    static ActionButton navItem(int x, int y, int width, int height, String label,
+                                boolean selected, Runnable action) {
+        ActionButton button = new ActionButton(x, y, width, height, label,
+                ActionButton.Style.TAB, action);
+        button.setNavigationItem(true);
+        button.highlighted = selected;
+        return button;
     }
 
     private static String polyGlassUiIcon(String name) {
@@ -1044,6 +1140,8 @@ final class TidalUi {
 
         private final Runnable action;
         private final Style style;
+        private final String iconOverride;
+        private final float textScale;
         private float hover;
         private float highlightProgress;
         private float clickProgress;
@@ -1053,27 +1151,56 @@ final class TidalUi {
         private int cachedLabelWidth = -1;
         private int cachedLabelTextWidth;
         private boolean navigationItem;
+        private boolean confirmationRequired;
+        private String confirmationLabel;
+        private long confirmationExpiresAt;
         boolean highlighted;
 
         ActionButton(int x, int y, int width, int height, String label, Style style,
                      Runnable action) {
-            this(x, y, width, height, label, style, action, SoundMode.TIDAL);
+            this(x, y, width, height, label, style, action, SoundMode.TIDAL,
+                    null, TidalTheme.TypeScale.BODY);
         }
 
         ActionButton(int x, int y, int width, int height, String label, Style style,
                      Runnable action, SoundMode soundMode) {
+            this(x, y, width, height, label, style, action, soundMode,
+                    null, TidalTheme.TypeScale.BODY);
+        }
+
+        ActionButton(int x, int y, int width, int height, String label, Style style,
+                     Runnable action, String iconOverride, float textScale) {
+            this(x, y, width, height, label, style, action, SoundMode.TIDAL,
+                    iconOverride, textScale);
+        }
+
+        private ActionButton(int x, int y, int width, int height, String label, Style style,
+                             Runnable action, SoundMode soundMode, String iconOverride,
+                             float textScale) {
             super(x, y, width, height, Component.literal(label), soundMode);
             this.style = style;
             this.action = action;
+            this.iconOverride = iconOverride;
+            this.textScale = Math.max(TidalTheme.TypeScale.BODY, textScale);
         }
 
         void setNavigationItem(boolean navigationItem) {
             this.navigationItem = navigationItem;
         }
 
+        private void requireConfirmation() {
+            confirmationRequired = true;
+            confirmationLabel = getMessage().getString();
+        }
+
         @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
                                                 int mouseY, float delta) {
+            if (confirmationExpiresAt != 0
+                    && nowMillis() >= confirmationExpiresAt) {
+                confirmationExpiresAt = 0;
+                setMessage(Component.literal(confirmationLabel));
+            }
             hover = TidalMotion.approach(hover,
                     active && isHoveredOrFocused() ? 1.0f : 0.0f, 14.0f);
             highlightProgress = TidalMotion.approach(highlightProgress,
@@ -1093,7 +1220,7 @@ final class TidalUi {
             String sourceLabel = getMessage().getString();
             if (!sourceLabel.equals(cachedSourceLabel)) {
                 cachedSourceLabel = sourceLabel;
-                cachedIcon = iconForLabel(sourceLabel);
+                cachedIcon = iconOverride == null ? iconForLabel(sourceLabel) : iconOverride;
                 cachedLabel = null;
             }
             String icon = cachedIcon;
@@ -1109,8 +1236,9 @@ final class TidalUi {
                     - safeArea.right() : getWidth() - horizontalInset * 2 - iconSize - iconGap;
             if (cachedLabel == null || availableTextWidth != cachedLabelWidth) {
                 cachedLabelWidth = availableTextWidth;
-                cachedLabel = fitText(font, sourceLabel, Math.max(0, availableTextWidth));
-                cachedLabelTextWidth = textWidth(font, cachedLabel);
+                cachedLabel = fitText(font, sourceLabel, Math.max(0,
+                        Math.round(availableTextWidth / textScale)));
+                cachedLabelTextWidth = TidalTextRenderer.width(cachedLabel, textScale);
             }
             if (icon != null) {
                 int iconX = iconOnly ? getX() + (getWidth() - iconSize) / 2
@@ -1122,8 +1250,14 @@ final class TidalUi {
                         : "pref_input".equals(icon) ? PRIMARY
                         : style == Style.TAB && highlightProgress > 0.01f
                         ? PRIMARY : SECONDARY;
-                drawIcon(graphics, icon, iconX,
-                        getY() + (getHeight() - iconSize) / 2, iconColor);
+                if (icon.startsWith("icons/")) {
+                    drawAsset(graphics, icon, iconX,
+                            getY() + (getHeight() - iconSize) / 2,
+                            iconSize, iconSize, iconColor);
+                } else {
+                    drawIcon(graphics, icon, iconX,
+                            getY() + (getHeight() - iconSize) / 2, iconColor);
+                }
             }
             if (iconOnly) return;
             String label = cachedLabel;
@@ -1139,7 +1273,7 @@ final class TidalUi {
                     : getX() + Math.max(0, (getWidth()
                     - iconSize - iconGap - cachedLabelTextWidth) / 2) + iconSize + iconGap;
             TidalTextRenderer.draw(graphics, font, label, textX, textY,
-                    !active ? DISABLED : mix(color, PRIMARY, hover));
+                    !active ? DISABLED : mix(color, PRIMARY, hover), false, textScale);
         }
 
         private void drawButtonSurface(GuiGraphicsExtractor graphics) {
@@ -1340,15 +1474,35 @@ final class TidalUi {
 
         @Override
         protected void onActivated(MouseButtonEvent event, boolean doubleClick) {
-            if (active) {
-                clickProgress = 1.0f;
-                action.run();
+            if (!active) return;
+            clickProgress = 1.0f;
+            if (confirmationRequired) {
+                long now = nowMillis();
+                if (confirmationExpiresAt == 0 || now >= confirmationExpiresAt) {
+                    confirmationExpiresAt = now + TidalTheme.Motion.CONFIRM_DURATION_MILLIS;
+                    setMessage(Component.literal("Confirm?"));
+                    return;
+                }
+                confirmationExpiresAt = 0;
+                setMessage(Component.literal(confirmationLabel));
             }
+            action.run();
         }
 
         @Override
         protected void updateWidgetNarration(NarrationElementOutput output) {
             defaultButtonNarrationText(output);
+        }
+    }
+
+    static final class Confirm {
+        private Confirm() {}
+
+        static ActionButton button(int x, int y, int width, int height, String label,
+                                   ActionButton.Style style, Runnable action) {
+            ActionButton button = new ActionButton(x, y, width, height, label, style, action);
+            button.requireConfirmation();
+            return button;
         }
     }
 
@@ -1474,7 +1628,7 @@ final class TidalUi {
         }
     }
 
-    static final class ChoiceStrip extends TidalClickableWidget {
+    static final class Segmented extends TidalClickableWidget {
         private final String label;
         private final List<String> options;
         private final IntSupplier selectedIndex;
@@ -1484,12 +1638,12 @@ final class TidalUi {
         private int pressedIndex = -1;
         private float pressedProgress;
 
-        ChoiceStrip(int x, int y, int width, int height, String label, List<String> options,
+        Segmented(int x, int y, int width, int height, String label, List<String> options,
                     IntSupplier selectedIndex, IntConsumer onSelect) {
             this(x, y, width, height, label, null, options, selectedIndex, onSelect);
         }
 
-        ChoiceStrip(int x, int y, int width, int height, String label, String icon,
+        Segmented(int x, int y, int width, int height, String label, String icon,
                     List<String> options, IntSupplier selectedIndex, IntConsumer onSelect) {
             super(x, y, width, height, Component.literal(label));
             this.label = label;

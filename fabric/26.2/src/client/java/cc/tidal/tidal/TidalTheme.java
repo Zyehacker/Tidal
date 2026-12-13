@@ -75,6 +75,7 @@ final class TidalTheme {
         static final int PANEL_OPEN_DURATION_MILLIS = 220;
         static final int PANEL_CLOSE_DURATION_MILLIS = 150;
         static final int STAGGER_TOTAL_MILLIS = 80;
+        static final int CONFIRM_DURATION_MILLIS = 3000;
         static final int MENU_DURATION_MILLIS = 210;
 
         private Motion() {}

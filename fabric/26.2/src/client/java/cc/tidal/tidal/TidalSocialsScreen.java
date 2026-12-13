@@ -244,17 +244,19 @@ final class TidalSocialsScreen extends Screen {
                 int detailWidth = detailWidth();
                 int detailY = bodyTop + 12;
                 int actionX = detailX + 12;
-                int actionWidth = Math.max(1, (detailWidth - 40) / 3);
                 int actionY = detailY + 96;
                 addRenderableWidget(new TidalUi.ActionButton(actionX, actionY,
-                        actionWidth, 30, "Message", TidalUi.ActionButton.Style.PRIMARY,
+                        Math.max(1, detailWidth - 24), 30, "Message",
+                        TidalUi.ActionButton.Style.PRIMARY,
                         () -> openMessage(selectedFriend)));
-                addRenderableWidget(new TidalUi.ActionButton(
-                        actionX + actionWidth + 8, actionY, actionWidth, 30, "Remove friend",
-                        TidalUi.ActionButton.Style.SECONDARY, this::removeSelectedFriend));
-                addRenderableWidget(new TidalUi.ActionButton(
-                        actionX + 2 * (actionWidth + 8), actionY, actionWidth, 30, "Block",
-                        TidalUi.ActionButton.Style.DESTRUCTIVE,
+                int destructiveY = actionY + 38;
+                int destructiveWidth = Math.max(1, (detailWidth - 32) / 2);
+                addRenderableWidget(TidalUi.Confirm.button(actionX, destructiveY,
+                        destructiveWidth, 30, "Remove friend",
+                        TidalUi.ActionButton.Style.DESTRUCTIVE, this::removeSelectedFriend));
+                addRenderableWidget(TidalUi.Confirm.button(
+                        actionX + destructiveWidth + 8, destructiveY, destructiveWidth, 30,
+                        "Block", TidalUi.ActionButton.Style.DESTRUCTIVE,
                         this::blockSelectedFriend));
             }
         } else if (section == Section.REQUESTS) {
@@ -331,12 +333,12 @@ final class TidalSocialsScreen extends Screen {
                         () -> { chatActionsOpen = !chatActionsOpen; rebuildControls(); }));
                 if (chatActionsOpen) {
                     int menuY = headerY + 30;
-                    addRenderableWidget(new TidalUi.ActionButton(
-                            actionX, menuY, 136, 28, "Remove friend",
-                            TidalUi.ActionButton.Style.SECONDARY, this::removeChatFriend));
-                    addRenderableWidget(new TidalUi.ActionButton(
-                            actionX, menuY + 32, 136, 28, "Block user",
-                            TidalUi.ActionButton.Style.DESTRUCTIVE, this::blockChatFriend));
+                    addRenderableWidget(TidalUi.Confirm.button(actionX, menuY, 136, 28,
+                            "Remove friend", TidalUi.ActionButton.Style.DESTRUCTIVE,
+                            this::removeChatFriend));
+                    addRenderableWidget(TidalUi.Confirm.button(actionX, menuY + 32, 136, 28,
+                            "Block user", TidalUi.ActionButton.Style.DESTRUCTIVE,
+                            this::blockChatFriend));
                 }
                 int composerY = bodyBottom - 82;
                 int composerX = chatX + 12;
@@ -1174,8 +1176,20 @@ final class TidalSocialsScreen extends Screen {
             TidalUi.label(graphics, font, "Sign in to Aqua to use Socials.",
                     sidebarX() + 12, contentTop() + 60, TidalUi.SECONDARY);
         } else if (loading && snapshot == null) {
-            TidalUi.label(graphics, font, "Loading your Socials…",
-                    sidebarX() + 12, contentTop() + 60, TidalUi.SECONDARY);
+            int rowX = sidebarX() + 12;
+            int rowWidth = Math.max(1, sidebarWidth() - 24);
+            int rowCount = Math.max(1, Math.min(4,
+                    (contentBottom() - contentTop() - 20) / 58));
+            for (int i = 0; i < rowCount; i++) {
+                TidalUi.skeleton(graphics, rowX, contentTop() + 16 + i * 58,
+                        rowWidth, 46, TidalTheme.Radius.CARD);
+            }
+            TidalUi.skeleton(graphics, detailX() + 12, contentTop() + 12,
+                    Math.max(1, detailWidth() - 24), 42, TidalTheme.Radius.CARD);
+            TidalUi.skeleton(graphics, detailX() + 12, contentTop() + 66,
+                    Math.max(1, detailWidth() - 24),
+                    Math.max(48, contentBottom() - contentTop() - 190),
+                    TidalTheme.Radius.PANEL);
         }
         if (!errorMessage.isBlank()) {
             TidalUi.wrappedLabel(graphics, font, errorMessage, sidebarX() + 12,

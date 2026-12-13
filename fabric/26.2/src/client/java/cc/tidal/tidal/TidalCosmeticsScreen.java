@@ -430,7 +430,20 @@ final class TidalCosmeticsScreen extends Screen {
         if (!TidalClient.aquaAuthenticated()) {
             TidalUi.label(graphics, font, "Sign in to Aqua to manage your capes.", panelX + 24, contentTop(), TidalUi.SECONDARY);
         } else if (loading && !collectionReady()) {
-            TidalUi.label(graphics, font, "Loading capes...", panelX + 24, contentTop(), TidalUi.SECONDARY);
+            int gap = 12;
+            int cardWidth = Math.max(1, (panelWidth - 48 - gap * 2) / 3);
+            int cardY = contentTop();
+            int cardHeight = cardHeight();
+            for (int i = 0; i < 3; i++) {
+                int x = panelX + 24 + i * (cardWidth + gap);
+                TidalUi.card(graphics, x, cardY, cardWidth, cardHeight, false);
+                TidalUi.skeleton(graphics, x + 12, cardY + 12, cardWidth - 24,
+                        Math.max(32, cardHeight - 92), TidalTheme.Radius.CONTROL);
+                TidalUi.skeleton(graphics, x + 12, cardY + cardHeight - 68,
+                        cardWidth - 24, 12, TidalTheme.Radius.CONTROL);
+                TidalUi.skeleton(graphics, x + 12, cardY + cardHeight - 36,
+                        cardWidth - 24, 24, TidalTheme.Radius.CONTROL);
+            }
         } else if (!collectionReady()) {
             TidalUi.label(graphics, font, "No cape data loaded.", panelX + 24, contentTop(), TidalUi.SECONDARY);
             TidalUi.label(graphics, font, "Press Refresh to try again.", panelX + 24, contentTop() + 14, TidalUi.MUTED);
@@ -494,8 +507,8 @@ final class TidalCosmeticsScreen extends Screen {
                 TidalUi.label(graphics, font, "Use Refresh to retry", x + 12,
                         previewY + previewHeight / 2 + 4, TidalUi.MUTED);
             } else {
-                TidalUi.label(graphics, font, "Loading preview...", x + 12,
-                        previewY + previewHeight / 2 - 4, TidalUi.MUTED);
+                TidalUi.skeleton(graphics, previewX, previewY, previewWidth, previewHeight,
+                        TidalTheme.Radius.CONTROL);
             }
             int textY = previewY + previewHeight + 10;
             TidalUi.strongLabel(graphics, font,

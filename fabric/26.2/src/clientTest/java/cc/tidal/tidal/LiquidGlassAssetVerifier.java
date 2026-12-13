@@ -264,8 +264,9 @@ public final class LiquidGlassAssetVerifier {
                         && TidalTheme.TypeScale.TITLE > TidalTheme.TypeScale.SECTION
                         && TidalTheme.TypeScale.SECTION > TidalTheme.TypeScale.BODY
                         && TidalTheme.TypeScale.BODY >= 1.0f
-                        && TidalTheme.TypeScale.CAPTION < TidalTheme.TypeScale.BODY,
-                "Tidal shared UI radii or type scale are not applied");
+                        && TidalTheme.TypeScale.CAPTION < TidalTheme.TypeScale.BODY
+                        && TidalUi.ActionButton.Style.values().length == 6,
+                "Tidal shared UI radii, type scale, or button styles are not applied");
     }
 
     private static void verifyLegacyCrosshairConfigIgnored() {
