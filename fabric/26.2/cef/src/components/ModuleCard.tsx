@@ -21,10 +21,15 @@ interface ModuleCardProps {
 }
 
 const categoryIcons: Record<string, IconName> = {
+  cosmetics: "eye",
+  pvp: "activity",
+  qol: "sparkles",
   hud: "layout",
   movement: "move",
   visual: "eye",
+  visuals: "eye",
   inventory: "package",
+  utility: "sparkles",
   convenience: "sparkles",
 };
 const moduleIcons: Record<string, IconName> = {
@@ -32,11 +37,11 @@ const moduleIcons: Record<string, IconName> = {
   coordinates: "compass", direction: "anchor", yaw_pitch: "move", health: "heart",
   potion_effects: "sparkles", potion_timers: "clock", held_item: "package",
   toggle_sprint: "move", toggle_sneak: "move", zoom: "search", fullbright: "eye",
-  custom_crosshair: "crosshair", view_bobbing: "activity", keystrokes: "keyboard",
+  view_bobbing: "activity", keystrokes: "keyboard",
 };
 
 function ModuleCardView({ module, onToggle, onInspect }: ModuleCardProps) {
-  const icon = moduleIcons[module.id] ?? categoryIcons[module.group.toLowerCase()] ?? "layers";
+  const icon = moduleIcons[module.id] ?? categoryIcons[module.category.toLowerCase()] ?? "layers";
   return (
     <article className={`module-card${module.enabled ? " module-card--active" : ""}`}>
       <button
@@ -49,6 +54,11 @@ function ModuleCardView({ module, onToggle, onInspect }: ModuleCardProps) {
         <span className="module-card__copy">
           <strong>{module.name}</strong>
           <span>{module.description}</span>
+          {module.serverRestricted && (
+            <span className="module-card__safety">
+              {module.blocked ? "Blocked by Server Safe Mode" : "Server-restricted feature"}
+            </span>
+          )}
         </span>
       </button>
       <div className="module-card__actions">

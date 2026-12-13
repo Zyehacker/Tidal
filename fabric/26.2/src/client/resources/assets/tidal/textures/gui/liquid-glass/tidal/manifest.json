@@ -4,11 +4,11 @@
   "design_spec": "Tidal / PolyGlass Dark",
   "icon_grid": "24x24px stroke=1.85px round-cap",
   "counts": {
-    "total_implemented_modules": 41,
-    "hud_elements": 34,
-    "gameplay_modules": 7,
+    "total_implemented_modules": 42,
+    "hud_elements": 36,
+    "gameplay_modules": 6,
     "ui_assets": 43,
-    "filtered_unimplemented_count": 44
+    "filtered_unimplemented_count": 41
   },
   "hud_editor_capabilities": {
     "toggle_key": "H",
@@ -20,7 +20,7 @@
   },
   "filtering_policy": {
     "exclude_unimplemented": true,
-    "note": "Coming soon module entries are excluded from the active UI registry.",
+    "note": "Inactive module entries are excluded from the active UI registry.",
     "sample_excluded": [
       "Mouse Trail",
       "Combo Counter",
@@ -113,6 +113,15 @@
       "description": "Shows numeric or percentage durability for equipped armor.",
       "implemented": true,
       "icon": "modules/hud/armor_durability.svg"
+    },
+    {
+      "id": "armor_durability_warning",
+      "name": "Armor Durability Warning",
+      "type": "hud",
+      "category": "PvP",
+      "description": "Warns when an equipped armor piece reaches the configured durability threshold.",
+      "implemented": true,
+      "icon": "modules/hud/armor_durability_warning.svg"
     },
     {
       "id": "totem_counter",
@@ -331,6 +340,15 @@
       "icon": "modules/hud/session_timer.svg"
     },
     {
+      "id": "now_playing",
+      "name": "Now Playing",
+      "type": "hud",
+      "category": "Media",
+      "description": "Shows media playing on this device.",
+      "implemented": true,
+      "icon": "modules/hud/now_playing.svg"
+    },
+    {
       "id": "server_address",
       "name": "Server Address",
       "type": "hud",
@@ -437,15 +455,6 @@
       "description": "Disables camera view bobbing while enabled.",
       "implemented": true,
       "icon": "modules/gameplay/view_bobbing.svg"
-    },
-    {
-      "id": "custom_crosshair",
-      "name": "Custom Crosshair",
-      "type": "gameplay",
-      "category": "Visual",
-      "description": "Replaces the vanilla crosshair with customizable geometry.",
-      "implemented": true,
-      "icon": "modules/gameplay/custom_crosshair.svg"
     }
   ]
 }

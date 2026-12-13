@@ -34,6 +34,24 @@ dependencies {
     minecraft "com.mojang:minecraft:${mc_26_2}"
     clientImplementation "net.fabricmc:fabric-loader:${tidal_loader_26_2}"
     clientImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_2}"
+    // junixsocket-core is a pom-only aggregator; Loom cannot open a .pom as a mod jar,
+    // so depend on the real modules it aggregates instead.
+    clientImplementation("com.github.hypfvieh:dbus-java-core:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    clientImplementation("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    clientImplementation "com.kohlschutter.junixsocket:junixsocket-common:2.10.1"
+    clientImplementation "com.kohlschutter.junixsocket:junixsocket-native-common:2.10.1"
+    include("com.github.hypfvieh:dbus-java-core:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    include("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    include "com.kohlschutter.junixsocket:junixsocket-common:2.10.1"
+    include "com.kohlschutter.junixsocket:junixsocket-native-common:2.10.1"
 }
 
 processResources {
@@ -65,12 +83,43 @@ sourceSets {
             srcDir rootProject.file('fabric/shared/src/client/java')
             exclude 'cc/tidal/tidal/TidalCef*.java', 'org/cef/**'
         }
+        resources.srcDir rootProject.file('fabric/shared/src/client/resources')
+        resources.srcDir file("${buildDir}/generated/cef-resources")
     }
     liquidGlassTest {
         java.srcDir 'src/clientTest/java'
         compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
         runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
     }
+}
+
+def cefFrontendDir = file('cef')
+def cefFrontendResourceRoot = file("${buildDir}/generated/cef-resources/assets/tidal/cef")
+tasks.register('buildCefFrontend', Exec) {
+    workingDir cefFrontendDir
+    inputs.files(fileTree('cef/src'), fileTree('cef/public'), file('cef/index.html'),
+            file('cef/package.json'), file('cef/package-lock.json'),
+            file('cef/vite.config.ts'), file('cef/tsconfig.json'))
+    outputs.dir file('cef/dist')
+    if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+        commandLine 'npm.cmd', 'run', 'build'
+    } else {
+        commandLine 'npm', 'run', 'build'
+    }
+}
+
+tasks.register('packageCefFrontend', Sync) {
+    dependsOn tasks.named('buildCefFrontend')
+    from file('cef/dist')
+    into cefFrontendResourceRoot
+}
+
+tasks.named('processClientResources') {
+    dependsOn tasks.named('packageCefFrontend')
+}
+
+tasks.named('sourcesJar') {
+    dependsOn tasks.named('packageCefFrontend')
 }
 
 configurations {
@@ -85,8 +134,29 @@ tasks.register('verifyLiquidGlassAssets', JavaExec) {
     jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
 }
 
-tasks.named('check') {
-    dependsOn tasks.named('verifyLiquidGlassAssets')
+tasks.register('verifyNowPlaying', JavaExec) {
+    dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
+    classpath = sourceSets.liquidGlassTest.runtimeClasspath
+    mainClass.set('cc.tidal.tidal.NowPlayingVerifier')
+    jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
 }
 
-apply from: rootProject.file('gradle/obfuscation.gradle')
+tasks.register('verifyFrameGenPacing', JavaExec) {
+    dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
+    classpath = sourceSets.liquidGlassTest.runtimeClasspath
+    mainClass.set('dev.tidal.framegen.AdaptiveFramePacerVerifier')
+    jvmArgs '-XX:+UseSerialGC', '-Djava.awt.headless=true',
+            '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.register('verifyCapeImages', JavaExec) {
+    dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
+    classpath = sourceSets.liquidGlassTest.runtimeClasspath
+    mainClass.set('cc.tidal.tidal.CapeImagesVerifier')
+    jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyLiquidGlassAssets'), tasks.named('verifyNowPlaying'),
+            tasks.named('verifyFrameGenPacing'), tasks.named('verifyCapeImages')
+}

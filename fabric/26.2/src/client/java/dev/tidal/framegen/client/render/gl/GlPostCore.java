@@ -13,10 +13,12 @@ import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.IntConsumer;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -242,8 +244,14 @@ public final class GlPostCore {
             GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM),
             GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING),
             activeTexture, textureBindings, samplerBindings,
-            GL11.glIsEnabled(3042), GL11.glIsEnabled(2929),
-            GL11.glGetBoolean(2930), GL11.glIsEnabled(2884),
+            GL11.glIsEnabled(3042),
+            GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB),
+            GL11.glGetInteger(GL14.GL_BLEND_DST_RGB),
+            GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA),
+            GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA),
+            GL11.glIsEnabled(2929),
+            GL11.glGetBoolean(2930),
+            GL11.glIsEnabled(2884),
             GL11.glIsEnabled(GL11.GL_SCISSOR_TEST),
             COLOR_MASK_SCRATCH.get(0) != 0, COLOR_MASK_SCRATCH.get(1) != 0,
             COLOR_MASK_SCRATCH.get(2) != 0, COLOR_MASK_SCRATCH.get(3) != 0,
@@ -256,6 +264,8 @@ public final class GlPostCore {
       GlStateManager._viewport(s.vpX(), s.vpY(), s.vpW(), s.vpH());
       if (s.blend()) {
          FrameGenGlState.enableBlend();
+         GlStateManager._blendFuncSeparate(s.blendSrcRgb(), s.blendDstRgb(),
+               s.blendSrcAlpha(), s.blendDstAlpha());
       } else {
          FrameGenGlState.disableBlend();
       }
@@ -291,6 +301,17 @@ public final class GlPostCore {
    }
 
    public void runPass(int program, int dstFbo, int w, int h, String[] samplers, int[] textures, boolean linear) {
+      runPass(program, dstFbo, w, h, samplers, textures, linear, false, null);
+   }
+
+   /**
+    * Runs a fullscreen pass with optional caller-owned uniforms. The existing
+    * FrameGen passes use the compact overload above; Glass uses this overload
+    * for its per-frame material parameters while sharing the same state guard.
+    */
+   public void runPass(int program, int dstFbo, int w, int h, String[] samplers,
+                       int[] textures, boolean linear, boolean blend,
+                       IntConsumer uniformWriter) {
       GlState prev = captureState(samplers.length);
       try {
          GlStateManager._glBindFramebuffer(36160, dstFbo);
@@ -301,7 +322,14 @@ public final class GlPostCore {
          GlStateManager._viewport(0, 0, w, h);
          GL11.glDisable(GL11.GL_SCISSOR_TEST);
          GL11.glColorMask(true, true, true, true);
-         FrameGenGlState.disableBlend();
+         if (blend) {
+            FrameGenGlState.enableBlend();
+            GlStateManager._blendFuncSeparate(GL11.GL_SRC_ALPHA,
+                  GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE,
+                  GL11.GL_ONE_MINUS_SRC_ALPHA);
+         } else {
+            FrameGenGlState.disableBlend();
+         }
          GlStateManager._disableDepthTest();
          GlStateManager._depthMask(false);
          GlStateManager._disableCull();
@@ -317,6 +345,8 @@ public final class GlPostCore {
                GL20.glUniform1i(loc, i);
             }
          }
+
+         if (uniformWriter != null) uniformWriter.accept(program);
 
          GL30.glBindVertexArray(this.vao);
          GL11.glDrawArrays(4, 0, 3);
@@ -460,7 +490,9 @@ public final class GlPostCore {
    private static record GlState(int drawFbo, int readFbo, int vpX, int vpY, int vpW,
                                  int vpH, int program, int vao, int activeTexture,
                                  int[] textureBindings, int[] samplerBindings,
-                                 boolean blend, boolean depthTest, boolean depthMask,
+                                 boolean blend, int blendSrcRgb, int blendDstRgb,
+                                 int blendSrcAlpha, int blendDstAlpha,
+                                 boolean depthTest, boolean depthMask,
                                  boolean cull, boolean scissor, boolean colorRed,
                                  boolean colorGreen, boolean colorBlue, boolean colorAlpha,
                                  int uniformBuffer, int indexedUniformBuffer) {

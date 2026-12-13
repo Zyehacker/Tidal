@@ -64,7 +64,7 @@ final class TidalTextVerifier {
     }
 
     private static void verifySample(STBTTFontinfo info, int deviceScale, String sample) {
-        int pixelHeight = 9 * deviceScale;
+        int pixelHeight = 10 * deviceScale;
         float fontScale = STBTruetype.stbtt_ScaleForPixelHeight(info, pixelHeight);
         int[] ascentUnits = new int[1];
         STBTruetype.stbtt_GetFontVMetrics(info, ascentUnits, new int[1], new int[1]);

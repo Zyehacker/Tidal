@@ -64,8 +64,8 @@ public final class TidalModManagerVerifier {
         require(!TidalModManager.matches(searchable, "server map"),
                 "Mod search accepted unrelated tokens");
         require(new TidalModManager.ModEntry(null, "Unsupported", "unsupported",
-                "1", "", null, null, null).status().equals("Restart required"),
-                "Unsupported mod status was not explicit");
+                "1", "", null, null, null).status().equals("Installed"),
+                "Installed mod status was not explicit");
 
         FakeTidalToggle tidalToggle = new FakeTidalToggle();
         TidalModManager.ModEntry tidalEntry = new TidalModManager.ModEntry(null,

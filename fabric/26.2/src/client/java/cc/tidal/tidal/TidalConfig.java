@@ -37,6 +37,7 @@ import java.util.Set;
 public final class TidalConfig {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal");
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("tidal.json");
+    private static final int FRAME_GEN_SETTINGS_VERSION = 1;
     private static final Map<String, JsonObject> HUD_LAYOUTS = new LinkedHashMap<>();
     private static final Map<String, JsonObject> CONFIG_PROFILES = new LinkedHashMap<>();
     private static final Set<String> BUILTIN_LAYOUTS =
@@ -45,6 +46,7 @@ public final class TidalConfig {
     public static boolean snapToGrid = true;
     public static boolean snapToEdges = true;
     public static boolean hudEnabled = true;
+    public static boolean serverSafeMode = true;
     public static boolean useCefUi;
     public static boolean uiAnimations = true;
     public static boolean uiTextShadow;
@@ -58,10 +60,11 @@ public final class TidalConfig {
     public static boolean showTidalRankBadges = true;
     public static boolean showTidalRankNametags = true;
     public static int uiAntialiasing = 2;
+    /** 0 = native SVG fallback, 1 = shared low-cost blur, 2 = higher quality blur. */
+    public static int glassQuality = 1;
     public static boolean fsrEnabled;
     public static boolean frameGenerationEnabled;
     public static String frameGenMode = "DEPTH_REPROJECT";
-    public static int frameGenMultiplier = 2;
     public static int frameGenScalePercent = 75;
     public static int frameGenOutputWidth;
     public static int frameGenOutputHeight;
@@ -71,13 +74,15 @@ public final class TidalConfig {
     public static int defaultHudAccent = TidalTheme.DEFAULT_ACCENT;
     public static boolean lightTheme;
     public static int themeAccent = TidalTheme.DEFAULT_ACCENT;
-    public static int crosshairSize = 5;
-    public static int crosshairGap = 3;
-    public static int crosshairThickness = 1;
-    public static int crosshairColor = 0xFFFFFFFF;
-    public static int crosshairShape;
-    public static boolean crosshairOutline = true;
-    public static boolean dynamicCrosshair;
+    public static boolean armorDurabilityPercent = true;
+    public static boolean armorShowBar = true;
+    public static boolean armorHorizontalLayout;
+    public static boolean armorShowEmptySlots;
+    public static boolean nowPlayingShowCover = true;
+    public static boolean nowPlayingShowProgress = true;
+    public static boolean nowPlayingShowControls = true;
+    public static boolean nowPlayingCompact;
+    public static boolean lyricsOnTitleScreen;
     public static int zoomSmoothness = 75;
     public static boolean zoomScrollEnabled = true;
     public static String activeHudLayout = "Default";
@@ -99,9 +104,13 @@ public final class TidalConfig {
         showTidalRankNametags = true;
         TidalDropBeamSettings.reset();
         loadFrameGenSettings(new JsonObject());
+        loadArmorHudSettings(new JsonObject());
+        loadNowPlayingSettings(new JsonObject());
+        serverSafeMode = true;
         if (Files.exists(FILE)) {
             try (Reader reader = Files.newBufferedReader(FILE)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+                TidalConfigMigration.removeLegacyCrosshairState(root);
                 snapToGrid = root.has("snapToGrid") && root.get("snapToGrid").getAsBoolean();
                 snapToEdges = !root.has("snapToEdges") || root.get("snapToEdges").getAsBoolean();
                 hudEnabled = !root.has("hudEnabled") || root.get("hudEnabled").getAsBoolean();
@@ -111,6 +120,9 @@ public final class TidalConfig {
                 }
                 if (root.has("uiAnimations")) {
                     uiAnimations = root.get("uiAnimations").getAsBoolean();
+                }
+                if (root.has("serverSafeMode")) {
+                    serverSafeMode = root.get("serverSafeMode").getAsBoolean();
                 }
                 if (root.has("uiTextShadow")) {
                     uiTextShadow = root.get("uiTextShadow").getAsBoolean();
@@ -151,7 +163,12 @@ public final class TidalConfig {
                 if (root.has("uiAntialiasing")) {
                     uiAntialiasing = aaQuality(root.get("uiAntialiasing").getAsInt());
                 }
+                if (root.has("glassQuality")) {
+                    glassQuality = glassQuality(root.get("glassQuality").getAsInt());
+                }
                 loadFrameGenSettings(root);
+                loadArmorHudSettings(root);
+                loadNowPlayingSettings(root);
                 TidalDropBeamSettings.load(root);
                 if (root.has("defaultHudStyle")) {
                     defaultHudStyle = enumValue(TidalModule.HudStyle.class,
@@ -166,7 +183,6 @@ public final class TidalConfig {
                 if (root.has("themeAccent")) {
                     themeAccent = migrateLegacyAccent(root.get("themeAccent").getAsInt());
                 }
-                loadCrosshairSettings(root);
                 for (TidalModule module : TidalModules.all()) {
                     if (module.group == TidalModule.Group.HUD) {
                         module.hudStyle = defaultHudStyle;
@@ -218,17 +234,20 @@ public final class TidalConfig {
         return value == 4 ? 4 : value == 2 ? 2 : 1;
     }
 
+    private static int glassQuality(int value) {
+        return value == 2 ? 2 : value == 1 ? 1 : 0;
+    }
+
     private static void loadFrameGenSettings(JsonObject source) {
-        fsrEnabled = readFrameGenBoolean(source, "fsrEnabled", false);
         frameGenerationEnabled = readFrameGenBoolean(
                 source, "frameGenerationEnabled", false);
+        fsrEnabled = readFrameGenBoolean(source, "fsrEnabled", false);
         String mode = readFrameGenString(source, "frameGenMode", "DEPTH_REPROJECT");
         frameGenMode = mode.equals("MOTION_VECTORS")
                 ? "MOTION_VECTORS" : "DEPTH_REPROJECT";
         if (!mode.equals("MOTION_VECTORS") && !mode.equals("DEPTH_REPROJECT")) {
             LOGGER.warn("Invalid FrameGen mode '{}'; using DEPTH_REPROJECT", mode);
         }
-        frameGenMultiplier = readFrameGenInt(source, "frameGenMultiplier", 2, 2, 6);
         frameGenScalePercent = readFrameGenInt(source, "frameGenScalePercent", 75, 25, 100);
         frameGenOutputWidth = readFrameGenInt(source, "frameGenOutputWidth", 0, 0, 7680);
         frameGenOutputHeight = readFrameGenInt(source, "frameGenOutputHeight", 0, 0, 7680);
@@ -285,10 +304,10 @@ public final class TidalConfig {
     }
 
     private static void writeFrameGenSettings(JsonObject target) {
+        target.addProperty("frameGenSettingsVersion", FRAME_GEN_SETTINGS_VERSION);
         target.addProperty("fsrEnabled", fsrEnabled);
         target.addProperty("frameGenerationEnabled", frameGenerationEnabled);
         target.addProperty("frameGenMode", frameGenMode);
-        target.addProperty("frameGenMultiplier", frameGenMultiplier);
         target.addProperty("frameGenScalePercent", frameGenScalePercent);
         target.addProperty("frameGenOutputWidth", frameGenOutputWidth);
         target.addProperty("frameGenOutputHeight", frameGenOutputHeight);
@@ -299,8 +318,6 @@ public final class TidalConfig {
     public static int frameGenRenderWidth(int outputWidth, int outputHeight) {
         if (outputWidth <= 0 || outputHeight <= 0) return 0;
         double width = frameGenOutputWidth > 0 ? frameGenOutputWidth
-                : frameGenAspectLock && frameGenOutputHeight > 0
-                ? (double) frameGenOutputHeight * outputWidth / outputHeight
                 : (double) outputWidth * frameGenScalePercent / 100.0;
         return clampFrameGenDimension(width, outputWidth);
     }
@@ -326,37 +343,47 @@ public final class TidalConfig {
         return color == 0xFF385BFF ? TidalTheme.DEFAULT_ACCENT : color;
     }
 
-    private static void loadCrosshairSettings(JsonObject source) {
-        if (source.has("crosshairSize")) {
-            crosshairSize = Math.max(2, Math.min(16, source.get("crosshairSize").getAsInt()));
-        }
-        if (source.has("crosshairGap")) {
-            crosshairGap = Math.max(0, Math.min(16, source.get("crosshairGap").getAsInt()));
-        }
-        if (source.has("crosshairThickness")) {
-            crosshairThickness = Math.max(1,
-                    Math.min(8, source.get("crosshairThickness").getAsInt()));
-        }
-        if (source.has("crosshairColor")) crosshairColor = source.get("crosshairColor").getAsInt();
-        if (source.has("crosshairShape")) {
-            crosshairShape = Math.max(0, Math.min(2, source.get("crosshairShape").getAsInt()));
-        }
-        if (source.has("crosshairOutline")) {
-            crosshairOutline = source.get("crosshairOutline").getAsBoolean();
-        }
-        if (source.has("dynamicCrosshair")) {
-            dynamicCrosshair = source.get("dynamicCrosshair").getAsBoolean();
-        }
+    private static void loadArmorHudSettings(JsonObject source) {
+        armorDurabilityPercent = readBooleanSetting(
+                source, "armorDurabilityPercent", true);
+        armorShowBar = readBooleanSetting(source, "armorShowBar", true);
+        armorHorizontalLayout = readBooleanSetting(source, "armorHorizontalLayout", false);
+        armorShowEmptySlots = readBooleanSetting(source, "armorShowEmptySlots", false);
     }
 
-    private static void writeCrosshairSettings(JsonObject target) {
-        target.addProperty("crosshairSize", crosshairSize);
-        target.addProperty("crosshairGap", crosshairGap);
-        target.addProperty("crosshairThickness", crosshairThickness);
-        target.addProperty("crosshairColor", crosshairColor);
-        target.addProperty("crosshairShape", crosshairShape);
-        target.addProperty("crosshairOutline", crosshairOutline);
-        target.addProperty("dynamicCrosshair", dynamicCrosshair);
+    private static boolean readBooleanSetting(JsonObject source, String name,
+                                              boolean defaultValue) {
+        if (!source.has(name)) return defaultValue;
+        JsonElement element = source.get(name);
+        if (element != null && element.isJsonPrimitive()
+                && element.getAsJsonPrimitive().isBoolean()) {
+            return element.getAsBoolean();
+        }
+        LOGGER.warn("Invalid setting '{}'; using default {}", name, defaultValue);
+        return defaultValue;
+    }
+
+    private static void writeArmorHudSettings(JsonObject target) {
+        target.addProperty("armorDurabilityPercent", armorDurabilityPercent);
+        target.addProperty("armorShowBar", armorShowBar);
+        target.addProperty("armorHorizontalLayout", armorHorizontalLayout);
+        target.addProperty("armorShowEmptySlots", armorShowEmptySlots);
+    }
+
+    private static void loadNowPlayingSettings(JsonObject source) {
+        nowPlayingShowCover = readBooleanSetting(source, "nowPlayingShowCover", true);
+        nowPlayingShowProgress = readBooleanSetting(source, "nowPlayingShowProgress", true);
+        nowPlayingShowControls = readBooleanSetting(source, "nowPlayingShowControls", true);
+        nowPlayingCompact = readBooleanSetting(source, "nowPlayingCompact", false);
+        lyricsOnTitleScreen = readBooleanSetting(source, "lyricsOnTitleScreen", false);
+    }
+
+    private static void writeNowPlayingSettings(JsonObject target) {
+        target.addProperty("nowPlayingShowCover", nowPlayingShowCover);
+        target.addProperty("nowPlayingShowProgress", nowPlayingShowProgress);
+        target.addProperty("nowPlayingShowControls", nowPlayingShowControls);
+        target.addProperty("nowPlayingCompact", nowPlayingCompact);
+        target.addProperty("lyricsOnTitleScreen", lyricsOnTitleScreen);
     }
 
     public static void initializeHudLayouts(int viewportWidth, int viewportHeight) {
@@ -400,7 +427,7 @@ public final class TidalConfig {
                 module.normalizedPosition = false;
             }
             if (state.has("scale")) module.scale = Math.max(0.5f,
-                    Math.min(2.0f, state.get("scale").getAsFloat()));
+                    Math.min(3.0f, state.get("scale").getAsFloat()));
             if (state.has("anchor")) {
                 module.anchor = enumValue(TidalModule.Anchor.class,
                         state.get("anchor").getAsString(), TidalModule.Anchor.TOP_LEFT);
@@ -417,6 +444,17 @@ public final class TidalConfig {
                     state.get("backgroundColor").getAsInt();
             if (state.has("backgroundOpacity")) module.backgroundOpacity =
                     Math.max(0, Math.min(100, state.get("backgroundOpacity").getAsInt()));
+            if (module.id.equals("keystrokes")) {
+                if (state.has("keyCapsFill")) {
+                    module.backgroundEnabled = state.get("keyCapsFill").getAsBoolean();
+                } else {
+                    module.backgroundEnabled = true;
+                    module.backgroundOpacity = Math.max(55, module.backgroundOpacity);
+                }
+            } else {
+                module.backgroundEnabled = readBooleanSetting(state, "backgroundEnabled",
+                        module.backgroundOpacity > 0);
+            }
             if (state.has("surfaceGroupId")) {
                 module.surfaceGroupId = Math.max(0,
                         state.get("surfaceGroupId").getAsInt());
@@ -480,6 +518,10 @@ public final class TidalConfig {
             state.addProperty("accentColor", module.accentColor);
             state.addProperty("backgroundColor", module.backgroundColor);
             state.addProperty("backgroundOpacity", module.backgroundOpacity);
+            state.addProperty("backgroundEnabled", module.backgroundEnabled);
+            if (module.id.equals("keystrokes")) {
+                state.addProperty("keyCapsFill", module.backgroundEnabled);
+            }
             state.addProperty("surfaceGroupId", module.surfaceGroupId);
             state.addProperty("intensity", module.intensity);
             modules.add(module.id, state);
@@ -530,7 +572,12 @@ public final class TidalConfig {
         if (profile.has("uiAntialiasing")) {
             uiAntialiasing = aaQuality(profile.get("uiAntialiasing").getAsInt());
         }
+        if (profile.has("glassQuality")) {
+            glassQuality = glassQuality(profile.get("glassQuality").getAsInt());
+        }
         loadFrameGenSettings(profile);
+        loadArmorHudSettings(profile);
+        loadNowPlayingSettings(profile);
         TidalDropBeamSettings.load(profile);
         defaultHudStyle = enumValue(TidalModule.HudStyle.class,
                 profile.has("defaultHudStyle") ? profile.get("defaultHudStyle").getAsString()
@@ -545,7 +592,6 @@ public final class TidalConfig {
             themeAccent = migrateLegacyAccent(profile.get("themeAccent").getAsInt());
         }
         TidalTheme.apply(lightTheme, themeAccent);
-        loadCrosshairSettings(profile);
         applyModuleStates(profile.getAsJsonObject("modules"), true);
         activeConfigProfile = name;
         save();
@@ -625,6 +671,7 @@ public final class TidalConfig {
             }
             JsonObject profile = exported.getAsJsonObject("profile");
             if (!profile.has("modules") || !profile.get("modules").isJsonObject()) return false;
+            TidalConfigMigration.removeLegacyCrosshairState(profile);
             String name = normalizeLayoutName(exported.has("name")
                     ? exported.get("name").getAsString() : "Imported");
             if (name.isEmpty()) name = "Imported";
@@ -661,12 +708,14 @@ public final class TidalConfig {
         profile.addProperty("showEquippedSkinIntegration", false);
         profile.addProperty("showOwnNametag", showOwnNametag);
         profile.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
+        profile.addProperty("glassQuality", glassQuality);
         profile.addProperty("defaultHudStyle", defaultHudStyle.name());
         profile.addProperty("defaultHudAccent", defaultHudAccent);
         profile.addProperty("lightTheme", lightTheme);
         profile.addProperty("themeAccent", themeAccent);
-        writeCrosshairSettings(profile);
         writeFrameGenSettings(profile);
+        writeArmorHudSettings(profile);
+        writeNowPlayingSettings(profile);
         TidalDropBeamSettings.write(profile);
         profile.add("modules", captureHudLayout().getAsJsonObject("modules"));
         return profile;
@@ -770,6 +819,7 @@ public final class TidalConfig {
             root.addProperty("snapToGrid", snapToGrid);
             root.addProperty("snapToEdges", snapToEdges);
             root.addProperty("hudEnabled", hudEnabled);
+            root.addProperty("serverSafeMode", serverSafeMode);
             root.addProperty("useCefUi", useCefUi);
             root.addProperty("uiAnimations", uiAnimations);
             root.addProperty("uiTextShadow", uiTextShadow);
@@ -788,13 +838,15 @@ public final class TidalConfig {
             root.addProperty("showTidalRankBadges", showTidalRankBadges);
             root.addProperty("showTidalRankNametags", showTidalRankNametags);
             root.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
+            root.addProperty("glassQuality", glassQuality);
             writeFrameGenSettings(root);
+            writeArmorHudSettings(root);
+            writeNowPlayingSettings(root);
             TidalDropBeamSettings.write(root);
             root.addProperty("defaultHudStyle", defaultHudStyle.name());
             root.addProperty("defaultHudAccent", defaultHudAccent);
             root.addProperty("lightTheme", lightTheme);
             root.addProperty("themeAccent", themeAccent);
-            writeCrosshairSettings(root);
             JsonObject modules = new JsonObject();
             for (TidalModule module : TidalModules.all()) {
                 JsonObject state = new JsonObject();
@@ -814,6 +866,10 @@ public final class TidalConfig {
                 state.addProperty("accentColor", module.accentColor);
                 state.addProperty("backgroundColor", module.backgroundColor);
                 state.addProperty("backgroundOpacity", module.backgroundOpacity);
+                state.addProperty("backgroundEnabled", module.backgroundEnabled);
+                if (module.id.equals("keystrokes")) {
+                    state.addProperty("keyCapsFill", module.backgroundEnabled);
+                }
                 state.addProperty("surfaceGroupId", module.surfaceGroupId);
                 state.addProperty("intensity", module.intensity);
                 modules.add(module.id, state);

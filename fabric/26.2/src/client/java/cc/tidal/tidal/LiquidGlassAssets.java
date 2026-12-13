@@ -325,7 +325,22 @@ final class LiquidGlassAssets {
             try {
                 int[] pixels = ((DataBufferInt) rendered.getRaster()
                         .getDataBuffer()).getData();
-                for (int i = 0; i < pixels.length; i++) pixels[i] = ARGB.toABGR(pixels[i]);
+                boolean monochromeIcon = asset.path.startsWith("icons/")
+                        || asset.path.startsWith("tidal/modules/")
+                        || asset.path.startsWith("tidal/actions/")
+                        || asset.path.startsWith("tidal/ui/nav_")
+                        || asset.path.startsWith("tidal/ui/pref_")
+                        || asset.path.startsWith("tidal/ui/hud_")
+                        || asset.path.equals("tidal/ui/settings_gear")
+                        || asset.path.equals("tidal/ui/search")
+                        || asset.path.equals("tidal/ui/close")
+                        || asset.path.equals("tidal/ui/arrow_back")
+                        || asset.path.equals("tidal/ui/arrow_forward");
+                for (int i = 0; i < pixels.length; i++) {
+                    int pixel = pixels[i];
+                    if (monochromeIcon) pixel = (pixel & 0xFF000000) | 0x00FFFFFF;
+                    pixels[i] = ARGB.toABGR(pixel);
+                }
                 image.getPixelBytes().order(ByteOrder.nativeOrder())
                         .asIntBuffer().put(pixels);
                 return image;

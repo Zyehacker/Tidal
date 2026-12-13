@@ -30,7 +30,7 @@ const pages: { label: string; page: Page }[] = [
 const categories: Record<string, string[]> = {
   Overview: ["Dashboard", "What's New"],
   "HUD Studio": ["Elements", "Layouts", "Appearance"],
-  Modules: ["All Modules", "HUD & Information", "Visuals", "Player", "World", "Performance", "Interface"],
+  Modules: ["All Modules", "HUD", "PvP", "Movement", "Visuals", "Inventory", "Utility"],
   Mods: ["Installed", "Enabled", "Compatibility"],
   Settings: ["General", "Appearance", "Graphics", "Text & Fonts", "Input", "Advanced"],
 };
@@ -80,18 +80,12 @@ function App() {
     ) ?? [];
     const needle = query.trim().toLocaleLowerCase();
     return source.filter((module) => {
-      const group = module.group.toLocaleLowerCase();
       const matchesCategory = category === "All Modules" || category === "Elements"
         || category === "Dashboard" || category === "What's New" || category === "Layouts"
         || category === "Appearance" || category === "Installed" || category === "Compatibility"
         || category === "General" || category === "Graphics" || category === "Text & Fonts"
         || category === "Input" || category === "Advanced"
-        || (category === "HUD & Information" && group === "hud")
-        || (category === "Visuals" && group === "visual")
-        || (category === "Player" && ["movement", "inventory"].includes(group))
-        || (category === "World" && group === "world")
-        || (category === "Performance" && /fps|frame_time|memory|ping/.test(module.id))
-        || (category === "Interface" && ["convenience", "interface"].includes(group))
+        || category === module.category
         || (category === "Enabled" && module.enabled);
       return matchesCategory && `${module.name} ${module.id} ${module.description} ${module.group}`
         .toLocaleLowerCase().includes(needle);
@@ -176,9 +170,16 @@ function App() {
               onOpenControls={() => void command({ type: "openControls" })}
             />
           )}
-          {section === "Mods" && <div className="settings-stack">{snapshot.mods.filter((mod) => (category !== "Enabled" || mod.enabled) && `${mod.name} ${mod.id} ${mod.description}`.toLowerCase().includes(query.trim().toLowerCase())).map((mod) => <section className="settings-section mod-row" key={mod.id}><div><h3>{mod.name}<span className="mod-version"> {mod.version}</span></h3><p>{mod.description}</p><p>{mod.statusDetail}</p></div><div className="mod-row__actions"><StatusPill tone={mod.enabled ? "success" : "neutral"}>{mod.status}</StatusPill>{mod.supportsToggle && <button className="quiet-button" onClick={() => void command({type:"setMod", id:mod.id, enabled:!mod.enabled})}>{mod.enabled ? "Disable" : "Enable"}</button>}{mod.hasSettings && <button className="quiet-button" onClick={() => void command({type:"openModSettings", id:mod.id})}>Settings</button>}</div></section>)}</div>}
+          {section === "Mods" && <div className="settings-stack">
+            {snapshot.mods.filter((mod) => (category !== "Enabled" || mod.enabled) && `${mod.name} ${mod.id} ${mod.description}`.toLowerCase().includes(query.trim().toLowerCase())).map((mod) => <section className="settings-section mod-detail" key={mod.id}>
+              <header className="mod-detail__header"><div><h3>{mod.name}<span className="mod-version"> · {mod.version}</span></h3><span className="mod-detail__id">{mod.id}</span></div><StatusPill tone={mod.enabled ? "success" : "neutral"}>{mod.status}</StatusPill></header>
+              <div className="mod-detail__content"><p>{mod.description || "No description is available for this mod."}</p><p>{mod.statusDetail}</p></div>
+              <footer className="mod-row__actions">{mod.supportsToggle && <button className="quiet-button" onClick={() => void command({type:"setMod", id:mod.id, enabled:!mod.enabled})}>{mod.enabled ? "Disable" : "Enable"}</button>}{mod.hasSettings && <button className="quiet-button" onClick={() => void command({type:"openModSettings", id:mod.id})}>Settings</button>}</footer>
+            </section>)}
+            {snapshot.mods.filter((mod) => (category !== "Enabled" || mod.enabled) && `${mod.name} ${mod.id} ${mod.description}`.toLowerCase().includes(query.trim().toLowerCase())).length === 0 && <div className="empty-state"><strong>No mods match this view</strong><span>Try a different search or review all installed mods.</span><button className="quiet-button" onClick={() => { setQuery(""); setCategory("Installed"); }}>Show installed mods</button></div>}
+          </div>}
           {section !== "Settings" && section !== "Overview" && section !== "Mods" && (section !== "HUD Studio" || category === "Elements") && filteredModules.length === 0 && (
-            <div className="empty-state">No features match this search.</div>
+            <div className="empty-state"><strong>No features match this view</strong><span>Clear the search to browse the available modules.</span><button className="quiet-button" onClick={() => setQuery("")}>Clear search</button></div>
           )}
         </div>
         {inspector && (

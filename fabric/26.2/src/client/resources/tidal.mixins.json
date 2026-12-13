@@ -17,7 +17,15 @@
     "TidalZoomSensitivityMixin",
     "KeyMappingAccessor",
     "TidalTextureSamplerAccessor",
-    "TidalLevelLoadingScreenAccessor"
+    "TidalLevelLoadingScreenAccessor",
+    "TidalGlassScreenMixin",
+    "TidalGlassScreenBackgroundMixin",
+    "TidalGlassGameRendererMixin",
+    "TidalGlassGuiRendererMixin",
+    "TidalGlassMinecraftMixin",
+    "TidalCapeLayerMixin",
+    "TidalCombatRenderMixin",
+    "TidalTntRenderMixin"
   ],
   "injectors": {
     "defaultRequire": 1

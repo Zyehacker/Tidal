@@ -31,6 +31,10 @@ final class TidalModDetailsScreen extends Screen {
     private final TidalModManager.ModEntry entry;
     private final ModMetadata metadata;
     private final List<String> details;
+    private int panelX;
+    private int panelY;
+    private int panelWidth;
+    private int panelHeight;
     private final String homepage;
     private final String issues;
 
@@ -79,45 +83,55 @@ final class TidalModDetailsScreen extends Screen {
     @Override
     protected void init() {
         clearWidgets();
-        int x = 24;
-        int gap = 6;
-        int buttonWidth = Math.max(70, (width - 48 - gap * 2) / 3);
-        int y = height - 76;
-        addRenderableWidget(new TidalUi.ActionButton(x, y, buttonWidth, 28,
+        panelWidth = Math.min(TidalUi.windowWidth(width), Math.max(1, width - 48));
+        panelHeight = Math.min(TidalUi.windowHeight(height), Math.max(1, height - 48));
+        panelX = (width - panelWidth) / 2;
+        panelY = (height - panelHeight) / 2;
+        int x = panelX + 24;
+        int gap = 8;
+        int buttonWidth = Math.max(1, (panelWidth - 48 - gap * 2) / 3);
+        int y = panelY + panelHeight - 78;
+        addRenderableWidget(new TidalUi.ActionButton(x, y, buttonWidth, 30,
                 "Copy ID", TidalUi.ActionButton.Style.CONTROL,
                 () -> copy(metadata.getId())));
         addRenderableWidget(new TidalUi.ActionButton(x + buttonWidth + gap, y,
-                buttonWidth, 28, "Copy version", TidalUi.ActionButton.Style.CONTROL,
+                buttonWidth, 30, "Copy version", TidalUi.ActionButton.Style.CONTROL,
                 () -> copy(metadata.getVersion().getFriendlyString())));
         addRenderableWidget(new TidalUi.ActionButton(x + (buttonWidth + gap) * 2, y,
-                buttonWidth, 28, "Copy info", TidalUi.ActionButton.Style.CONTROL,
+                buttonWidth, 30, "Copy info", TidalUi.ActionButton.Style.CONTROL,
                 () -> copy(exportInfo())));
 
-        y += 34;
-        int actionWidth = Math.max(70, (width - 48 - gap * 2) / 3);
-        addRenderableWidget(new TidalUi.ActionButton(x, y, actionWidth, 28,
+        y += 38;
+        int actionCount = 2 + (entry.canOpenSettings() ? 1 : 0)
+                + (homepage != null ? 1 : 0);
+        int actionWidth = Math.max(1, (panelWidth - 48 - gap * (actionCount - 1)) / actionCount);
+        int actionIndex = 0;
+        addRenderableWidget(new TidalUi.ActionButton(x + actionIndex++ * (actionWidth + gap), y,
+                actionWidth, 30,
                 entry.favorite ? "Remove favorite" : "Add favorite",
                 TidalUi.ActionButton.Style.CONTROL, () -> {
             TidalModManager.setFavorite(entry, !entry.favorite);
             Minecraft.getInstance().gui.setScreen(parent);
         }));
         if (entry.canOpenSettings()) {
-            addRenderableWidget(new TidalUi.ActionButton(x + actionWidth + gap, y,
-                    actionWidth, 28,
+            addRenderableWidget(new TidalUi.ActionButton(
+                    x + actionIndex++ * (actionWidth + gap), y, actionWidth, 30,
                     "Configure", TidalUi.ActionButton.Style.PRIMARY,
                     () -> TidalModManager.openSettings(entry, this)));
         }
         if (homepage != null) {
-            addRenderableWidget(new TidalUi.ActionButton(x + (actionWidth + gap) * 2, y,
-                    actionWidth, 28, "Project page", TidalUi.ActionButton.Style.CONTROL,
+            addRenderableWidget(new TidalUi.ActionButton(
+                    x + actionIndex++ * (actionWidth + gap), y, actionWidth, 30,
+                    "Project page", TidalUi.ActionButton.Style.CONTROL,
                     () -> Util.getPlatform().openUri(URI.create(homepage))));
         }
-        addRenderableWidget(new TidalUi.ActionButton(24, 16, 160, 26,
+        addRenderableWidget(new TidalUi.ActionButton(x + actionIndex * (actionWidth + gap), y,
+                actionWidth, 30,
                 "Open mods folder", TidalUi.ActionButton.Style.CONTROL,
                 () -> Util.getPlatform().openFile(
                         FabricLoader.getInstance().getGameDir().resolve("mods").toFile())));
-        addRenderableWidget(new TidalUi.ActionButton(width - 112, 16, 88, 26,
-                "Back", TidalUi.ActionButton.Style.QUIET,
+        addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 48, panelY + 12,
+                36, 36, "×", TidalUi.ActionButton.Style.CLOSE,
                 () -> Minecraft.getInstance().gui.setScreen(parent)));
     }
 
@@ -132,20 +146,56 @@ final class TidalModDetailsScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
-        TidalUi.panel(graphics, 12, 12, width - 24, height - 24,
-                TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
-        TidalUi.strongLabel(graphics, font, entry.name, 24, 18, TidalUi.PRIMARY);
-        TidalUi.label(graphics, font, entry.version + " · " + entry.status(),
-                24, 36, TidalUi.SECONDARY);
+        TidalUi.drawBackdropDim(graphics, width, height);
+        TidalUi.windowShell(graphics, font, panelX, panelY, panelWidth, panelHeight,
+                entry.name, entry.version + " · " + entry.status());
         TidalUi.label(graphics, font, TidalUi.fitText(font, entry.description,
-                width - 48), 24, 56, TidalUi.SECONDARY);
-        int y = 88;
-        for (String line : details) {
-            if (y + font.lineHeight > height - 120) break;
-            TidalUi.label(graphics, font, TidalUi.fitText(font, line, width - 48),
-                    24, y, TidalUi.SECONDARY);
-            y += font.lineHeight + 5;
-        }
+                panelWidth - 48), panelX + 24, panelY + 64, TidalUi.SECONDARY);
+        int contentX = panelX + 24;
+        int contentY = panelY + 96;
+        int gap = 16;
+        int sectionWidth = (panelWidth - 48 - gap) / 2;
+        int sectionHeight = panelHeight - 194;
+        TidalUi.cleanCard(graphics, contentX, contentY, sectionWidth, sectionHeight);
+        TidalUi.cleanCard(graphics, contentX + sectionWidth + gap, contentY,
+                sectionWidth, sectionHeight);
+        TidalUi.strongLabel(graphics, font, "IDENTITY", contentX + 16,
+                contentY + 14, TidalUi.PRIMARY);
+        TidalUi.strongLabel(graphics, font, "COMPATIBILITY", contentX + sectionWidth + gap + 16,
+                contentY + 14, TidalUi.PRIMARY);
+        int leftY = contentY + 40;
+        leftY += TidalUi.wrappedLabel(graphics, font, "ID  " + metadata.getId(),
+                contentX + 16, leftY, sectionWidth - 32, TidalUi.SECONDARY) * font.lineHeight + 10;
+        leftY += TidalUi.wrappedLabel(graphics, font, "Version  "
+                        + metadata.getVersion().getFriendlyString(), contentX + 16, leftY,
+                sectionWidth - 32, TidalUi.SECONDARY) * font.lineHeight + 10;
+        leftY += TidalUi.wrappedLabel(graphics, font, "Authors  "
+                        + metadata.getAuthors().stream().map(person -> person.getName())
+                        .collect(Collectors.joining(", ")), contentX + 16, leftY,
+                sectionWidth - 32, TidalUi.SECONDARY) * font.lineHeight + 10;
+        TidalUi.wrappedLabel(graphics, font, "License  "
+                        + String.join(", ", metadata.getLicense()), contentX + 16, leftY,
+                sectionWidth - 32, TidalUi.SECONDARY);
+
+        int rightX = contentX + sectionWidth + gap + 16;
+        int rightY = contentY + 40;
+        rightY += TidalUi.wrappedLabel(graphics, font, "Environment  "
+                        + metadata.getEnvironment(), rightX, rightY,
+                sectionWidth - 32, TidalUi.SECONDARY) * font.lineHeight + 10;
+        rightY += TidalUi.wrappedLabel(graphics, font, "Runtime status  "
+                        + entry.status(), rightX, rightY,
+                sectionWidth - 32, TidalUi.SECONDARY) * font.lineHeight + 10;
+        rightY += TidalUi.wrappedLabel(graphics, font, "Dependencies  "
+                        + metadata.getDepends().stream().map(ModDependency::getModId)
+                        .collect(Collectors.joining(", ")), rightX, rightY,
+                sectionWidth - 32, TidalUi.SECONDARY) * font.lineHeight + 10;
+        String dependents = FabricLoader.getInstance().getAllMods().stream()
+                .filter(container -> container.getMetadata().getDepends().stream()
+                        .anyMatch(dependency -> dependency.getModId().equals(entry.id)))
+                .map(container -> container.getMetadata().getName())
+                .collect(Collectors.joining(", "));
+        TidalUi.wrappedLabel(graphics, font, "Required by  " + dependents,
+                rightX, rightY, sectionWidth - 32, TidalUi.SECONDARY);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }
 

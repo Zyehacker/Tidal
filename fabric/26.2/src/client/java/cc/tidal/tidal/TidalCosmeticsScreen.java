@@ -1,0 +1,553 @@
+/*
+ * tidal �?" proprietary source-viewing license
+ * maintained by graphine studios
+ * see LICENSE and CREDITS.md for licensing and attribution.
+ */
+package cc.tidal.tidal;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+
+final class TidalCosmeticsScreen extends Screen {
+    private static final System.Logger LOGGER =
+            System.getLogger(TidalCosmeticsScreen.class.getName());
+    private static final int PAGE_SIZE = 3;
+    private final Screen returnScreen;
+    private final Map<String, Preview> previews = new HashMap<>();
+    private final Set<String> loadingPreviews = new HashSet<>();
+    private final Set<String> failedPreviews = new HashSet<>();
+    private int previewEpoch;
+    private final Set<CompletableFuture<?>> activeLoads = ConcurrentHashMap.newKeySet();
+    private final List<TidalUi.ActionButton> equipButtons = new ArrayList<>();
+    private TidalUi.ActionButton signInButton;
+    private TidalUi.ActionButton refreshButton;
+    private TidalUi.ActionButton unequipButton;
+    private TidalUi.ActionButton previousButton;
+    private TidalUi.ActionButton nextButton;
+    private List<TidalSocialsClient.Cosmetic> catalogue = List.of();
+    private Set<String> ownedItemIds = Set.of();
+    private List<TidalSocialsClient.Cosmetic> ownedCapes = List.of();
+    private String equippedCapeId;
+    private String catalogueError = "";
+    private String ownershipError = "";
+    private String equipmentError = "";
+    private String actionError = "";
+    private boolean loading;
+    private boolean catalogueLoaded;
+    private boolean ownershipLoaded;
+    private boolean equippedLoaded;
+    private boolean submitting;
+    private UUID loadedUserId;
+    private int loadGeneration;
+    private int pendingLoads;
+    private int page;
+    private int panelX;
+    private int panelY;
+    private int panelWidth;
+    private int panelHeight;
+
+    TidalCosmeticsScreen(Screen returnScreen) {
+        super(Component.literal("Tidal Cosmetics"));
+        this.returnScreen = returnScreen;
+    }
+
+    @Override
+    protected void init() {
+        panelWidth = Math.min(720, Math.max(520, width - 80));
+        panelHeight = Math.min(380, Math.max(300, height - 80));
+        panelX = (width - panelWidth) / 2;
+        panelY = (height - panelHeight) / 2;
+        clearWidgets();
+        equipButtons.clear();
+        addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 30, panelY + 12, 18, 18, "x", TidalUi.ActionButton.Style.QUIET, this::closeScreen));
+        signInButton = addRenderableWidget(new TidalUi.ActionButton(panelX + 24, panelY + panelHeight - 52, 160, 28, "Sign in to Aqua", TidalUi.ActionButton.Style.PRIMARY, () -> Minecraft.getInstance().gui.setScreen(new TidalProfileScreen(this))));
+        refreshButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 196, panelY + 16, 80, 24, "Refresh", TidalUi.ActionButton.Style.CONTROL, this::refresh));
+        unequipButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 108, panelY + 16, 72, 24, "Unequip", TidalUi.ActionButton.Style.CONTROL, this::unequip));
+        boolean authed = TidalClient.aquaAuthenticated();
+        signInButton.visible = !authed;
+        refreshButton.visible = authed;
+        unequipButton.visible = authed && equippedLoaded && equippedCapeId != null && !equippedCapeId.isBlank();
+        unequipButton.active = unequipButton.visible && !submitting && !loading;
+        rebuildCapeButtons();
+        if (authed && loadedUserId == null && !loading) refresh();
+        updatePagerButtons();
+    }
+
+    private void rebuildCapeButtons() {
+        for (TidalUi.ActionButton button : equipButtons) removeWidget(button);
+        equipButtons.clear();
+        if (!collectionReady() || !TidalClient.aquaAuthenticated()) return;
+        List<TidalSocialsClient.Cosmetic> visible = pageItems();
+        int columns = Math.max(1, visible.size());
+        int gap = 12;
+        int cardWidth = Math.min(220, (panelWidth - 48 - (columns - 1) * gap) / columns);
+        int totalW = columns * cardWidth + (columns - 1) * gap;
+        int cardX = panelX + (panelWidth - totalW) / 2;
+        int cardY = contentTop();
+        int cardH = cardHeight();
+        for (int i = 0; i < visible.size(); i++) {
+            TidalSocialsClient.Cosmetic cape = visible.get(i);
+            int x = cardX + i * (cardWidth + gap);
+            boolean equipped = equippedLoaded && cape.id().equals(equippedCapeId);
+            if (equipped) continue;
+            TidalUi.ActionButton button = new TidalUi.ActionButton(x + 12, cardY + cardH - 36, cardWidth - 24, 24, submitting ? "Working..." : "Equip", TidalUi.ActionButton.Style.PRIMARY, () -> equip(cape));
+            button.active = !submitting && !loading;
+            equipButtons.add(addRenderableWidget(button));
+        }
+    }
+
+    private int contentTop() { return panelY + (hasStatusLine() ? 104 : 84); }
+    private int cardHeight() { return Math.max(150, panelHeight - (contentTop() - panelY) - 64); }
+    private boolean hasStatusLine() { return !statusLine().isBlank(); }
+
+    private List<TidalSocialsClient.Cosmetic> pageItems() {
+        if (!collectionReady()) return List.of();
+        ownedCapes = catalogue.stream().filter(cape -> ownedItemIds.contains(cape.id())).toList();
+        int maxPage = Math.max(0, (ownedCapes.size() - 1) / PAGE_SIZE);
+        page = Math.max(0, Math.min(page, maxPage));
+        int start = page * PAGE_SIZE;
+        return ownedCapes.subList(start, Math.min(ownedCapes.size(), start + PAGE_SIZE));
+    }
+
+    private void refresh() {
+        TidalSocialsClient api = TidalClient.onlineFeatures();
+        if (loading || submitting) return;
+        actionError = "";
+        if (api == null) { catalogueError = "Cape service is unavailable in this client."; updateWidgetState(); return; }
+        if (!TidalClient.aquaAuthenticated()) { catalogueError = "Sign in to Aqua to view your capes."; updateWidgetState(); return; }
+        UUID userId = api.currentUserId();
+        if (userId == null) { catalogueError = "Aqua session is missing. Sign in again."; updateWidgetState(); return; }
+        cancelActiveLoads();
+        if (!userId.equals(loadedUserId)) clearAccountData();
+        loadedUserId = userId;
+        int generation = ++loadGeneration;
+        pendingLoads = 0;
+        catalogueLoaded = false;
+        ownershipLoaded = false;
+        equippedLoaded = false;
+        catalogueError = "";
+        ownershipError = "";
+        equipmentError = "";
+        loading = true;
+        rebuildCapeButtons();
+        updatePagerButtons();
+        trackLoad(api.loadCapeCatalogue(), generation, (result, failure) -> { if (failure != null) catalogueError = errorMessage(failure); else { catalogue = result; catalogueLoaded = true; updateCollection(); } });
+        trackLoad(api.loadOwnedCapeIds(), generation, (result, failure) -> { if (failure != null) ownershipError = errorMessage(failure); else { ownedItemIds = result; ownershipLoaded = true; updateCollection(); } });
+        trackLoad(api.loadEquippedCapeId(), generation, (result, failure) -> { if (failure != null) equipmentError = errorMessage(failure); else { equippedCapeId = result; equippedLoaded = true; if (collectionReady()) { rebuildCapeButtons(); updatePagerButtons(); } } });
+        updateWidgetState();
+    }
+
+    private <T> void trackLoad(CompletableFuture<T> request, int generation, BiConsumer<T, Throwable> completion) {
+        CompletableFuture<T> bounded = trackRequest(request, 45);
+        pendingLoads++;
+        bounded.whenComplete((result, failure) -> Minecraft.getInstance().execute(() -> {
+            activeLoads.remove(bounded);
+            if (Minecraft.getInstance().gui.screen() != this || generation != loadGeneration) return;
+            Throwable cause = failure == null ? null : rootCause(failure);
+            try { completion.accept(result, cause); }
+            catch (RuntimeException exception) { actionError = "Unable to update cape collection."; LOGGER.log(System.Logger.Level.ERROR, "Cosmetics load callback failed: {0}", rootCause(exception).getClass().getSimpleName()); }
+            finally { pendingLoads = Math.max(0, pendingLoads - 1); loading = pendingLoads > 0; }
+            updateWidgetState();
+        }));
+    }
+
+    private <T> CompletableFuture<T> trackRequest(CompletableFuture<T> request, long timeoutSeconds) {
+        CompletableFuture<T> bounded = request.orTimeout(timeoutSeconds, TimeUnit.SECONDS);
+        activeLoads.add(bounded);
+        bounded.whenComplete((unused, failure) -> activeLoads.remove(bounded));
+        return bounded;
+    }
+
+    private void updateCollection() {
+        if (!collectionReady()) return;
+        ownedCapes = catalogue.stream().filter(cape -> ownedItemIds.contains(cape.id())).toList();
+        page = Math.min(page, Math.max(0, (ownedCapes.size() - 1) / PAGE_SIZE));
+        releasePreviewTextures();
+        rebuildCapeButtons();
+        updatePagerButtons();
+        loadPagePreviews();
+    }
+
+    private boolean collectionReady() { return catalogueLoaded && ownershipLoaded; }
+
+    private void clearAccountData() {
+        releasePreviewTextures();
+        catalogue = List.of();
+        ownedItemIds = Set.of();
+        ownedCapes = List.of();
+        equippedCapeId = null;
+        catalogueLoaded = false; ownershipLoaded = false; equippedLoaded = false;
+        page = 0; catalogueError = ""; ownershipError = ""; equipmentError = ""; actionError = "";
+        rebuildCapeButtons(); updatePagerButtons();
+    }
+
+    private void cancelActiveLoads() { for (CompletableFuture<?> request : activeLoads) request.cancel(true); activeLoads.clear(); }
+
+    private void loadPagePreviews() {
+        TidalSocialsClient api = TidalClient.onlineFeatures();
+        if (api == null || !collectionReady()) return;
+        int generation = loadGeneration;
+        int epoch = ++previewEpoch;
+        loadingPreviews.clear();
+        for (TidalSocialsClient.Cosmetic cape : pageItems()) {
+            String id = cape.id();
+            if (previews.containsKey(id) || failedPreviews.contains(id)
+                    || !loadingPreviews.add(id)) continue;
+            String url = cape.assetUrl().isBlank() ? cape.previewUrl() : cape.assetUrl();
+            if (url.isBlank()) {
+                loadingPreviews.remove(id);
+                failedPreviews.add(id);
+                LOGGER.log(System.Logger.Level.WARNING, "Cape preview missing URL: capeId={0}", id);
+                continue;
+            }
+            CompletableFuture<byte[]> download = trackRequest(api.downloadImageAsset(url), 20);
+            download.whenComplete((bytes, failure) -> {
+                activeLoads.remove(download);
+                if (failure != null || bytes == null) {
+                    Minecraft.getInstance().execute(() -> failPreview(
+                            id, generation, epoch, "download", failure));
+                    return;
+                }
+                CapeImages.loadPortrait(bytes).whenComplete((portrait, decodeFailure) ->
+                        Minecraft.getInstance().execute(() -> {
+                            if (!acceptPreview(id, generation, epoch)) return;
+                            if (decodeFailure != null || portrait == null) {
+                                failPreview(id, generation, epoch, "decode", decodeFailure);
+                                return;
+                            }
+                            uploadPreview(id, portrait);
+                        }));
+            });
+        }
+    }
+
+    private boolean acceptPreview(String id, int generation, int epoch) {
+        if (Minecraft.getInstance().gui.screen() == this
+                && generation == loadGeneration && epoch == previewEpoch) return true;
+        loadingPreviews.remove(id);
+        return false;
+    }
+
+    private void failPreview(String id, int generation, int epoch, String stage,
+                             Throwable failure) {
+        if (!acceptPreview(id, generation, epoch)) return;
+        loadingPreviews.remove(id);
+        previews.remove(id);
+        failedPreviews.add(id);
+        Throwable cause = failure == null ? null : rootCause(failure);
+        LOGGER.log(System.Logger.Level.WARNING,
+                "Cape preview {0} failed: capeId={1}, error={2}", stage, id,
+                cause == null ? "empty response" : rootCause(cause).getClass().getSimpleName()
+                        + ": " + String.valueOf(rootCause(cause).getMessage()));
+    }
+
+    private void uploadPreview(String id, CapeImages.Portrait portrait) {
+        loadingPreviews.remove(id);
+        if (portrait.frames().isEmpty() || portrait.delaysMs().length == 0) {
+            failedPreviews.add(id);
+            return;
+        }
+        List<int[]> silhouetteFrames = portrait.frames().stream()
+                .map(frame -> capeSilhouette(frame, portrait.width(), portrait.height()))
+                .toList();
+        Identifier textureId = Identifier.fromNamespaceAndPath("tidal",
+                "cosmetic_preview/" + Integer.toUnsignedString(id.hashCode(), 16)
+                        + "_" + portrait.width() + "x" + portrait.height());
+        NativeImage image = null;
+        DynamicTexture texture = null;
+        try {
+            image = CapeImages.toNativeImage(silhouetteFrames.getFirst(),
+                    portrait.width(), portrait.height());
+            texture = new TidalPreviewTexture(image);
+            image = null;
+            Minecraft.getInstance().getTextureManager().register(textureId, texture);
+            previews.put(id, new Preview(textureId, texture,
+                    silhouetteFrames, portrait.width(), portrait.height(),
+                    portrait.delaysMs()));
+        } catch (RuntimeException exception) {
+            if (image != null) image.close();
+            if (texture != null) texture.close();
+            previews.remove(id);
+            failedPreviews.add(id);
+            LOGGER.log(System.Logger.Level.WARNING,
+                    "Cape preview upload failed: capeId={0}, error={1}", id,
+                    rootCause(exception).getClass().getSimpleName());
+        }
+    }
+
+    private static int[] capeSilhouette(int[] frame, int width, int height) {
+        int[] silhouette = frame.clone();
+        int cornerRadius = Math.max(1, width / 6);
+        for (int y = Math.max(0, height - cornerRadius); y < height; y++) {
+            double distanceFromCenter = cornerRadius - (height - y - 0.5);
+            int inset = (int) Math.ceil(cornerRadius - Math.sqrt(Math.max(0,
+                    cornerRadius * cornerRadius
+                            - distanceFromCenter * distanceFromCenter)));
+            for (int x = 0; x < Math.min(width, inset); x++) {
+                silhouette[y * width + x] &= 0x00FFFFFF;
+                silhouette[y * width + width - 1 - x] &= 0x00FFFFFF;
+            }
+        }
+        return silhouette;
+    }
+
+    private void equip(TidalSocialsClient.Cosmetic cape) {
+        if (submitting || !collectionReady() || !ownedItemIds.contains(cape.id()) || (equippedLoaded && cape.id().equals(equippedCapeId))) return;
+        TidalSocialsClient api = TidalClient.onlineFeatures();
+        if (api == null) { actionError = "Aqua services are unavailable right now."; return; }
+        submitting = true; actionError = ""; updateWidgetState();
+        trackRequest(api.equipCosmetic(cape.id()), 20).whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
+            if (Minecraft.getInstance().gui.screen() != this) return;
+            submitting = false;
+            if (failure != null) { actionError = errorMessage(failure); updateWidgetState(); }
+            else { equippedCapeId = cape.id(); equippedLoaded = true; TidalClient.refreshEquippedCape(); rebuildCapeButtons(); updateWidgetState(); }
+        }));
+    }
+
+    private void unequip() {
+        if (submitting || !collectionReady() || !equippedLoaded || equippedCapeId == null || equippedCapeId.isBlank()) return;
+        TidalSocialsClient api = TidalClient.onlineFeatures();
+        if (api == null) return;
+        submitting = true; actionError = ""; updateWidgetState();
+        trackRequest(api.unequipCape(), 20).whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
+            if (Minecraft.getInstance().gui.screen() != this) return;
+            submitting = false;
+            if (failure != null) { actionError = errorMessage(failure); updateWidgetState(); }
+            else { equippedCapeId = ""; TidalClient.refreshEquippedCape(); rebuildCapeButtons(); updateWidgetState(); }
+        }));
+    }
+
+    private void updateWidgetState() {
+        if (refreshButton != null) { refreshButton.visible = TidalClient.aquaAuthenticated(); refreshButton.active = !loading && !submitting; refreshButton.setMessage(Component.literal(loading ? "Loading..." : "Refresh")); }
+        if (unequipButton != null) { unequipButton.visible = TidalClient.aquaAuthenticated() && collectionReady() && equippedLoaded && equippedCapeId != null && !equippedCapeId.isBlank(); unequipButton.active = !loading && !submitting && unequipButton.visible; }
+        if (signInButton != null) signInButton.visible = !TidalClient.aquaAuthenticated();
+        for (TidalUi.ActionButton button : equipButtons) button.active = !loading && !submitting;
+        updatePagerButtons();
+    }
+
+    private void updatePagerButtons() {
+        if (previousButton != null) removeWidget(previousButton);
+        if (nextButton != null) removeWidget(nextButton);
+        previousButton = null; nextButton = null;
+        int pages = Math.max(1, (ownedCapes.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (pages <= 1 || !collectionReady()) return;
+        int y = panelY + panelHeight - 36;
+        previousButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth / 2 - 76, y, 64, 22, "Prev", TidalUi.ActionButton.Style.CONTROL, () -> setPage(page - 1)));
+        nextButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth / 2 + 12, y, 64, 22, "Next", TidalUi.ActionButton.Style.CONTROL, () -> setPage(page + 1)));
+        previousButton.active = page > 0;
+        nextButton.active = page + 1 < pages;
+    }
+
+    private void setPage(int target) {
+        int pages = Math.max(1, (ownedCapes.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int next = Math.max(0, Math.min(pages - 1, target));
+        if (next == page) return;
+        page = next;
+        rebuildCapeButtons();
+        updatePagerButtons();
+        prunePreviews();
+        loadPagePreviews();
+    }
+
+    private void prunePreviews() {
+        Set<String> keep = new HashSet<>();
+        for (TidalSocialsClient.Cosmetic cape : pageItems()) keep.add(cape.id());
+        previews.entrySet().removeIf(entry -> {
+            if (keep.contains(entry.getKey())) return false;
+            Minecraft.getInstance().getTextureManager().release(entry.getValue().textureId);
+            return true;
+        });
+    }
+
+    private void releasePreviewTextures() {
+        Minecraft client = Minecraft.getInstance();
+        for (Preview preview : previews.values()) client.getTextureManager().release(preview.textureId);
+        previews.clear();
+        loadingPreviews.clear();
+        failedPreviews.clear();
+        previewEpoch++;
+    }
+
+    private static String errorMessage(Throwable failure) {
+        Throwable cause = rootCause(failure);
+        if (cause instanceof TidalSocialsClient.BackendException backend) {
+            return switch (backend.code()) {
+                case "auth_required" -> "Sign in to Aqua again.";
+                case "permission_denied" -> "Aqua denied access to cape data.";
+                case "request_timeout" -> "Cape request timed out. Refresh to retry.";
+                case "network_unavailable" -> "No connection. Refresh to retry.";
+                case "catalog_unavailable", "invalid_response" -> "Cape data was invalid. Refresh to retry.";
+                case "ownership_unavailable" -> "Could not load owned capes. Refresh to retry.";
+                case "equipment_unavailable" -> "Could not load equipped cape. Refresh to retry.";
+                default -> backend.getMessage();
+            };
+        }
+        if (cause instanceof java.util.concurrent.TimeoutException) return "Request timed out. Refresh to retry.";
+        if (cause instanceof IllegalArgumentException) return cause.getMessage();
+        return "Aqua is unavailable. Refresh to retry.";
+    }
+
+    private static Throwable rootCause(Throwable failure) { Throwable cause = failure; while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause(); return cause; }
+    private void closeScreen() { Minecraft.getInstance().gui.setScreen(returnScreen); }
+    @Override public void removed() { loadGeneration++; cancelActiveLoads(); releasePreviewTextures(); super.removed(); }
+    @Override public boolean keyPressed(KeyEvent event) { if (event.key() == 256) { closeScreen(); return true; } return super.keyPressed(event); }
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) { int pages = Math.max(1, (ownedCapes.size() + PAGE_SIZE - 1) / PAGE_SIZE); if (pages <= 1) return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount); setPage(page + (verticalAmount < 0 ? 1 : -1)); return true; }
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        tickPreviews();
+        graphics.fill(0, 0, width, height, 0xAA000000);
+        TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight, TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
+        TidalUi.strongLabel(graphics, font, "COSMETICS", panelX + 24, panelY + 18, TidalUi.PRIMARY);
+        TidalUi.label(graphics, font, "Owned capes", panelX + 24, panelY + 36, TidalUi.SECONDARY);
+        String status = statusLine();
+        if (!status.isBlank()) {
+            int color = actionError.isBlank() && catalogueError.isBlank() && ownershipError.isBlank() && equipmentError.isBlank() ? TidalUi.SECONDARY : 0xFFFF6666;
+            TidalUi.wrappedLabel(graphics, font, status, panelX + 24, panelY + 56, panelWidth - 48, color);
+        }
+        if (!TidalClient.aquaAuthenticated()) {
+            TidalUi.label(graphics, font, "Sign in to Aqua to manage your capes.", panelX + 24, contentTop(), TidalUi.SECONDARY);
+        } else if (loading && !collectionReady()) {
+            TidalUi.label(graphics, font, "Loading capes...", panelX + 24, contentTop(), TidalUi.SECONDARY);
+        } else if (!collectionReady()) {
+            TidalUi.label(graphics, font, "No cape data loaded.", panelX + 24, contentTop(), TidalUi.SECONDARY);
+            TidalUi.label(graphics, font, "Press Refresh to try again.", panelX + 24, contentTop() + 14, TidalUi.MUTED);
+        } else if (ownedCapes.isEmpty()) {
+            TidalUi.label(graphics, font, "No capes owned on this account.", panelX + 24, contentTop(), TidalUi.SECONDARY);
+        } else {
+            renderCapeCards(graphics);
+        }
+        super.extractRenderState(graphics, mouseX, mouseY, delta);
+    }
+
+    private void tickPreviews() {
+        if (previews.isEmpty()) return;
+        long now = System.nanoTime();
+        for (Preview preview : previews.values()) {
+            if (preview.frames.size() < 2 || now < preview.nextFrameNanos) continue;
+            int next = (preview.frameIndex + 1) % preview.frames.size();
+            CapeImages.copyInto(preview.texture.getPixels(), preview.frames.get(next));
+            preview.texture.upload();
+            preview.frameIndex = next;
+            preview.nextFrameNanos = now + TimeUnit.MILLISECONDS.toNanos(
+                    preview.delaysMs[next]);
+        }
+    }
+
+    private void renderCapeCards(GuiGraphicsExtractor graphics) {
+        List<TidalSocialsClient.Cosmetic> visible = pageItems();
+        int columns = Math.max(1, visible.size());
+        int gap = 12;
+        int cardWidth = Math.min(220, (panelWidth - 48 - (columns - 1) * gap) / columns);
+        int totalW = columns * cardWidth + (columns - 1) * gap;
+        int cardX = panelX + (panelWidth - totalW) / 2;
+        int cardY = contentTop();
+        int cardH = cardHeight();
+        for (int i = 0; i < visible.size(); i++) {
+            TidalSocialsClient.Cosmetic cape = visible.get(i);
+            int x = cardX + i * (cardWidth + gap);
+            boolean equipped = equippedLoaded && cape.id().equals(equippedCapeId);
+            TidalUi.cleanCard(graphics, x, cardY, cardWidth, cardH);
+            if (equipped) TidalUi.outline(graphics, x, cardY, cardWidth, cardH, TidalUi.SUCCESS);
+            int previewHeight = Math.min(150, Math.max(48, cardH - 76));
+            int previewWidth = Math.max(30, previewHeight * 10 / 16);
+            if (previewWidth > cardWidth - 24) {
+                previewWidth = Math.max(20, cardWidth - 24);
+                previewHeight = previewWidth * 16 / 10;
+            }
+            int previewX = x + (cardWidth - previewWidth) / 2;
+            int previewY = cardY + 12;
+            graphics.fill(previewX, previewY, previewX + previewWidth,
+                    previewY + previewHeight, 0xFF0E0E0E);
+            TidalUi.outline(graphics, previewX, previewY, previewWidth, previewHeight, 0xFF2A2A2A);
+            Preview preview = previews.get(cape.id());
+            if (preview != null) {
+                graphics.blit(RenderPipelines.GUI_TEXTURED, preview.textureId,
+                        previewX, previewY, 0, 0, previewWidth, previewHeight,
+                        preview.width, preview.height, preview.width, preview.height,
+                        0xFFFFFFFF);
+            } else if (failedPreviews.contains(cape.id())) {
+                TidalUi.label(graphics, font, "Preview unavailable", x + 12,
+                        previewY + previewHeight / 2 - 8, TidalUi.MUTED);
+                TidalUi.label(graphics, font, "Use Refresh to retry", x + 12,
+                        previewY + previewHeight / 2 + 4, TidalUi.MUTED);
+            } else {
+                TidalUi.label(graphics, font, "Loading preview...", x + 12,
+                        previewY + previewHeight / 2 - 4, TidalUi.MUTED);
+            }
+            int textY = previewY + previewHeight + 10;
+            TidalUi.strongLabel(graphics, font,
+                    TidalUi.fitText(font, cape.name(), cardWidth - 24),
+                    x + 12, textY, TidalUi.PRIMARY);
+            if (equipped) TidalUi.label(graphics, font, "Equipped", x + 12,
+                    textY + 14, TidalUi.SUCCESS);
+        }
+        int pages = Math.max(1, (ownedCapes.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (pages > 1) {
+            String pageText = "Page " + (page + 1) + "/" + pages;
+            int w = font.width(pageText);
+            TidalUi.label(graphics, font, pageText, panelX + (panelWidth - w) / 2, panelY + panelHeight - 30, TidalUi.MUTED);
+        }
+    }
+
+    private String statusLine() {
+        if (!actionError.isBlank()) return actionError;
+        List<String> parts = new ArrayList<>();
+        if (!catalogueError.isBlank()) parts.add(catalogueError);
+        if (!ownershipError.isBlank()) parts.add(ownershipError);
+        if (!equipmentError.isBlank()) parts.add(equipmentError);
+        if (equippedLoaded && equippedCapeId != null && !equippedCapeId.isBlank() && collectionReady() && ownedCapes.stream().noneMatch(c -> c.id().equals(equippedCapeId))) {
+            parts.add("Equipped cape is not in your current catalogue. Equip an owned cape to fix it.");
+        }
+        return String.join(" ", parts);
+    }
+
+    private static final class Preview {
+        final Identifier textureId;
+        final DynamicTexture texture;
+        final List<int[]> frames;
+        final int width;
+        final int height;
+        final int[] delaysMs;
+        int frameIndex;
+        long nextFrameNanos;
+
+        Preview(Identifier textureId, DynamicTexture texture, List<int[]> frames,
+                int width, int height, int[] delaysMs) {
+            this.textureId = textureId;
+            this.texture = texture;
+            this.frames = frames;
+            this.width = width;
+            this.height = height;
+            this.delaysMs = delaysMs;
+            this.nextFrameNanos = System.nanoTime()
+                    + TimeUnit.MILLISECONDS.toNanos(delaysMs[0]);
+        }
+    }
+
+    private static final class TidalPreviewTexture extends DynamicTexture {
+        private TidalPreviewTexture(NativeImage image) { super(() -> "Tidal cape preview", image); sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST); }
+    }
+}

@@ -89,6 +89,7 @@ final class TidalModManager {
         for (ModContainer container : containers) {
             var metadata = container.getMetadata();
             String id = metadata.getId();
+            if (!"tidal".equals(id)) continue;
             ModEntry entry = new ModEntry(container, metadata.getName(), id,
                     metadata.getVersion().getFriendlyString(), metadata.getDescription(),
                     toggles.get(id), configScreens.get(id), modMenuApis.get(id));
@@ -516,7 +517,7 @@ final class TidalModManager {
         String status() {
             if (pending) return "Applying…";
             if (failure != null) return failure;
-            String state = toggle == null ? "Restart required"
+            String state = toggle == null ? "Installed"
                     : enabled ? "Enabled" : "Disabled";
             return settingsFailure == null ? state : state + " · Settings unavailable";
         }

@@ -9,9 +9,8 @@ runtime switch only to mods that explicitly provide Tidal's `tidal:toggle`
 contract. Other mods are marked restart-required. Tidal does not unload or reload mod
 classloaders or attempt to remove mixins.
 
-View-bobbing, fullbright, zoom, and crosshair preferences are accessed from
-their Tidal module inspector; the crosshair's shape, size, gap, thickness,
-outline, dynamic gap, and color remain persisted. Settings contains only
+View-bobbing, fullbright, and zoom preferences are accessed from their Tidal
+module inspector. Settings contains only
 application preferences: General, Appearance, Graphics, Text & Fonts, Input,
 and Advanced. The Input action opens Minecraft's real keybinding screen.
 Persisted Tidal preferences and module settings remain in
@@ -25,17 +24,30 @@ group drags preserve their relative offsets, live gap labels show nearby
 spacing, and merged backgrounds render as a single persisted surface. These
 operations are included in bounded undo/redo. Implemented HUD elements start at
 separate positions; older saved elements sharing the default origin are
-separated when the configuration is loaded.
+separated when the configuration is loaded. Background visibility, opacity,
+and square/rounded corners apply both in the editor and in-game.
 
 Implemented HUD data includes FPS, server ping/address and player count, Java
 heap use, coordinates, direction and compass heading, yaw/pitch, biome and
 dimension, resource-pack names, absorption, hunger/saturation, horizontal
-movement speed, armor points and durability, active-effect count and timers,
+movement speed, per-slot armor items and durability, active-effect count and timers,
 health, XP, held item and durability, inventory counts for selected items,
 world day/time, local time, current-session elapsed time, rolling left/right
-CPS, and live movement/action keys. Values are collected from the active client
+CPS, and live movement/action keys. The armor HUD uses equipped-slot icons and
+supports number/percentage values, durability bars, empty-slot handling, and
+vertical/horizontal layouts. Values are collected from the active client
 and unavailable values are hidden where appropriate. Remaining catalogue
 entries are unsupported and are not exposed as actionable toggles.
+
+Now Playing is an opt-in HUD module on Windows and Linux. It reads local media
+session data through the Windows media-session API or Linux MPRIS, without
+network lookups or state files. The bundled bridge is extracted under
+`config/tidal/now-playing/`, accepts only fixed playback commands, and stops
+when the module is disabled or the game closes. Cover, progress, controls, and
+compact layout preferences use the normal `config/tidal.json` settings.
+On Windows, the fixed bundled PowerShell script uses `-ExecutionPolicy Bypass`
+only for its child process; it does not change system or user policy. This
+launch pattern may still be flagged by antivirus software.
 
 The Obsidian UI uses Minecraft's native text and GUI texture pipelines. Tidal
 UI text uses the bundled Noto Sans TrueType font provider with linear filtering
@@ -43,7 +55,7 @@ on its 3× supersampled glyph atlas, followed by Minecraft's default and
 Unifont providers for fallback; Minecraft's normal font and other glyph atlases
 remain unchanged. The font and full SIL Open Font License are
 included in the client resources. The Liquid Glass surfaces, controls, borders,
-and icons are loaded from the 102-file SVG pack and its manifest under
+and icons are loaded from the 184-file SVG pack and its manifest under
 `src/client/resources/assets/tidal/textures/gui/liquid-glass/`. The renderer
 validates the manifest and SVG subset at startup, rasterizes to the active
 framebuffer scale on a worker thread, supersamples at the selected quality,
@@ -52,7 +64,8 @@ the render thread. Textures use premultiplied-alpha pixels, linear filtering,
 clamp-to-edge addressing, manifest nine-slice insets, and a 128 MiB LRU cache.
 The Advanced settings page opens a scrollable gallery that previews every manifest asset
 at raster scales 1× through 4×. `:fabric:26.2:verifyLiquidGlassAssets` checks
-all 102 assets, the 26 icons, four-times corner antialiasing, and nine-slice
+all 184 assets, 71 legacy icons, 41 Tidal module icons, four-times corner
+antialiasing, and nine-slice
 output at multiple sizes.
 The compact drawer uses a responsive header, category filters, a paged module
 grid of descriptive module cards, and a contextual module inspector. Hover,
@@ -65,9 +78,13 @@ performance-oriented code boundaries.
 Header search accepts aliases across module categories and metadata search on
 the Mods destination. HUD Studio includes bounded undo/redo for element
 position, scale, and anchor changes.
-The translucent Liquid Glass artwork is integrated, but Minecraft 26.2's
-current UI renderer does not provide backdrop blur or refraction for these
-screens. No blur-only mode is advertised as glass.
+The native Liquid Glass renderer captures the post-world main framebuffer once per
+GUI frame, downsamples it, applies a shared separable blur, and composites rounded
+glass materials with animated sheen and low-cost UV refraction before Minecraft's GUI
+state renders. `Glass rendering` in Settings selects Off, Balanced, or Quality. The
+path is OpenGL-only and falls back to the existing SVG materials when unavailable.
+See [`GLASS_RENDERING_ARCHITECTURE.md`](./GLASS_RENDERING_ARCHITECTURE.md) for the
+capability audit and exact render ordering.
 Text inputs keep their text area inset from the rounded border; navigation
 labels are measured with the UI font, and other button labels are centered and
 constrained to their available width. Enum values shown by the HUD editor and
@@ -168,3 +185,31 @@ catalogue utilities and requested visual modules remain unimplemented; see
 recommended additions for distinct per-module, HUD Studio, Visuals, Settings,
 and Profiles SVGs are listed in
 [`SVG_ASSET_GAP_REPORT.md`](./SVG_ASSET_GAP_REPORT.md).
+
+## Aqua Socials and cape cosmetics
+
+The native Socials screen is available from the Tidal navigation after signing
+in to Aqua. It supports exact-username friend requests, incoming and outgoing
+request actions, friend removal and blocking, presence/activity visibility
+from the account's privacy settings, and private text conversations. Messages
+are limited to 2,000 Unicode code points; payloads marked encrypted are shown
+as encrypted rather than displayed as plaintext. Social state and messages
+refresh through bounded HTTP polling, not a Supabase Realtime subscription.
+Profile, friends, requests, and blocked users load independently so an optional
+presence or requests failure does not hold back the friends list. Network
+operations are bounded, screen-owned requests are cancelled on close, and
+failures remain visible with a retry action.
+Presence currently exposes online, in-game, and offline only; away and
+last-seen states are not provided. Conversations are opened from a friend's
+profile, so merely viewing the Messages tab does not create conversations.
+Previously opened threads can be reopened from that friend's profile; the
+client lists cached/opened threads only, so it does not enumerate past threads
+after a client restart.
+
+The Cosmetics screen lists capes owned by the signed-in Aqua account, loads
+signed preview images, and allows equipping or unequipping a cape through the
+marketplace API. Successful equipment changes refresh the existing cape
+renderer. It does not show friends' capes: the current backend does not expose
+an authorized friend-cape lookup and visibility rule. Socials and Cosmetics
+changes in this section apply to the 26.2 target only; the 1.21.11 target is
+unchanged.

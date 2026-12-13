@@ -225,6 +225,7 @@ public final class TidalFsrUpscaler {
    }
 
    private void composite(RenderTarget main) {
+      this.core = GlPostCore.get();
       this.uploadEasuUbo(this.curSceneW, this.curSceneH, this.curOutW, this.curOutH);
       int easu = this.core.program("fsr_easu");
       boolean sharpen = TidalFrameGenConfig.rcasSharpening() > (double)0.0F;

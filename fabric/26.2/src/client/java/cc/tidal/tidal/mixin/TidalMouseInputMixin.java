@@ -12,6 +12,7 @@
 package cc.tidal.tidal.mixin;
 
 import cc.tidal.tidal.TidalData;
+import cc.tidal.tidal.TidalNowPlayingHud;
 import cc.tidal.tidal.TidalZoom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -23,12 +24,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MouseHandler.class)
 public abstract class TidalMouseInputMixin {
-    @Inject(method = "onButton", at = @At("HEAD"))
+    @Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
     private void tidal$countHudClicks(long window, MouseButtonInfo button, int action,
                                       CallbackInfo callback) {
         Minecraft client = Minecraft.getInstance();
-        if (action == 1 && client.player != null && client.gui.screen() == null) {
+        if (action != 1 || client.player == null) return;
+        if (client.gui.screen() == null) {
             TidalData.recordMouseClick(button.button());
+        } else if (TidalNowPlayingHud.handleMouseClick(client, button.button())) {
+            callback.cancel();
         }
     }
 

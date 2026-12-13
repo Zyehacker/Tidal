@@ -55,6 +55,13 @@ export function SettingsPage({ settings, cef, onSetting, category, onOpenControl
             {cef.renderer}
           </StatusPill>
         </SettingRow>
+        <SettingRow title="Server Safe Mode" description="On multiplayer servers, block features that expose information beyond vanilla behavior.">
+          <Toggle
+            checked={settings.serverSafeMode}
+            label="Server Safe Mode"
+            onChange={(value) => onSetting("serverSafeMode", value)}
+          />
+        </SettingRow>
         <SettingRow title="Smooth transitions" description="Animate menu and control state changes.">
           <Toggle
             checked={settings.uiAnimations}

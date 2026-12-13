@@ -1062,6 +1062,7 @@ final class TidalCefManager {
         JsonObject settings = new JsonObject();
         settings.addProperty("useCefUi", TidalConfig.useCefUi);
         settings.addProperty("hudEnabled", TidalConfig.hudEnabled);
+        settings.addProperty("serverSafeMode", TidalConfig.serverSafeMode);
         settings.addProperty("uiAnimations", TidalConfig.uiAnimations);
         settings.addProperty("lightTheme", TidalConfig.lightTheme);
         settings.addProperty("advancedDeveloperMode", TidalConfig.advancedDeveloperMode);
@@ -1077,7 +1078,10 @@ final class TidalCefManager {
             item.addProperty("name", module.name);
             item.addProperty("description", module.description);
             item.addProperty("group", module.group.name());
+            item.addProperty("category", module.category.label);
             item.addProperty("enabled", module.enabled);
+            item.addProperty("serverRestricted", module.serverRestricted);
+            item.addProperty("blocked", module.blockedByServerSafeMode());
             item.addProperty("supported", true);
             item.addProperty("keybind", "");
             modules.add(item);
@@ -1148,6 +1152,10 @@ final class TidalCefManager {
                         throw new IllegalArgumentException("This feature is unavailable.");
                     }
                     boolean enabled = booleanField(request, "enabled");
+                    if (enabled && module.blockedByServerSafeMode()) {
+                        throw new IllegalStateException(
+                                "Server Safe Mode blocks this feature in multiplayer.");
+                    }
                     module.enabled = enabled;
                     if (enabled && module.group == TidalModule.Group.HUD) {
                         TidalHud.placeInAvailableSpace(module);
@@ -1215,6 +1223,7 @@ final class TidalCefManager {
         switch (setting) {
             case "useCefUi" -> TidalConfig.useCefUi = value.getAsBoolean();
             case "hudEnabled" -> TidalConfig.hudEnabled = value.getAsBoolean();
+            case "serverSafeMode" -> TidalConfig.serverSafeMode = value.getAsBoolean();
             case "uiAnimations" -> TidalConfig.uiAnimations = value.getAsBoolean();
             case "lightTheme" -> {
                 TidalConfig.lightTheme = value.getAsBoolean();

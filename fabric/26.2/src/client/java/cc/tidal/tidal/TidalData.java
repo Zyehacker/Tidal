@@ -13,7 +13,6 @@ package cc.tidal.tidal;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -25,17 +24,12 @@ import java.util.Locale;
 public final class TidalData {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     private static final Runtime RUNTIME = Runtime.getRuntime();
-    private static final EquipmentSlot[] ARMOR_SLOTS = {
-            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
-    };
     private static final String[] COMPASS_HEADINGS = {
             "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
             "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
     };
     private static String coordinates = "";
     private static String direction = "";
-    private static String armor = "";
-    private static String armorDurability = "";
     private static String potions = "";
     private static String inGameClock = "";
     private static String realWorldClock = "";
@@ -65,6 +59,8 @@ public final class TidalData {
     private static String dayCounter = "";
     private static String movementSpeed = "";
     private static String sessionElapsed = "";
+    private static String lastDeath = "None";
+    private static boolean wasDead;
     private static Object previousLevel;
     private static long sessionStartedNanos;
     private static long previousPositionNanos;
@@ -115,7 +111,7 @@ public final class TidalData {
         if (player == null) {
             LEFT_CLICKS.clear();
             RIGHT_CLICKS.clear();
-            coordinates = direction = armor = armorDurability = potions = "";
+            coordinates = direction = potions = "";
             ping = serverAddress = playerCount = health = hunger = saturation = "";
             xpLevel = heldItem = itemDurability = totems = arrows = pearls = "";
             goldenApples = movementSpeed = "";
@@ -149,7 +145,6 @@ public final class TidalData {
         coordinates = String.format(java.util.Locale.ROOT, "%.1f, %.1f, %.1f",
                 player.getX(), player.getY(), player.getZ());
         direction = player.getDirection().getName();
-        armor = Integer.toString(player.getArmorValue());
         potions = Integer.toString(player.getActiveEffects().size());
         potionTimers = player.getActiveEffects().stream()
                 .limit(4)
@@ -163,7 +158,6 @@ public final class TidalData {
                     return name + " " + duration;
                 })
                 .collect(java.util.stream.Collectors.joining(" · "));
-        armorDurability = armorDurability(player);
         health = String.format(Locale.ROOT, "%.1f / %.1f",
                 player.getHealth(), player.getMaxHealth());
         hunger = Integer.toString(player.getFoodData().getFoodLevel());
@@ -259,8 +253,7 @@ public final class TidalData {
             case "player_count" -> playerCount;
             case "coordinates" -> coordinates;
             case "direction" -> direction;
-            case "armor_status" -> armor;
-            case "armor_durability" -> armorDurability;
+            case "armor_status", "armor_durability" -> "";
             case "potion_effects" -> potions + " active";
             case "potion_timers" -> potionTimers;
             case "health" -> health;
@@ -283,10 +276,20 @@ public final class TidalData {
             case "movement_speed" -> movementSpeed;
             case "day_counter" -> dayCounter;
             case "session_timer" -> sessionElapsed;
+            case "last_death" -> lastDeath;
             case "in_game_clock" -> inGameClock;
             case "real_world_clock" -> realWorldClock;
             default -> "";
         };
+    }
+
+    static void tickDeath(Minecraft client) {
+        if (client.player == null || client.level == null) { wasDead = false; return; }
+        boolean dead = client.player.isDeadOrDying() || client.player.getHealth() <= 0.0f;
+        if (dead && !wasDead) {
+            lastDeath = String.format(java.util.Locale.ROOT, "%d, %d, %d", (int) Math.floor(client.player.getX()), (int) Math.floor(client.player.getY()), (int) Math.floor(client.player.getZ()));
+        }
+        wasDead = dead;
     }
 
     public static void refreshInput(Minecraft client) {
@@ -325,20 +328,6 @@ public final class TidalData {
     private static void trimClicks(ArrayDeque<Long> clicks, long now) {
         while (!clicks.isEmpty()
                 && now - clicks.peekFirst() >= 1_000_000_000L) clicks.removeFirst();
-    }
-
-    private static String armorDurability(LocalPlayer player) {
-        int lowestPercent = 100;
-        boolean found = false;
-        for (EquipmentSlot slot : ARMOR_SLOTS) {
-            ItemStack stack = player.getItemBySlot(slot);
-            if (stack.isEmpty() || stack.getMaxDamage() <= 0) continue;
-            found = true;
-            int remaining = Math.round(100.0f
-                    * (stack.getMaxDamage() - stack.getDamageValue()) / stack.getMaxDamage());
-            lowestPercent = Math.min(lowestPercent, remaining);
-        }
-        return found ? lowestPercent + "%" : "";
     }
 
     private static int countItem(LocalPlayer player,

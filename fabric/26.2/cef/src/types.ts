@@ -16,8 +16,11 @@ export interface TidalModule {
   name: string;
   description: string;
   group: string;
+  category: string;
   enabled: boolean;
   supported: boolean;
+  serverRestricted: boolean;
+  blocked: boolean;
   keybind: string;
 }
 
@@ -36,6 +39,7 @@ export interface InstalledMod {
 export interface TidalSettings {
   useCefUi: boolean;
   hudEnabled: boolean;
+  serverSafeMode: boolean;
   uiAnimations: boolean;
   lightTheme: boolean;
   advancedDeveloperMode: boolean;

@@ -3,7 +3,7 @@
     "version":  "2.0.0",
     "schema":  "tidal-asset-manifest/3",
     "units":  "logical px",
-    "count":  95,
+    "count":  100,
     "assets":  [
                    {
                        "file":  "icons/modules/left_cps.svg",
@@ -744,24 +744,6 @@
                        "tint":  true
                    },
                    {
-                       "file":  "icons/modules/custom_crosshair.svg",
-                       "dimensions":  "24x24",
-                       "nineSlice":  {
-                                         "left":  0,
-                                         "top":  0,
-                                         "right":  0,
-                                         "bottom":  0
-                                     },
-                       "safeArea":  {
-                                        "left":  0,
-                                        "top":  0,
-                                        "right":  0,
-                                        "bottom":  0
-                                    },
-                       "scaling":  "stretch",
-                       "tint":  true
-                   },
-                   {
                        "file":  "icons/ui/nav_modules.svg",
                        "dimensions":  "24x24",
                        "nineSlice":  {
@@ -1428,6 +1410,54 @@
                        "tint":  true
                    },
                    {
+                       "file":  "components/toggle_knob.svg",
+                       "dimensions":  "16x16",
+                       "nineSlice":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "safeArea":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "scaling":  "stretch",
+                       "tint":  true
+                   },
+                   {
+                       "file":  "components/icon_button.svg",
+                       "dimensions":  "36x36",
+                       "nineSlice":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "safeArea":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "scaling":  "stretch",
+                       "tint":  true
+                   },
+                   {
+                       "file":  "components/icon_button_hover.svg",
+                       "dimensions":  "36x36",
+                       "nineSlice":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "safeArea":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "scaling":  "stretch",
+                       "tint":  true
+                   },
+                   {
+                       "file":  "components/icon_button_pressed.svg",
+                       "dimensions":  "36x36",
+                       "nineSlice":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "safeArea":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "scaling":  "stretch",
+                       "tint":  true
+                   },
+                   {
+                       "file":  "components/checkbox_off.svg",
+                       "dimensions":  "16x16",
+                       "nineSlice":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "safeArea":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "scaling":  "stretch",
+                       "tint":  true
+                   },
+                   {
+                       "file":  "components/checkbox_on.svg",
+                       "dimensions":  "16x16",
+                       "nineSlice":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "safeArea":  { "left":  0, "top":  0, "right":  0, "bottom":  0 },
+                       "scaling":  "stretch",
+                       "tint":  true
+                   },
+                   {
                        "file":  "components/slider_track.svg",
                        "dimensions":  "64x4",
                        "nineSlice":  {
@@ -1555,12 +1585,12 @@
                    },
                    {
                        "file":  "components/field_default.svg",
-                       "dimensions":  "160x28",
+                       "dimensions":  "160x40",
                        "nineSlice":  {
-                                         "left":  8,
-                                         "top":  8,
-                                         "right":  8,
-                                         "bottom":  8
+                                         "left":  14,
+                                         "top":  14,
+                                         "right":  14,
+                                         "bottom":  14
                                      },
                        "safeArea":  {
                                         "left":  0,
@@ -1573,12 +1603,12 @@
                    },
                    {
                        "file":  "components/field_focus.svg",
-                       "dimensions":  "160x28",
+                       "dimensions":  "160x40",
                        "nineSlice":  {
-                                         "left":  8,
-                                         "top":  8,
-                                         "right":  8,
-                                         "bottom":  8
+                                         "left":  14,
+                                         "top":  14,
+                                         "right":  14,
+                                         "bottom":  14
                                      },
                        "safeArea":  {
                                         "left":  0,

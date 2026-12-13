@@ -7,14 +7,15 @@ public final class TidalFrameGenConfig {
 
     private TidalFrameGenConfig() {}
 
-    // Keep the persisted fsrEnabled key for compatibility; runtime FSR is disabled.
-    public static boolean enabled() { return false; }
+    // FSR upscaling is independent from frame generation; both can be toggled separately.
+    public static boolean enabled() {
+        return TidalConfig.fsrEnabled;
+    }
     public static boolean frameGeneration() { return TidalConfig.frameGenerationEnabled; }
     public static FrameGenMode frameGenMode() {
         return "MOTION_VECTORS".equals(TidalConfig.frameGenMode)
                 ? FrameGenMode.MOTION_VECTORS : FrameGenMode.DEPTH_REPROJECT;
     }
-    public static int frameGenMultiplier() { return TidalConfig.frameGenMultiplier; }
     public static double scalePercent() { return TidalConfig.frameGenScalePercent; }
     public static int overrideWidth() { return TidalConfig.frameGenOutputWidth; }
     public static int overrideHeight() { return TidalConfig.frameGenOutputHeight; }

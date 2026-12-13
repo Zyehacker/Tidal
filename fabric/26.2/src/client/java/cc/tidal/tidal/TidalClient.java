@@ -37,7 +37,10 @@ public final class TidalClient implements ClientModInitializer {
     private static KeyMapping openHudEditor;
     private static TidalAquaIntegration aquaIntegration;
     private static TidalSupabaseClient socialClient;
+    private static TidalSocialsClient onlineFeatures;
+    private static CapeBackendBridge capeBridge;
     private static boolean socialWorldActive;
+    private static boolean usernameEffectsActive;
     private static long nextRankRosterRefreshNanos;
     private static boolean viewBobbingWasEnabled;
     private static boolean originalViewBobbing;
@@ -54,6 +57,8 @@ public final class TidalClient implements ClientModInitializer {
         socialClient = new TidalSupabaseClient(aquaIntegration,
                 TidalConfig.shareTidalPresence,
                 true);
+        onlineFeatures = new TidalSocialsClient(aquaIntegration);
+        capeBridge = CapeBackendBridge.start(aquaIntegration, socialClient);
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
                 TidalDiscordPresence.clientStarted(client);
                 TidalNametagIconRenderer.preload();
@@ -64,8 +69,12 @@ public final class TidalClient implements ClientModInitializer {
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             TidalDiscordPresence.close();
+            TidalNowPlayingHud.close(client);
+            TidalLyricsHud.close();
             restoreVisualOverrides(client);
             TidalSounds.stopAmbient();
+            if (capeBridge != null) capeBridge.close();
+            if (onlineFeatures != null) onlineFeatures.close();
             if (socialClient != null) socialClient.close();
             if (aquaIntegration != null) aquaIntegration.close();
         });
@@ -129,11 +138,17 @@ public final class TidalClient implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            TidalMainThreadProfiler.tick();
+            TidalHeapGuard.tick();
             TidalDiscordPresence.update(client);
+            TidalNowPlayingHud.tick(client);
+            TidalLyricsHud.tick();
+            updateSocialPresence(client);
             TidalKeybinds.tick(client);
             TidalModManager.tick();
             TidalDropBeamRenderer.tick(client);
             updateSocialPlayers(client);
+            if (capeBridge != null) capeBridge.tick(client);
             if (aquaIntegration != null && client.player != null) {
                 for (TidalAquaIntegration.NotificationEvent event
                         : aquaIntegration.drainNotifications(client.player.getUUID())) {
@@ -159,6 +174,8 @@ public final class TidalClient implements ClientModInitializer {
                 TidalData.refresh(client);
             }
             TidalData.refreshInput(client);
+            TidalData.tickDeath(client);
+            tickCombatVisuals(client);
             updateVisualOverrides(client);
         });
 
@@ -166,15 +183,6 @@ public final class TidalClient implements ClientModInitializer {
                 VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath("tidal", "modules"),
                 (graphics, deltaTracker) -> TidalHud.render(graphics));
-        HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla ->
-                (graphics, deltaTracker) -> {
-                    TidalModule crosshair = TidalModules.byId("custom_crosshair");
-                    if (crosshair != null && crosshair.enabled) {
-                        TidalCrosshair.render(graphics);
-                    } else {
-                        vanilla.extractRenderState(graphics, deltaTracker);
-                    }
-                });
     }
 
     private static void openTidal(Minecraft client, Screen previousScreen) {
@@ -182,17 +190,97 @@ public final class TidalClient implements ClientModInitializer {
     }
 
     static TidalAquaIntegration.AccountStatus aquaAccountStatus() {
-        return aquaIntegration == null
-                ? TidalAquaIntegration.AccountStatus.CONNECTION_UNAVAILABLE
-                : aquaIntegration.accountStatus();
+        if (aquaIntegration == null) {
+            return TidalAquaIntegration.AccountStatus.CONNECTION_UNAVAILABLE;
+        }
+        if (isMinecraftOffline()) {
+            return TidalAquaIntegration.AccountStatus.OFFLINE_ACCOUNT;
+        }
+        TidalAquaIntegration.AccountStatus integrationStatus =
+                aquaIntegration.accountStatus(false);
+        if (integrationStatus == TidalAquaIntegration.AccountStatus.CONNECTED
+                && backendUnavailable()) {
+            return TidalAquaIntegration.AccountStatus.CONNECTION_UNAVAILABLE;
+        }
+        return integrationStatus;
     }
 
     static String authenticatedAquaUsername() {
         return aquaIntegration == null ? null : aquaIntegration.authenticatedUsername();
     }
 
+    static boolean aquaAuthenticated() {
+        return aquaIntegration != null && aquaIntegration.supabaseSession() != null;
+    }
+
+    static TidalSocialsClient onlineFeatures() {
+        return onlineFeatures;
+    }
+
+    static void refreshEquippedCape() {
+        CapeBackendBridge.refreshEquippedCape();
+    }
+
+    static boolean isMinecraftOffline() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.getUser() == null) return true;
+        String token = client.getUser().getAccessToken();
+        return token == null || token.isBlank() || token.equals("0");
+    }
+
+    static void signInAqua(String email, char[] password,
+                           java.util.function.Consumer<TidalAquaIntegration.SignInResult> result) {
+        if (aquaIntegration == null) {
+            java.util.Arrays.fill(password, '\0');
+            result.accept(new TidalAquaIntegration.SignInResult(
+                    "Aqua sign-in is unavailable right now.", 0, null));
+            return;
+        }
+        aquaIntegration.authenticate(email, password, result);
+    }
+
+    static void signOutAquaLocal() {
+        if (aquaIntegration != null) aquaIntegration.signOutLocally();
+    }
+
+    private static String publishedPresenceStatus = "";
+    private static java.util.UUID publishedPresenceUser;
+    private static long nextPresenceUpdateNanos;
+
+    private static void updateSocialPresence(Minecraft client) {
+        if (onlineFeatures == null || aquaIntegration == null) return;
+        TidalAquaIntegration.SupabaseSession session = aquaIntegration.supabaseSession();
+        if (session == null || session.userId() == null) {
+            publishedPresenceStatus = "";
+            publishedPresenceUser = null;
+            nextPresenceUpdateNanos = 0;
+            return;
+        }
+        String status = client.level == null ? "online" : "in_game";
+        long now = System.nanoTime();
+        if (status.equals(publishedPresenceStatus)
+                && session.userId().equals(publishedPresenceUser)
+                && now < nextPresenceUpdateNanos) return;
+        publishedPresenceStatus = status;
+        publishedPresenceUser = session.userId();
+        nextPresenceUpdateNanos = now + java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
+        onlineFeatures.setPresence(status, "Playing Tidal",
+                status.equals("in_game") ? "In a world" : "");
+    }
+
     static void refreshAquaIntegration() {
         if (aquaIntegration != null) aquaIntegration.refresh();
+    }
+
+    /** Backend reachability reported by the presence client, independent of account state. */
+    static boolean backendUnavailable() {
+        return socialClient != null && socialClient.isUnavailable();
+    }
+
+    static TidalSupabaseClient.RankBadge selfRank() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) return null;
+        return rankBadge(client.player.getUUID());
     }
 
     static void setPresenceSharingEnabled(boolean enabled) {
@@ -218,6 +306,10 @@ public final class TidalClient implements ClientModInitializer {
         return socialClient == null ? null : socialClient.rank(playerId);
     }
 
+    static TidalSupabaseClient.NameEffect nameEffect(java.util.UUID playerId) {
+        return socialClient == null ? null : socialClient.nameEffect(playerId);
+    }
+
     public static boolean isTidalPlayer(java.util.UUID playerId) {
         if (playerId == null) return false;
         Minecraft client = Minecraft.getInstance();
@@ -228,6 +320,13 @@ public final class TidalClient implements ClientModInitializer {
     private static void updateSocialPlayers(Minecraft client) {
         if (socialClient == null) return;
         socialClient.setRankDisplayEnabled(true);
+        TidalModule usernameEffects = TidalModules.byId("username_effects");
+        boolean effectsEnabled = usernameEffects != null && usernameEffects.enabled;
+        if (usernameEffectsActive != effectsEnabled) {
+            usernameEffectsActive = effectsEnabled;
+            nextRankRosterRefreshNanos = 0;
+        }
+        socialClient.setNameEffectsEnabled(effectsEnabled);
         if (client.player == null || client.getConnection() == null) {
             if (socialWorldActive) socialClient.clearRankCache();
             socialWorldActive = false;
@@ -244,6 +343,10 @@ public final class TidalClient implements ClientModInitializer {
                 .forEach(playerIds::add);
         playerIds.add(client.player.getUUID());
         socialClient.refreshRanks(playerIds);
+    }
+
+    private static void tickCombatVisuals(Minecraft client) {
+        TidalCombatOverlay.tick(client);
     }
 
     private static void updateVisualOverrides(Minecraft client) {

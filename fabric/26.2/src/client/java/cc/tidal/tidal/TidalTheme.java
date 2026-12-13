@@ -15,9 +15,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.FontDescription;
 
 final class TidalTheme {
-    static final int DEFAULT_ACCENT = 0xFF2B52FB;
-    static final int DEFAULT_ACCENT_HOVER = 0xFF3B60FF;
-    static final int DEFAULT_ACCENT_PRESSED = 0xFF2243D6;
+    static final int DEFAULT_ACCENT = 0xFFFFFFFF;
+    static final int DEFAULT_ACCENT_HOVER = 0xFFFFFFFF;
+    static final int DEFAULT_ACCENT_PRESSED = 0xFFE8E8E8;
 
     static final class Spacing {
         static final int XS = 4;
@@ -31,11 +31,11 @@ final class TidalTheme {
     }
 
     static final class Radius {
-        static final int WINDOW = 14;
-        static final int PANEL = 8;
-        static final int CARD = 8;
-        static final int CONTROL = 6;
-        static final int PILL = 6;
+        static final int WINDOW = 28;
+        static final int PANEL = 18;
+        static final int CARD = 16;
+        static final int CONTROL = 10;
+        static final int PILL = 16;
         static final int TOGGLE = 999;
 
         private Radius() {}
@@ -66,8 +66,80 @@ final class TidalTheme {
         static final int OVERLAY_OPACITY = 235;
         static final int SHADOW_OPACITY = 72;
         static final int BLUR_RADIUS = 8;
+        static final int BACKDROP_DIM_ALPHA = 0x60;
 
         private Glass() {}
+    }
+
+    static final class Surface {
+        static final Surface WINDOW = new Surface(
+                Radius.WINDOW, 0xFF101114, 0.60f, 0.72f, 0.14f, 0.035f);
+        static final Surface PANEL = new Surface(
+                Radius.PANEL, 0xFF1C1D20, 0.60f, 0.68f, 0.14f, 0.025f);
+        static final Surface PANEL_INSET = new Surface(
+                Radius.PANEL, 0xFF17191D, 0.60f, 0.62f, 0.14f, 0.02f);
+        static final Surface CONTROL = new Surface(
+                Radius.CONTROL, 0xFF232427, 0.60f, 0.56f, 0.16f, 0.02f);
+        static final Surface CONTROL_HOVER = new Surface(
+                Radius.CONTROL, 0xFF2D2E30, 0.60f, 0.56f, 0.16f, 0.02f);
+        static final Surface CONTROL_PRESSED = new Surface(
+                Radius.CONTROL, 0xFF1E1F22, 0.60f, 0.56f, 0.16f, 0.015f);
+        static final Surface TAB_ACTIVE = new Surface(
+                Radius.PILL, 0xFF303236, 0.68f, 0.48f, 0.0f, 0.0f);
+
+        final int radius;
+        int tintColor;
+        float tintAlpha;
+        float blur;
+        float borderAlpha;
+        float topHighlight;
+
+        private Surface(int radius, int tintColor, float tintAlpha, float blur,
+                        float borderAlpha, float topHighlight) {
+            this.radius = radius;
+            this.tintColor = tintColor;
+            this.tintAlpha = tintAlpha;
+            this.blur = blur;
+            this.borderAlpha = borderAlpha;
+            this.topHighlight = topHighlight;
+        }
+
+        private void set(int tintColor, float tintAlpha, float blur,
+                         float borderAlpha, float topHighlight) {
+            this.tintColor = tintColor;
+            this.tintAlpha = tintAlpha;
+            this.blur = blur;
+            this.borderAlpha = borderAlpha;
+            this.topHighlight = topHighlight;
+        }
+
+        static Surface forAsset(String path) {
+            if (path == null) return null;
+            if (path.equals("tidal/ui/polyglass_window_frame")) return WINDOW;
+            if (path.equals("components/tab_active")
+                    || path.equals("tidal/ui/nav_pill_active")) return TAB_ACTIVE;
+            if (path.startsWith("surfaces/") || path.equals("components/menu_card")
+                    || path.startsWith("components/card_")
+                    || path.startsWith("components/panel")
+                    || path.startsWith("tidal/ui/polyglass_card")
+                    || path.startsWith("tidal/ui/polyglass_module_card")
+                    || path.equals("tidal/ui/polyglass_hud_studio_drawer")) {
+                return PANEL;
+            }
+            if (path.endsWith("_pressed") || path.endsWith("-pressed")) {
+                return CONTROL_PRESSED;
+            }
+            if (path.endsWith("_hover") || path.endsWith("-hover")) {
+                return CONTROL_HOVER;
+            }
+            if (path.startsWith("inputs/") || path.startsWith("buttons/")
+                    || path.startsWith("components/button_")
+                    || path.startsWith("components/icon_button")
+                    || path.startsWith("tidal/ui/button_")) {
+                return CONTROL;
+            }
+            return null;
+        }
     }
 
     // Theme values and GUI texture tint colors use Minecraft's ARGB integer format.
@@ -76,10 +148,10 @@ final class TidalTheme {
     static int ELEVATED = 0xFF181B24;
     static int INTERACTIVE = 0xFF232836;
     static int HOVER = 0xFF1E222E;
-    static int PRIMARY = 0xFFF3F5F8;
-    static int SECONDARY = 0xFF8D95A5;
-    static int MUTED = 0xFF596070;
-    static int DISABLED = 0xFF596070;
+    static int PRIMARY = 0xF2FFFFFF;
+    static int SECONDARY = 0xA6FFFFFF;
+    static int MUTED = 0x80FFFFFF;
+    static int DISABLED = 0x66FFFFFF;
     static int BORDER = 0x14FFFFFF;
     static int BORDER_ELEVATED = 0x24FFFFFF;
     static int ACCENT = DEFAULT_ACCENT;
@@ -101,17 +173,40 @@ final class TidalTheme {
         ELEVATED = useLight ? 0xFFF8FAFC : 0xFF181B24;
         INTERACTIVE = useLight ? 0xFFE9EEF5 : 0xFF232836;
         HOVER = useLight ? 0xFFDEE6F0 : 0xFF1E222E;
-        PRIMARY = useLight ? 0xFF17202D : 0xFFF3F5F8;
-        SECONDARY = useLight ? 0xFF465466 : 0xFF8D95A5;
-        MUTED = useLight ? 0xFF657387 : 0xFF596070;
-        DISABLED = useLight ? 0xFF9AA5B4 : 0xFF5C6373;
-        BORDER = useLight ? 0xFFD5DDE8 : 0x14FFFFFF;
-        BORDER_ELEVATED = useLight ? 0xFFB8C4D3 : 0x24FFFFFF;
-        ACCENT = accent;
-        ACCENT_HOVER = accent == DEFAULT_ACCENT ? DEFAULT_ACCENT_HOVER
-                : mix(accent, 0xFFFFFFFF, useLight ? 0.12f : 0.16f);
-        ACCENT_PRESSED = accent == DEFAULT_ACCENT ? DEFAULT_ACCENT_PRESSED
-                : mix(accent, 0xFF000000, 0.12f);
+        PRIMARY = useLight ? 0xFF17202D : 0xF2FFFFFF;
+        SECONDARY = useLight ? 0xFF465466 : 0xA6FFFFFF;
+        MUTED = useLight ? 0xFF657387 : 0x80FFFFFF;
+        DISABLED = useLight ? 0xFF9AA5B4 : 0x66FFFFFF;
+        BORDER = useLight ? 0xFFD5DDE8 : 0x29FFFFFF;
+        BORDER_ELEVATED = useLight ? 0xFFB8C4D3 : 0x40FFFFFF;
+        ACCENT = useLight && accent == DEFAULT_ACCENT ? 0xFF3478D4
+                : useLight ? accent : DEFAULT_ACCENT;
+        ACCENT_HOVER = ACCENT == DEFAULT_ACCENT ? DEFAULT_ACCENT_HOVER
+                : mix(ACCENT, 0xFFFFFFFF, useLight ? 0.12f : 0.16f);
+        ACCENT_PRESSED = ACCENT == DEFAULT_ACCENT ? DEFAULT_ACCENT_PRESSED
+                : mix(ACCENT, 0xFF000000, 0.12f);
+        Surface.WINDOW.set(useLight ? 0xFFF7FAFE : 0xFF101114,
+                useLight ? 0.84f : 0.60f, useLight ? 0.92f : 0.72f,
+                useLight ? 0.28f : 0.14f, useLight ? 0.16f : 0.035f);
+        Surface.PANEL.set(useLight ? 0xFFFFFFFF : 0xFF1C1D20,
+                useLight ? 0.9f : 0.60f, useLight ? 0.76f : 0.68f,
+                useLight ? 0.3f : 0.14f, useLight ? 0.16f : 0.025f);
+        Surface.PANEL_INSET.set(useLight ? 0xFFF3F6FA : 0xFF17191D,
+                useLight ? 0.88f : 0.60f, useLight ? 0.66f : 0.62f,
+                useLight ? 0.28f : 0.14f, useLight ? 0.14f : 0.02f);
+        Surface.CONTROL.set(useLight ? 0xFFF3F6FA : 0xFF232427,
+                useLight ? 0.86f : 0.60f, 0.56f,
+                useLight ? 0.28f : 0.16f, useLight ? 0.12f : 0.02f);
+        Surface.CONTROL_HOVER.set(useLight ? 0xFFE9EEF5 : 0xFF2D2E30,
+                useLight ? 0.88f : 0.60f, 0.56f,
+                useLight ? 0.28f : 0.16f, useLight ? 0.12f : 0.02f);
+        Surface.CONTROL_PRESSED.set(useLight ? 0xFFE1E7EF : 0xFF1E1F22,
+                useLight ? 0.84f : 0.60f, 0.56f,
+                useLight ? 0.28f : 0.16f, useLight ? 0.1f : 0.015f);
+        int tabColor = mix(useLight ? 0xFFF8FAFC : 0xFF101114, ACCENT,
+                useLight ? 0.1f : 0.18f);
+        Surface.TAB_ACTIVE.set(tabColor, useLight ? 0.84f : 0.68f,
+                0.48f, 0.0f, 0.0f);
         TidalUi.applyThemePalette();
     }
 

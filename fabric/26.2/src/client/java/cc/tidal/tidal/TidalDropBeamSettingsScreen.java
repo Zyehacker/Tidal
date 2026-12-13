@@ -257,8 +257,9 @@ final class TidalDropBeamSettingsScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
         extractPanorama(graphics, delta);
-        graphics.fill(0, 0, width, height, 0xB000070D);
-        TidalUi.cleanCard(graphics, panelX, panelY, panelWidth, panelHeight);
+        TidalUi.drawBackdropDim(graphics, width, height);
+        TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight,
+                TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
         TidalUi.label(graphics, font, "DROP BEAM",
                 panelX + 16, panelY + 14, TidalUi.PRIMARY);
         TidalUi.label(graphics, font, "Minecraft rarity tiers: common, uncommon, rare, epic",

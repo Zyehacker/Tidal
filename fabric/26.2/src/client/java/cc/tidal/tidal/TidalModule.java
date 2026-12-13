@@ -12,6 +12,7 @@
 package cc.tidal.tidal;
 
 import java.util.Set;
+import net.minecraft.client.Minecraft;
 
 public final class TidalModule {
     public enum Status {
@@ -40,11 +41,24 @@ public final class TidalModule {
         HUD, COMBAT, PLAYER, WORLD, PERFORMANCE, MOVEMENT, VISUAL, INVENTORY, CONVENIENCE
     }
 
+    public enum Category {
+        HUD("HUD"), PVP("PvP"), MOVEMENT("Movement"),
+        VISUALS("Visuals"), INVENTORY("Inventory"), UTILITY("Utility");
+
+        public final String label;
+
+        Category(String label) {
+            this.label = label;
+        }
+    }
+
     public final String id;
     public final String name;
     public final String description;
     public final Group group;
+    public final Category category;
     public final boolean implemented;
+    public final boolean serverRestricted;
     public final Status status;
     public boolean enabled;
     public boolean favorite;
@@ -63,11 +77,16 @@ public final class TidalModule {
     public int accentColor = TidalTheme.ACCENT;
     public int backgroundColor = TidalTheme.SURFACE;
     public int backgroundOpacity = 86;
+    public boolean backgroundEnabled = true;
     public int surfaceGroupId;
     public int intensity = 100;
     private static final Set<String> PARTIAL_FEATURES = Set.of(
-            "armor_status", "armor_durability", "hunger", "saturation",
+            "hunger", "saturation",
             "potion_effects");
+    private static final Set<String> SERVER_RESTRICTED_FEATURES = Set.of(
+            "combo_counter", "last_hit_reach", "hitbox_display", "trajectory_preview",
+            "freelook", "totem_pop_counter", "cooldown_timers",
+            "armor_durability_warning");
 
     TidalModule(String id, String name, Group group, boolean implemented) {
         this.id = id;
@@ -77,9 +96,15 @@ public final class TidalModule {
             case "frame_time" -> "Shows frame time.";
             case "ping" -> "Shows server ping.";
             case "memory_usage" -> "Shows used and maximum Java heap memory.";
+            case "now_playing" -> "Shows media playing on this device.";
+            case "lyrics" -> "Shows synchronized lyrics for the current media session.";
+            case "username_effects" -> "Applies equipped Tidal name effects to nearby players.";
             case "fullbright" -> "Brightens the world.";
+            case "damage_indicators" -> "Shows floating damage numbers above entities that take damage.";
+            case "projectile_trail" -> "Draws a smooth trail behind moving projectiles.";
+            case "tnt_countdown" -> "Shows the remaining fuse time above primed TNT.";
+            case "last_death" -> "Shows the coordinates where you last died.";
             case "ddrop_beam" -> "Shows rarity-colored beams above dropped items.";
-            case "custom_crosshair" -> "Replaces the vanilla crosshair.";
             case "view_bobbing" -> "Disables view bobbing.";
             case "server_address" -> "Shows the connected multiplayer server address.";
             case "resource_pack_display" -> "Shows the names of currently selected resource packs.";
@@ -101,8 +126,12 @@ public final class TidalModule {
             case "saturation" -> "Shows the player's current saturation level.";
             case "combined_hunger" -> "Shows hunger and saturation together.";
             case "xp_level" -> "Shows XP level and progress.";
-            case "armor_status" -> "Shows the player's total equipped armor points.";
-            case "armor_durability" -> "Shows the lowest remaining durability among worn armor pieces.";
+            case "armor_status" ->
+                    "Lists each equipped armor piece and its remaining durability.";
+            case "armor_durability" ->
+                    "Shows durability bars for every equipped armor piece.";
+            case "armor_durability_warning" ->
+                    "Warns when an equipped armor piece reaches the configured durability threshold.";
             case "potion_effects" -> "Shows the number of active status effects.";
             case "potion_timers" -> "Shows active effects and remaining time.";
             case "held_item" -> "Shows the selected hotbar item and stack count.";
@@ -117,11 +146,32 @@ public final class TidalModule {
             case "toggle_sneak" -> "Holds the sneak input while enabled.";
             case "zoom" -> "Narrows the camera view while enabled.";
             case "hud_layout_profiles" -> "Manage layout presets in the HUD editor.";
-            default -> "Planned.";
+            default -> "";
         };
         this.group = group;
+        this.category = switch (id) {
+            case "combo_counter", "last_hit_reach", "hitbox_display", "trajectory_preview",
+                    "totem_pop_counter", "cooldown_timers", "armor_durability_warning",
+                    "damage_indicators", "projectile_trail", "tnt_countdown" ->
+                    Category.PVP;
+            default -> switch (group) {
+                case HUD -> Category.HUD;
+                case COMBAT -> Category.PVP;
+                case MOVEMENT -> Category.MOVEMENT;
+                case VISUAL -> Category.VISUALS;
+                case INVENTORY -> Category.INVENTORY;
+                default -> Category.UTILITY;
+            };
+        };
         this.implemented = implemented;
+        this.serverRestricted = SERVER_RESTRICTED_FEATURES.contains(id);
         this.status = !implemented ? Status.PLANNED
                 : PARTIAL_FEATURES.contains(id) ? Status.PARTIAL : Status.IMPLEMENTED;
+    }
+
+    public boolean blockedByServerSafeMode() {
+        if (!serverRestricted || !TidalConfig.serverSafeMode) return false;
+        Minecraft client = Minecraft.getInstance();
+        return client.level != null && !client.hasSingleplayerServer();
     }
 }

@@ -22,12 +22,12 @@ interface ModulesPageProps {
 function ModulesPageView({ modules, onModuleEnabled, onInspect }: ModulesPageProps) {
   const [category, setCategory] = useState("All");
   const categories = useMemo(
-    () => ["All", ...new Set(modules.map((module) => module.group))],
+    () => ["All", ...new Set(modules.map((module) => module.category))],
     [modules],
   );
   const visible = category === "All"
     ? modules
-    : modules.filter((module) => module.group === category);
+    : modules.filter((module) => module.category === category);
 
   return (
     <>

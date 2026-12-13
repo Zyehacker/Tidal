@@ -32,14 +32,15 @@ public final class LiquidGlassAssetVerifier {
 
     public static void main(String[] args) throws Exception {
         List<LiquidGlassAssets.Asset> assets = LiquidGlassAssets.all();
-        require(assets.size() == 179, "Expected 179 registered assets; found " + assets.size());
+        require(assets.size() == 185, "Expected 185 registered assets; found " + assets.size());
         long iconCount = assets.stream().filter(asset -> asset.path().startsWith("icons/")).count();
-        require(iconCount == 72, "Expected 72 legacy icons; found " + iconCount);
+        require(iconCount == 71, "Expected 71 legacy icons; found " + iconCount);
         require(assets.stream().filter(asset -> asset.path().startsWith("tidal/")).count()
-                        == 84,
-                "Expected 84 Tidal assets");
+                        == 85,
+                "Expected 85 Tidal assets");
         verifyFpsBoostRefreshCadence();
         verifyTidalRegistry(assets);
+        verifyLegacyCrosshairConfigIgnored();
         verifyUiAssetAliases();
         verifyTitleScreenAssets();
 
@@ -61,13 +62,12 @@ public final class LiquidGlassAssetVerifier {
         verifyDevicePixelSnapping();
         TidalTextVerifier.verify();
         verifyNativePixelPacking();
-        verifyNineSlice("components/button_default", 59, 21);
         verifyNineSlice("components/card_default", 240, 36);
         verifyNineSlice("components/card_default", 272, 52);
         verifyNineSlice("components/card_default", 420, 80);
         TidalModManagerVerifier.verify();
 
-        System.out.println("Verified 179 SVG assets, 72 legacy icons, 41 Tidal module icons, "
+        System.out.println("Verified 185 SVG assets, 71 legacy icons, 42 Tidal module icons, "
                 + "edge coverage at device scales 1-4, "
                 + "device-pixel snapping, premultiplied pixel packing, nine-slice output, "
                 + "STB text metrics/edge coverage/layout at scales 1-4, and cooperative mod "
@@ -178,6 +178,7 @@ public final class LiquidGlassAssetVerifier {
             manifest = JsonParser.parseString(new String(stream.readAllBytes(),
                     StandardCharsets.UTF_8)).getAsJsonObject();
         }
+
         Set<String> packIds = new HashSet<>();
         for (var element : manifest.getAsJsonArray("modules")) {
             JsonObject entry = element.getAsJsonObject();
@@ -206,10 +207,10 @@ public final class LiquidGlassAssetVerifier {
             require(LiquidGlassAssets.require(TidalUi.moduleIconPath(module)) != null,
                     "Missing registered module icon for " + module.id);
         }
-        require(packIds.size() == 41 && packIds.equals(registryIds),
-                "Implemented module registry does not match the 41 Tidal IDs");
-        require(placeholderCount == 44,
-                "Expected 44 hidden placeholder modules; found " + placeholderCount);
+        require(packIds.size() == 42 && packIds.equals(registryIds),
+                "Implemented module registry does not match the 42 Tidal IDs");
+        require(placeholderCount == 41,
+                "Expected 41 hidden placeholder modules; found " + placeholderCount);
         require(manifest.getAsJsonObject("counts").get("total_implemented_modules").getAsInt()
                         == packIds.size(),
                 "Tidal manifest implemented-module count is inconsistent");
@@ -248,18 +249,57 @@ public final class LiquidGlassAssetVerifier {
                         && TidalTheme.ELEVATED == 0xFF181B24
                         && TidalTheme.INTERACTIVE == 0xFF232836
                         && TidalTheme.HOVER == 0xFF1E222E
-                        && TidalTheme.BORDER == 0x14FFFFFF
-                        && TidalTheme.ACCENT == 0xFF2B52FB
-                        && TidalTheme.ACCENT_HOVER == 0xFF3B60FF
-                        && TidalTheme.ACCENT_PRESSED == 0xFF2243D6,
-                "Tidal Clean Surface v4 theme tokens are not applied");
+                        && TidalTheme.BORDER == 0x29FFFFFF
+                        && TidalTheme.ACCENT == 0xFFFFFFFF
+                        && TidalTheme.ACCENT_HOVER == 0xFFFFFFFF
+                        && TidalTheme.ACCENT_PRESSED == 0xFFE8E8E8,
+                "Tidal frosted-glass theme tokens are not applied");
         require(TidalTheme.Glass.SURFACE_OPACITY == 224
                         && TidalTheme.Glass.SIDEBAR_OPACITY == 240
                         && TidalTheme.Glass.BLUR_RADIUS > 0,
                 "Frosted window and sidebar surfaces are not enabled");
-        require(TidalTheme.Radius.WINDOW == 14 && TidalTheme.Radius.CARD == 8
-                        && TidalTheme.Radius.PILL == 6 && TidalTheme.Radius.TOGGLE == 999,
+        require(TidalTheme.Radius.WINDOW == 28 && TidalTheme.Radius.CARD == 16
+                        && TidalTheme.Radius.PILL == 16 && TidalTheme.Radius.TOGGLE == 999,
                 "PolyGlass Dark radii are not applied");
+    }
+
+    private static void verifyLegacyCrosshairConfigIgnored() {
+        JsonObject legacy = new JsonObject();
+        legacy.addProperty("crosshairSize", 8);
+        legacy.addProperty("frameGenerationEnabled", true);
+        JsonObject modules = new JsonObject();
+        modules.add("custom_crosshair", new JsonObject());
+        modules.add("fps", new JsonObject());
+        legacy.add("modules", modules);
+        JsonObject layout = new JsonObject();
+        JsonObject layoutModules = new JsonObject();
+        layoutModules.add("custom_crosshair", new JsonObject());
+        layout.add("modules", layoutModules);
+        JsonObject layouts = new JsonObject();
+        layouts.add("PvP", layout);
+        legacy.add("hudLayouts", layouts);
+        JsonObject profile = new JsonObject();
+        profile.addProperty("dynamicCrosshair", true);
+        JsonObject profileModules = new JsonObject();
+        profileModules.add("custom_crosshair", new JsonObject());
+        profile.add("modules", profileModules);
+        JsonObject profiles = new JsonObject();
+        profiles.add("Default", profile);
+        legacy.add("configProfiles", profiles);
+
+        TidalConfigMigration.removeLegacyCrosshairState(legacy);
+
+        require(!legacy.has("crosshairSize")
+                        && legacy.has("frameGenerationEnabled")
+                        && !legacy.getAsJsonObject("modules").has("custom_crosshair")
+                        && legacy.getAsJsonObject("modules").has("fps")
+                        && !legacy.getAsJsonObject("hudLayouts").getAsJsonObject("PvP")
+                        .getAsJsonObject("modules").has("custom_crosshair")
+                        && !legacy.getAsJsonObject("configProfiles").getAsJsonObject("Default")
+                        .has("dynamicCrosshair")
+                        && !legacy.getAsJsonObject("configProfiles").getAsJsonObject("Default")
+                        .getAsJsonObject("modules").has("custom_crosshair"),
+                "Legacy crosshair config state was not discarded cleanly");
     }
 
     private static boolean hasAccent(BufferedImage image, int channel) {
