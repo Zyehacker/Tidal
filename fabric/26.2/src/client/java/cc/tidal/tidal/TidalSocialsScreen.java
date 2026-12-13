@@ -66,6 +66,8 @@ final class TidalSocialsScreen extends Screen {
                                 boolean own, int height, boolean showSender,
                                 String daySeparator) {}
     private final Screen returnScreen;
+    private TidalScreen host;
+    private boolean embedded;
     private final StringBuilder messageDraft = new StringBuilder();
     private final List<TidalUi.ActionButton> rowButtons = new ArrayList<>();
     private final java.util.Map<UUID, TidalUi.ActionButton> friendRows =
@@ -132,12 +134,50 @@ final class TidalSocialsScreen extends Screen {
 
     @Override
     protected void init() {
-        panelWidth = Math.min(TidalUi.windowWidth(width), Math.max(1, width - 48));
-        panelHeight = Math.min(TidalUi.windowHeight(height), Math.max(1, height - 48));
-        panelX = (width - panelWidth) / 2;
-        panelY = (height - panelHeight) / 2;
+        if (embedded && host != null) {
+            panelX = host.hubPageX();
+            panelY = host.hubPageY();
+            panelWidth = host.hubPageWidth();
+            panelHeight = host.hubPageHeight();
+        } else {
+            panelWidth = Math.min(TidalUi.windowWidth(width), Math.max(1, width - 48));
+            panelHeight = Math.min(TidalUi.windowHeight(height), Math.max(1, height - 48));
+            panelX = (width - panelWidth) / 2;
+            panelY = (height - panelHeight) / 2;
+        }
         rebuildControls();
         if (TidalClient.aquaAuthenticated() && snapshot == null && !loading) refreshSocials();
+    }
+
+    void initEmbedded(TidalScreen host) {
+        this.host = host;
+        embedded = true;
+        init(host.hubScreenWidth(), host.hubScreenHeight());
+    }
+
+    void disposeEmbedded() {
+        if (embedded) removed();
+    }
+
+    private boolean isScreenActive() {
+        return embedded ? host != null && host.isHubPageActive()
+                : Minecraft.getInstance().gui.screen() == this;
+    }
+
+    private Screen profileReturnScreen() {
+        return embedded ? host : this;
+    }
+
+    void setHubSearch(String value) {
+        String filter = value.strip().toLowerCase(java.util.Locale.ROOT);
+        if (filter.equals(friendFilter)) return;
+        friendFilter = filter;
+        listScroll = 0;
+        if (friendFilterField != null && !friendFilterField.getValue().equals(value)) {
+            friendFilterField.setValue(value);
+        } else {
+            updateFriendRows();
+        }
     }
 
     private int sidebarX() { return panelX + 18; }
@@ -146,7 +186,7 @@ final class TidalSocialsScreen extends Screen {
     private int detailWidth() {
         return Math.max(1, panelX + panelWidth - 18 - detailX());
     }
-    private int contentTop() { return panelY + 94; }
+    private int contentTop() { return panelY + (embedded ? 70 : 94); }
     private int contentBottom() { return panelY + panelHeight - 18; }
 
     private void rebuildControls() {
@@ -166,9 +206,10 @@ final class TidalSocialsScreen extends Screen {
         closeButton = addRenderableWidget(new TidalUi.ActionButton(closeX, panelY + 12,
                 36, 36, "×", TidalUi.ActionButton.Style.ICON, this::closeScreen));
         refreshButton = addRenderableWidget(new TidalUi.ActionButton(
-                closeX - 92, panelY + 16, 80, 28,
+                closeX - 92, panelY + (embedded ? 8 : 16), 80, 28,
                 errorMessage.isBlank() ? "Refresh" : "Retry",
                 TidalUi.ActionButton.Style.SECONDARY, this::refreshSocials));
+        closeButton.visible = !embedded;
         int leftX = sidebarX();
         int leftWidth = sidebarWidth();
         for (int i = 0; i < Section.values().length; i++) {
@@ -177,7 +218,8 @@ final class TidalSocialsScreen extends Screen {
                     ? "Messages" + unreadBadge() : target.label;
             int tabWidth = leftWidth / Section.values().length;
             TidalUi.ActionButton button = addRenderableWidget(new TidalUi.ActionButton(
-                    leftX + i * tabWidth, panelY + 58, tabWidth - 4, 28, label,
+                    leftX + i * tabWidth, panelY + (embedded ? 38 : 58),
+                    tabWidth - 4, 28, label,
                     TidalUi.ActionButton.Style.TAB, () -> changeSection(target)));
             button.highlighted = section == target;
         }
@@ -190,7 +232,8 @@ final class TidalSocialsScreen extends Screen {
             signInButton = addRenderableWidget(new TidalUi.ActionButton(
                     leftX + 12, bodyTop + 12, leftWidth - 24, 34, "Sign in to Aqua",
                     TidalUi.ActionButton.Style.PRIMARY,
-                    () -> Minecraft.getInstance().gui.setScreen(new TidalProfileScreen(this))));
+                    () -> Minecraft.getInstance().gui.setScreen(
+                            new TidalProfileScreen(profileReturnScreen()))));
             return;
         }
 
@@ -537,7 +580,7 @@ final class TidalSocialsScreen extends Screen {
         pendingLoads++;
         bounded.whenComplete((result, failure) -> {
             Minecraft.getInstance().execute(() -> {
-                if (Minecraft.getInstance().gui.screen() != this
+                if (!isScreenActive()
                         || generation != loadGeneration) return;
                 Throwable cause = failure == null ? null : rootCause(failure);
                 if (cause != null) loadHadError = true;
@@ -636,7 +679,7 @@ final class TidalSocialsScreen extends Screen {
         request.whenComplete((bytes, failure) -> Minecraft.getInstance().execute(() -> {
             activeLoads.remove(request);
             avatarLoads.remove(profile.id());
-            if (Minecraft.getInstance().gui.screen() != this || failure != null
+            if (!isScreenActive() || failure != null
                     || bytes == null || bytes.length == 0) return;
             NativeImage image = null;
             Identifier id = Identifier.fromNamespaceAndPath("tidal",
@@ -670,7 +713,7 @@ final class TidalSocialsScreen extends Screen {
         trackRequest(api.loadConversations(snapshot.friends()), 45)
                 .whenComplete((result, failure) ->
                 Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().gui.screen() != this) return;
+                    if (!isScreenActive()) return;
                     loading = false;
                     if (failure != null) {
                         errorMessage = userFacingError(failure);
@@ -697,7 +740,7 @@ final class TidalSocialsScreen extends Screen {
         loadingMessages = true;
         trackRequest(api.loadMessages(id, null), 20).whenComplete((result, failure) ->
                 Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().gui.screen() != this) return;
+                    if (!isScreenActive()) return;
                     loadingMessages = false;
                     if (selectedConversation == null) return;
                     if (!selectedConversation.id().equals(id)) {
@@ -734,7 +777,7 @@ final class TidalSocialsScreen extends Screen {
         updateActions();
         trackRequest(api.loadMessages(conversationId, before), 20)
                 .whenComplete((older, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().gui.screen() != this) return;
+                    if (!isScreenActive()) return;
                     loadingOlderMessages = false;
                     if (selectedConversation == null
                             || !selectedConversation.id().equals(conversationId)) return;
@@ -768,7 +811,7 @@ final class TidalSocialsScreen extends Screen {
         inputFocused = true;
         trackRequest(TidalClient.onlineFeatures().openConversation(friend.profile().id()), 20)
                 .whenComplete((id, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().gui.screen() != this) return;
+                    if (!isScreenActive()) return;
                     if (failure != null) {
                         errorMessage = userFacingError(failure);
                         actionSucceeded = false;
@@ -819,7 +862,7 @@ final class TidalSocialsScreen extends Screen {
         updateActions();
         trackRequest(TidalClient.onlineFeatures().sendFriendRequest(username), 20)
                 .whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().gui.screen() != this) return;
+                    if (!isScreenActive()) return;
                     loading = false;
                     if (failure != null) {
                         errorMessage = userFacingError(failure);
@@ -902,7 +945,7 @@ final class TidalSocialsScreen extends Screen {
         actionSucceeded = false;
         updateActions();
         trackRequest(action, 20).whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-            if (Minecraft.getInstance().gui.screen() != this) return;
+            if (!isScreenActive()) return;
             loading = false;
             if (failure != null) {
                 errorMessage = userFacingError(failure);
@@ -937,7 +980,7 @@ final class TidalSocialsScreen extends Screen {
         UUID conversationId = selectedConversation.id();
         trackRequest(TidalClient.onlineFeatures().sendMessage(conversationId, body), 20)
                 .whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().gui.screen() != this
+                    if (!isScreenActive()
                             || selectedConversation == null
                             || !selectedConversation.id().equals(conversationId)) return;
                     sending = false;
@@ -1009,7 +1052,8 @@ final class TidalSocialsScreen extends Screen {
     }
 
     private void closeScreen() {
-        Minecraft.getInstance().gui.setScreen(returnScreen);
+        if (embedded && host != null) host.closeHubScreen();
+        else Minecraft.getInstance().gui.setScreen(returnScreen);
     }
 
     @Override
@@ -1162,12 +1206,34 @@ final class TidalSocialsScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
+        if (embedded) {
+            extractEmbeddedRenderState(graphics, mouseX, mouseY, delta);
+            return;
+        }
         TidalUi.drawBackdropDim(graphics, width, height);
         String identity = TidalClient.aquaAuthenticated()
                 ? "Signed in as @" + (ownProfile == null ? "…" : ownProfile.username())
                 : "Signed out of Aqua";
         TidalUi.windowShell(graphics, font, panelX, panelY, panelWidth, panelHeight,
                 "SOCIALS", identity);
+        drawSocialsContent(graphics, mouseX, mouseY, delta);
+    }
+
+    void extractEmbeddedRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+                                    float delta) {
+        if (!embedded) return;
+        TidalUi.titleLabel(graphics, font, "SOCIALS", panelX + 8, panelY + 2,
+                TidalUi.PRIMARY);
+        String identity = TidalClient.aquaAuthenticated()
+                ? "Signed in as @" + (ownProfile == null ? "…" : ownProfile.username())
+                : "Signed out of Aqua";
+        TidalUi.captionLabel(graphics, font, identity, panelX + 8, panelY + 24,
+                TidalUi.SECONDARY);
+        drawSocialsContent(graphics, mouseX, mouseY, delta);
+    }
+
+    private void drawSocialsContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+                                    float delta) {
         TidalUi.surface(graphics, sidebarX(), contentTop() - 6, sidebarWidth(),
                 contentBottom() - contentTop() + 6, TidalTheme.Surface.PANEL);
         TidalUi.surface(graphics, detailX(), contentTop() - 6, detailWidth(),

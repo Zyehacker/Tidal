@@ -25,6 +25,7 @@ import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -130,14 +131,13 @@ public final class TidalScreen extends Screen {
     private static final Identifier BRAND_LOGO = Identifier.fromNamespaceAndPath(
             "tidal", "textures/gui/liquid-glass/tidal/brand/logo.png");
     private static TidalModule selectedForRender;
-    private static Tab lastTab = Tab.MODULES;
     private static HudSection lastHudSection = HudSection.ELEMENTS;
     private static CosmeticsSection lastCosmeticsSection = CosmeticsSection.SKIN;
     private static SettingsSection lastSettingsSection = SettingsSection.GENERAL;
     private static ModuleFilter lastModuleFilter = ModuleFilter.ALL;
     private static ModFilter lastModFilter = ModFilter.ALL;
 
-    private Tab tab = lastTab;
+    private Tab tab = Tab.MODULES;
     private final List<TidalModule> implementedModules = new ArrayList<>();
     private final List<TidalModManager.ModEntry> installedMods = new ArrayList<>();
     private final List<GridEntry> entries = new ArrayList<>();
@@ -184,6 +184,8 @@ public final class TidalScreen extends Screen {
     private TidalUi.ActionButton previousButton;
     private TidalUi.ActionButton nextButton;
     private TidalUi.ActionButton restoreDefaultsButton;
+    private TidalSocialsScreen socialsPage;
+    private TidalCosmeticsScreen cosmeticsPage;
     private Inspector inspector;
     private TidalModule selected;
     private SettingsSection settingsSection = lastSettingsSection;
@@ -235,12 +237,11 @@ public final class TidalScreen extends Screen {
     private record GridEntry(TidalModule module, int row, int column) {}
 
     public TidalScreen() {
-        this((Screen) null);
+        this(Tab.MODULES, "", null, null);
     }
 
     TidalScreen(Screen returnScreen) {
-        this(lastTab, "", null, true);
-        this.returnScreen = returnScreen;
+        this(Tab.MODULES, "", null, returnScreen);
     }
 
     static TidalScreen settingsScreen() {
@@ -248,7 +249,7 @@ public final class TidalScreen extends Screen {
     }
 
     static Screen cosmeticsScreen(Screen returnScreen) {
-        return new TidalCosmeticsScreen(returnScreen);
+        return new TidalScreen(Tab.COSMETICS, "", null, returnScreen);
     }
 
     private TidalScreen(Tab initialTab, String initialSearch, TidalModule initialSelection) {
@@ -257,7 +258,7 @@ public final class TidalScreen extends Screen {
 
     private TidalScreen(Tab initialTab, String initialSearch, TidalModule initialSelection,
                         Screen returnScreen) {
-        this(initialTab, initialSearch, initialSelection, false);
+        this(initialTab, initialSearch, initialSelection, true);
         this.returnScreen = returnScreen;
     }
 
@@ -265,7 +266,7 @@ public final class TidalScreen extends Screen {
                         boolean resetNavigation) {
         super(Component.literal("Tidal"));
         if (resetNavigation) NAVIGATION_BACK_STACK.clear();
-        tab = initialTab == Tab.SOCIALS ? Tab.MODULES : initialTab;
+        tab = initialTab;
         searchValue = initialSearch;
         selected = initialSelection;
     }
@@ -298,7 +299,29 @@ public final class TidalScreen extends Screen {
         inspector = addRenderableWidget(new Inspector());
         createModulePreferenceControls();
         refreshContent();
+        initializeHubPage();
     }
+
+    private void initializeHubPage() {
+        if (tab == Tab.SOCIALS) {
+            if (socialsPage == null) socialsPage = new TidalSocialsScreen(this);
+            socialsPage.initEmbedded(this);
+            socialsPage.setHubSearch(searchValue);
+        } else if (tab == Tab.COSMETICS) {
+            if (cosmeticsPage == null) cosmeticsPage = new TidalCosmeticsScreen(this);
+            cosmeticsPage.initEmbedded(this);
+            cosmeticsPage.setHubSearch(searchValue);
+        }
+    }
+
+    int hubPageX() { return gridX + 4; }
+    int hubPageY() { return gridY + 4; }
+    int hubPageWidth() { return Math.max(1, gridWidth - 8); }
+    int hubPageHeight() { return Math.max(1, footerY - gridY - 14); }
+    int hubScreenWidth() { return width; }
+    int hubScreenHeight() { return height; }
+    boolean isHubPageActive() { return minecraft.gui.screen() == this; }
+    void closeHubScreen() { startClosing(); }
 
     private void calculateLayout() {
         menuWidth = Math.min(TidalUi.windowWidth(width), Math.max(1, width - 48));
@@ -340,6 +363,11 @@ public final class TidalScreen extends Screen {
                             value.trim().toLowerCase(Locale.ROOT));
                     if (matchingSection != null) settingsSection = matchingSection;
                 }
+                if (tab == Tab.SOCIALS && socialsPage != null) {
+                    socialsPage.setHubSearch(value);
+                } else if (tab == Tab.COSMETICS && cosmeticsPage != null) {
+                    cosmeticsPage.setHubSearch(value);
+                }
                 page = 0;
                 closeInspector();
                 refreshContent();
@@ -373,12 +401,10 @@ public final class TidalScreen extends Screen {
                 tab == Tab.FRAMEGEN, y, itemHeight);
         y += pitch;
         addMainNavigationButton("Socials", () ->
-                minecraft.gui.setScreen(new TidalSocialsScreen(this)),
-                false, y, itemHeight);
+                switchTab(Tab.SOCIALS), tab == Tab.SOCIALS, y, itemHeight);
         y += pitch;
         addMainNavigationButton("Cosmetics", () ->
-                minecraft.gui.setScreen(new TidalCosmeticsScreen(this)),
-                false, y, itemHeight);
+                switchTab(Tab.COSMETICS), tab == Tab.COSMETICS, y, itemHeight);
         y += pitch;
         addMainNavigationButton("Settings", () -> switchTab(Tab.SETTINGS),
                 tab == Tab.SETTINGS, y, itemHeight);
@@ -415,16 +441,6 @@ public final class TidalScreen extends Screen {
                 x = addContextButton(filter.label, x, y, modFilter == filter, () -> {
                     modFilter = filter;
                     lastModFilter = filter;
-                    page = 0;
-                    refreshContent();
-                });
-            }
-        } else if (tab == Tab.COSMETICS) {
-            for (CosmeticsSection section : CosmeticsSection.values()) {
-                x = addContextButton(section.label, x, y,
-                        cosmeticsSection == section, () -> {
-                    cosmeticsSection = section;
-                    lastCosmeticsSection = section;
                     page = 0;
                     refreshContent();
                 });
@@ -492,13 +508,11 @@ public final class TidalScreen extends Screen {
     }
 
     private void switchTab(Tab target) {
-        if (target == Tab.SOCIALS) return;
         if (tab == target) return;
         NAVIGATION_BACK_STACK.push(tab);
         searchValue = search == null ? searchValue : search.getValue();
         tab = target;
         tabTransition = new TidalMotion.Spring(0.0f);
-        lastTab = target;
         page = 0;
         if (target == Tab.FRAMEGEN) frameGenScrollOffset = 0;
         selected = null;
@@ -1263,9 +1277,6 @@ public final class TidalScreen extends Screen {
                                 && filter == moduleFilter);
                 case MODS -> java.util.Arrays.stream(ModFilter.values())
                         .anyMatch(filter -> filter.label.equals(label) && filter == modFilter);
-                case COSMETICS -> java.util.Arrays.stream(CosmeticsSection.values())
-                        .anyMatch(section -> section.label.equals(label)
-                                && section == cosmeticsSection);
                 case SETTINGS -> java.util.Arrays.stream(SETTINGS_SECTIONS)
                         .anyMatch(section -> section.label.equals(label)
                                 && section == settingsSection);
@@ -1372,8 +1383,7 @@ public final class TidalScreen extends Screen {
                 || showOwnNametagControl == null
                 || shareTidalPresenceControl == null
                 || discordRichPresenceControl == null) return;
-        boolean cosmeticsVisible = tab == Tab.COSMETICS && !isGlobalModuleSearch(
-                search == null ? searchValue : search.getValue());
+        boolean cosmeticsVisible = false;
         int contentX = gridX + 8;
         int contentWidth = Math.max(1, gridWidth - 16);
         skinPreviewX = gridX + 10;
@@ -1608,8 +1618,11 @@ public final class TidalScreen extends Screen {
         String query = search == null ? searchValue.trim().toLowerCase(Locale.ROOT)
                 : search.getValue().trim().toLowerCase(Locale.ROOT);
         boolean globalModuleSearch = isGlobalModuleSearch(query);
-        if (!globalModuleSearch && tab == Tab.COSMETICS) {
-            drawCosmeticsPage(graphics, mouseX, mouseY, delta);
+        if (!globalModuleSearch && tab == Tab.SOCIALS && socialsPage != null) {
+            socialsPage.extractEmbeddedRenderState(graphics, mouseX, mouseY, delta);
+        } else if (!globalModuleSearch && tab == Tab.COSMETICS
+                && cosmeticsPage != null) {
+            cosmeticsPage.extractEmbeddedRenderState(graphics, mouseX, mouseY, delta);
         } else if (!globalModuleSearch && tab == Tab.FRAMEGEN) {
             drawFrameGenPage(graphics);
         } else if (!globalModuleSearch && tab == Tab.SETTINGS) {
@@ -1947,10 +1960,19 @@ public final class TidalScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (tab == Tab.SOCIALS && socialsPage != null) socialsPage.tick();
+        if (tab == Tab.COSMETICS && cosmeticsPage != null) cosmeticsPage.tick();
         if (closingAt != 0 && TidalUi.nowMillis() - closingAt >= TRANSITION_MILLIS) {
             TidalSounds.stopAmbient();
             minecraft.gui.setScreen(returnScreen);
         }
+    }
+
+    @Override
+    public void removed() {
+        if (socialsPage != null) socialsPage.disposeEmbedded();
+        if (cosmeticsPage != null) cosmeticsPage.disposeEmbedded();
+        super.removed();
     }
 
     @Override
@@ -1972,6 +1994,10 @@ public final class TidalScreen extends Screen {
             startClosing();
             return true;
         }
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.keyPressed(event)) return true;
+        if (tab == Tab.COSMETICS && cosmeticsPage != null
+                && cosmeticsPage.keyPressed(event)) return true;
         if (event.key() == InputConstants.KEY_RSHIFT && !capturingKey
                 && !(getFocused() instanceof EditBox)) {
             startClosing();
@@ -1989,15 +2015,23 @@ public final class TidalScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.charTyped(event)) return true;
+        if (tab == Tab.COSMETICS && cosmeticsPage != null
+                && cosmeticsPage.charTyped(event)) return true;
+        return super.charTyped(event);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount,
                                  double verticalAmount) {
-        if (closingAt == 0 && tab == Tab.COSMETICS
-                && cosmeticsSection == CosmeticsSection.SKIN
-                && isInsideSkinPreview(mouseX, mouseY)) {
-            previewZoom = Math.max(50, Math.min(110,
-                    previewZoom + (verticalAmount > 0 ? 8 : -8)));
-            return true;
-        }
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseScrolled(mouseX, mouseY, horizontalAmount,
+                verticalAmount)) return true;
+        if (tab == Tab.COSMETICS && cosmeticsPage != null
+                && cosmeticsPage.mouseScrolled(mouseX, mouseY, horizontalAmount,
+                verticalAmount)) return true;
         if (closingAt == 0 && inspectorOpen && inspector.isMouseOver(mouseX, mouseY)) {
             return true;
         }
@@ -2032,19 +2066,16 @@ public final class TidalScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (closingAt != 0) return true;
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseClicked(event, doubleClick)) return true;
+        if (tab == Tab.COSMETICS && cosmeticsPage != null
+                && cosmeticsPage.mouseClicked(event, doubleClick)) return true;
         if (capturingKey) {
             TidalModule target = bindingTarget != null ? bindingTarget : selected;
             if (target != null) TidalKeybinds.setKeyCode(target, -(event.button() + 1));
             capturingKey = false;
             bindingTarget = null;
             refreshContent();
-            return true;
-        }
-        if (tab == Tab.COSMETICS && cosmeticsSection == CosmeticsSection.SKIN
-                && event.button() == 0 && isInsideSkinModel(event.x(), event.y())
-                && !zoomOutButton.isMouseOver(event.x(), event.y())
-                && !zoomInButton.isMouseOver(event.x(), event.y())) {
-            draggingSkinPreview = true;
             return true;
         }
         if (inspectorOpen) {
@@ -2072,21 +2103,19 @@ public final class TidalScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
-        if (draggingSkinPreview && event.button() == 0) {
-            previewRotation = (previewRotation
-                    + (float) deltaX * 0.8f) % 360.0f;
-            if (previewRotation < 0.0f) previewRotation += 360.0f;
-            return true;
-        }
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseDragged(event, deltaX, deltaY)) return true;
+        if (tab == Tab.COSMETICS && cosmeticsPage != null
+                && cosmeticsPage.mouseDragged(event, deltaX, deltaY)) return true;
         return super.mouseDragged(event, deltaX, deltaY);
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (draggingSkinPreview && event.button() == 0) {
-            draggingSkinPreview = false;
-            return true;
-        }
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseReleased(event)) return true;
+        if (tab == Tab.COSMETICS && cosmeticsPage != null
+                && cosmeticsPage.mouseReleased(event)) return true;
         return super.mouseReleased(event);
     }
 
