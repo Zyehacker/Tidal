@@ -127,9 +127,27 @@ final class TidalTextRenderer {
         }
     }
 
+    static void draw(GuiGraphicsExtractor graphics, Font fallback, String text,
+                     float x, int y, int color, boolean bold, float scale) {
+        if (Float.compare(scale, 1.0f) == 0) {
+            draw(graphics, fallback, text, x, y, color, bold);
+            return;
+        }
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        pose.translate(x * (1.0f - scale), y * (1.0f - scale));
+        pose.scale(scale, scale);
+        draw(graphics, fallback, text, x, y, color, bold);
+        pose.popMatrix();
+    }
+
     static int width(String text) {
         ensureBaked();
         return Math.round(layout(text).width / (float) deviceScaleX());
+    }
+
+    static int width(String text, float scale) {
+        return Math.round(width(text) * scale);
     }
 
     static OffscreenText renderOffscreen(String text, int deviceScale) {

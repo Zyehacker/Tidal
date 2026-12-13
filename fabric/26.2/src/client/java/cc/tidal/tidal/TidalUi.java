@@ -740,6 +740,24 @@ final class TidalUi {
         TidalTextRenderer.draw(graphics, font, text, x, y, color);
     }
 
+    static void titleLabel(GuiGraphicsExtractor graphics, Font font, String text, int x, int y,
+                           int color) {
+        TidalTextRenderer.draw(graphics, font, text, x, y, color, false,
+                TidalTheme.TypeScale.TITLE);
+    }
+
+    static void sectionLabel(GuiGraphicsExtractor graphics, Font font, String text, int x, int y,
+                             int color) {
+        TidalTextRenderer.draw(graphics, font, text, x, y, color, false,
+                TidalTheme.TypeScale.SECTION);
+    }
+
+    static void captionLabel(GuiGraphicsExtractor graphics, Font font, String text, int x, int y,
+                             int color) {
+        TidalTextRenderer.draw(graphics, font, text, x, y, color, false,
+                TidalTheme.TypeScale.CAPTION);
+    }
+
     static Component uiText(String text) {
         return Component.literal(text).withStyle(
                 Style.EMPTY.withFont(TidalTheme.FONT_DESCRIPTION));
@@ -830,11 +848,12 @@ final class TidalUi {
 
     static void strongLabel(GuiGraphicsExtractor graphics, Font font, String text, int x, int y,
                             int color) {
-        TidalTextRenderer.draw(graphics, font, text, x, y, color, true);
+        TidalTextRenderer.draw(graphics, font, text, x, y, color, true,
+                TidalTheme.TypeScale.SECTION);
     }
 
     static int strongWidth(Font font, String text) {
-        return TidalTextRenderer.width(text);
+        return TidalTextRenderer.width(text, TidalTheme.TypeScale.SECTION);
     }
 
     private static Component strongText(String text) {

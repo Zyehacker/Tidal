@@ -44,7 +44,7 @@ public final class GlassRenderer {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Glass");
     private static final int MAX_SURFACES = 160;
     /** Target-space blur radius mapped from an 8px diffusion radius at 1080p. */
-    private static final float BLUR_RADIUS_1080P = 8.0f;
+    private static final float BLUR_RADIUS_1080P = TidalTheme.Glass.BLUR_RADIUS;
     private static final int SHAPE_DATA_COLUMNS = 7;
     private static final int QUALITY_OFF = 0;
     private static final int QUALITY_BALANCED = 1;

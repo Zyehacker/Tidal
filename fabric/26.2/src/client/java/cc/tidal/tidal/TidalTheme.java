@@ -31,14 +31,29 @@ final class TidalTheme {
     }
 
     static final class Radius {
-        static final int WINDOW = 28;
-        static final int PANEL = 18;
-        static final int CARD = 16;
-        static final int CONTROL = 10;
-        static final int PILL = 16;
+        static final int WINDOW = 20;
+        static final int PANEL = 14;
+        static final int CARD = 12;
+        static final int CONTROL = 8;
         static final int TOGGLE = 999;
 
         private Radius() {}
+    }
+
+    static final class TypeScale {
+        static final float TITLE = 1.6f;
+        static final float SECTION = 1.3f;
+        static final float BODY = 1.0f;
+        static final float CAPTION = 0.9f;
+
+        private TypeScale() {}
+    }
+
+    static final class Contrast {
+        static final float TEXT_MINIMUM = 4.5f;
+        static final float BORDER_MINIMUM = 3.0f;
+
+        private Contrast() {}
     }
 
     static final class Elevation {
@@ -55,6 +70,11 @@ final class TidalTheme {
         static final float CONTROL_STIFFNESS = 260.0f;
         static final float PANEL_STIFFNESS = 190.0f;
         static final float SPRING_DAMPING = 0.82f;
+        static final int HOVER_DURATION_MILLIS = 140;
+        static final int TAB_DURATION_MILLIS = 180;
+        static final int PANEL_OPEN_DURATION_MILLIS = 220;
+        static final int PANEL_CLOSE_DURATION_MILLIS = 150;
+        static final int STAGGER_TOTAL_MILLIS = 80;
         static final int MENU_DURATION_MILLIS = 210;
 
         private Motion() {}
@@ -66,7 +86,9 @@ final class TidalTheme {
         static final int OVERLAY_OPACITY = 235;
         static final int SHADOW_OPACITY = 72;
         static final int BLUR_RADIUS = 8;
+        static final float BLUR_RADIUS_REFERENCE_HEIGHT = 1080.0f;
         static final int BACKDROP_DIM_ALPHA = 0x60;
+        static final float BACKDROP_DIM_PERCENT = BACKDROP_DIM_ALPHA * 100.0f / 255.0f;
 
         private Glass() {}
     }
@@ -85,7 +107,7 @@ final class TidalTheme {
         static final Surface CONTROL_PRESSED = new Surface(
                 Radius.CONTROL, 0xFF1E1F22, 0.60f, 0.56f, 0.16f, 0.015f);
         static final Surface TAB_ACTIVE = new Surface(
-                Radius.PILL, 0xFF303236, 0.68f, 0.48f, 0.0f, 0.0f);
+                Radius.CONTROL, 0xFF303236, 0.68f, 0.48f, 0.0f, 0.0f);
 
         final int radius;
         int tintColor;
