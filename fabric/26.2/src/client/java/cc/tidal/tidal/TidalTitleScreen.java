@@ -175,24 +175,6 @@ final class TidalTitleScreen extends Screen {
         TidalUi.titleLabel(graphics, Minecraft.getInstance().font, "TIDAL",
                 centerX - titleWidth / 2, layout.titleY, 0xFFFFFFFF);
 
-        int cardLogoSize = Math.min(layout.cardLogoSize, Math.max(1, layout.cardHeight / 3));
-        int contentHeight = cardLogoSize + layout.cardContentGap
-                + Minecraft.getInstance().font.lineHeight;
-        int contentY = layout.cardY + (layout.cardHeight - contentHeight) / 2;
-        if (layout.showCard()) {
-            TidalUi.drawAsset(graphics, "components/menu_card", layout.cardX, layout.cardY,
-                    layout.cardWidth, layout.cardHeight);
-            graphics.blit(RenderPipelines.GUI_TEXTURED, BRAND_LOGO,
-                    layout.cardX + (layout.cardWidth - cardLogoSize) / 2,
-                    contentY, 0, 0, cardLogoSize, cardLogoSize,
-                    1920, 1920, 1920, 1920,
-                    TidalUi.withAlpha(0xFFFFFFFF, Math.round(fade * 255)));
-            drawSpacedText(graphics, Minecraft.getInstance().font, "TIDAL",
-                    layout.cardX + layout.cardWidth / 2,
-                    contentY + cardLogoSize + layout.cardContentGap,
-                    TidalUi.withAlpha(0xFFEAF4FF, Math.round(fade * 255)), 1.0f, true);
-        }
-
         String tidalVersion = FabricLoader.getInstance().getModContainer("tidal")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
@@ -240,13 +222,13 @@ final class TidalTitleScreen extends Screen {
         int titleHeight = Math.max(lineHeight,
                 Math.round(lineHeight * TidalTheme.TypeScale.TITLE));
         int edge = Math.max(12, Math.round(Math.min(width, height) * 0.03f));
-        int iconButtonSize = height < 360 ? 24 : 32;
-        int buttonHeight = height < 320 ? 24 : 32;
-        int buttonGap = height < 320 ? 10 : 16;
+        int iconButtonSize = height < 360 ? 28 : 36;
+        int buttonHeight = height < 320 ? 28 : 40;
+        int buttonGap = height < 320 ? 10 : 14;
         int headingGap = height < 320 ? 8 : 12;
         int titleGap = 8;
         int copyrightY = height - edge - lineHeight;
-        int navGap = height < 360 ? 10 : 16;
+        int navGap = height < 360 ? 10 : 14;
         int navWidth = Math.max(1, Math.min(iconButtonSize,
                 Math.max(1, width - edge * 2 - navGap * 3) / 4));
         int navStep = navWidth + navGap;
@@ -256,7 +238,7 @@ final class TidalTitleScreen extends Screen {
         int contentTop = edge + iconButtonSize + 14;
         int contentBottom = (showNav ? navTop : copyrightY) - 12;
         int available = Math.max(0, contentBottom - contentTop);
-        int logoSize = Math.max(14, Math.round(height * 0.11f));
+        int logoSize = Math.max(16, Math.round(height * 0.14f));
         int fixed = titleGap + titleHeight + headingGap + buttonHeight * 2 + buttonGap;
         if (logoSize + fixed > available) logoSize = Math.max(12, available - fixed);
         int required = logoSize + fixed;
@@ -272,39 +254,16 @@ final class TidalTitleScreen extends Screen {
         int primaryY = titleY + titleHeight + headingGap;
         int buttonWidth = Math.max(140, Math.min(360, Math.round(width * 0.26f)));
         buttonWidth = Math.min(buttonWidth, Math.max(1, width - edge * 2));
-        boolean showCard = width >= 560 && height >= 360;
-        int cardWidth = showCard ? Math.max(1, Math.round(width * 0.11f)) : 0;
-        int cardHeight = showCard ? Math.max(1, Math.round(cardWidth * 94.0f / 220.0f)) : 0;
-        int cardY = showCard ? copyrightY - 4 - cardHeight : 0;
         return new Layout(edge, iconButtonSize, logoSize, logoY, titleY,
                 width / 2 - buttonWidth / 2, primaryY, primaryY + buttonHeight + buttonGap,
                 buttonWidth, buttonHeight, navStart, navStep, navWidth, navTop,
-                width - edge - cardWidth, cardY, cardWidth, cardHeight,
-                30, 2, copyrightY, showNav, showCard);
+                copyrightY, showNav);
     }
 
     private record Layout(int edge, int iconButtonSize, int logoSize, int logoY, int titleY,
                           int primaryX, int primaryY, int secondaryY, int primaryWidth,
                           int primaryHeight, int navStart, int navStep, int navWidth,
-                          int bottomY, int cardX, int cardY, int cardWidth, int cardHeight,
-                          int cardLogoSize, int cardContentGap, int copyrightY,
-                          boolean showNav, boolean showCard) {}
-
-    private static void drawSpacedText(GuiGraphicsExtractor graphics, Font font, String text,
-                                       int centerX, int y, int color, float spacing,
-                                       boolean bold) {
-        int[] codePoints = text.codePoints().toArray();
-        float totalWidth = spacing * Math.max(0, codePoints.length - 1);
-        for (int codePoint : codePoints) {
-            totalWidth += TidalUi.textWidth(font, new String(Character.toChars(codePoint)));
-        }
-        float x = centerX - totalWidth / 2.0f;
-        for (int codePoint : codePoints) {
-            String glyph = new String(Character.toChars(codePoint));
-            TidalTextRenderer.draw(graphics, font, glyph, x, y, color, bold);
-            x += TidalUi.textWidth(font, glyph) + spacing;
-        }
-    }
+                          int bottomY, int copyrightY, boolean showNav) {}
 
     private static void drawFitText(GuiGraphicsExtractor graphics, Font font, String text,
                                     int x, int y, int width, int color, boolean bold) {

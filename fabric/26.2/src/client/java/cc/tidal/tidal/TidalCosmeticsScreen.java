@@ -33,6 +33,12 @@ final class TidalCosmeticsScreen extends Screen {
     private static final System.Logger LOGGER =
             System.getLogger(TidalCosmeticsScreen.class.getName());
     private static final int PAGE_SIZE = 3;
+    private static final long CATALOGUE_CACHE_TTL_MILLIS = TimeUnit.MINUTES.toMillis(5);
+    private static UUID cachedUserId;
+    private static List<TidalSocialsClient.Cosmetic> cachedCatalogue = List.of();
+    private static Set<String> cachedOwnedItemIds = Set.of();
+    private static String cachedEquippedCapeId;
+    private static long cachedAtMillis;
     private final Screen returnScreen;
     private TidalScreen host;
     private boolean embedded;
@@ -42,9 +48,9 @@ final class TidalCosmeticsScreen extends Screen {
     private int previewEpoch;
     private final Set<CompletableFuture<?>> activeLoads = ConcurrentHashMap.newKeySet();
     private final List<TidalUi.ActionButton> equipButtons = new ArrayList<>();
+    private final List<TidalUi.ActionButton> unequipButtons = new ArrayList<>();
     private TidalUi.ActionButton signInButton;
     private TidalUi.ActionButton refreshButton;
-    private TidalUi.ActionButton unequipButton;
     private TidalUi.ActionButton previousButton;
     private TidalUi.ActionButton nextButton;
     private List<TidalSocialsClient.Cosmetic> catalogue = List.of();
@@ -90,6 +96,7 @@ final class TidalCosmeticsScreen extends Screen {
         }
         clearWidgets();
         equipButtons.clear();
+        unequipButtons.clear();
         TidalUi.ActionButton closeButton = addRenderableWidget(new TidalUi.ActionButton(
                 panelX + panelWidth - 30, panelY + 12, 18, 18, "x",
                 TidalUi.ActionButton.Style.QUIET, this::closeScreen));
@@ -101,17 +108,16 @@ final class TidalCosmeticsScreen extends Screen {
         refreshButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 196,
                 panelY + (embedded ? 6 : 16), 80, 24, "Refresh",
                 TidalUi.ActionButton.Style.SECONDARY, this::refresh));
-        unequipButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 108,
-                panelY + (embedded ? 6 : 16), 72, 24, "Unequip",
-                TidalUi.ActionButton.Style.SECONDARY, this::unequip));
         boolean authed = TidalClient.aquaAuthenticated();
         signInButton.visible = !authed;
         refreshButton.visible = authed;
-        unequipButton.visible = authed && equippedLoaded && equippedCapeId != null && !equippedCapeId.isBlank();
-        unequipButton.active = unequipButton.visible && !submitting && !loading;
         rebuildCapeButtons();
         TidalSocialsClient api = TidalClient.onlineFeatures();
         UUID currentUserId = api == null ? null : api.currentUserId();
+        if (authed && currentUserId != null
+                && (loadedUserId == null || !loadedUserId.equals(currentUserId))) {
+            restoreCachedCollection(currentUserId);
+        }
         if (authed && (loadedUserId == null || !loadedUserId.equals(currentUserId)
                 || !collectionReady() || !equippedLoaded) && !loading) refresh();
         updatePagerButtons();
@@ -128,11 +134,6 @@ final class TidalCosmeticsScreen extends Screen {
         if (embedded) removed();
     }
 
-    private boolean isScreenActive() {
-        return embedded ? host != null && host.isHubPageActive()
-                : Minecraft.getInstance().gui.screen() == this;
-    }
-
     void setHubSearch(String value) {
         String filter = value.strip().toLowerCase(java.util.Locale.ROOT);
         if (filter.equals(searchFilter)) return;
@@ -144,7 +145,9 @@ final class TidalCosmeticsScreen extends Screen {
 
     private void rebuildCapeButtons() {
         for (TidalUi.ActionButton button : equipButtons) removeWidget(button);
+        for (TidalUi.ActionButton button : unequipButtons) removeWidget(button);
         equipButtons.clear();
+        unequipButtons.clear();
         if (!collectionReady() || !TidalClient.aquaAuthenticated()) return;
         List<TidalSocialsClient.Cosmetic> visible = pageItems();
         int columns = Math.max(1, visible.size());
@@ -158,10 +161,22 @@ final class TidalCosmeticsScreen extends Screen {
             TidalSocialsClient.Cosmetic cape = visible.get(i);
             int x = cardX + i * (cardWidth + gap);
             boolean equipped = equippedLoaded && cape.id().equals(equippedCapeId);
-            if (equipped) continue;
-            TidalUi.ActionButton button = new TidalUi.ActionButton(x + 12, cardY + cardH - 36, cardWidth - 24, 24, submitting ? "Working..." : "Equip", TidalUi.ActionButton.Style.PRIMARY, () -> equip(cape));
-            button.active = !submitting && !loading;
-            equipButtons.add(addRenderableWidget(button));
+            int buttonGap = 6;
+            int buttonWidth = Math.max(1, (cardWidth - 24 - buttonGap) / 2);
+            TidalUi.ActionButton equip = new TidalUi.ActionButton(x + 12,
+                    cardY + cardH - 36, buttonWidth, 24,
+                    equipped ? "Equipped" : submitting ? "Working…" : "Equip",
+                    equipped ? TidalUi.ActionButton.Style.QUIET
+                            : TidalUi.ActionButton.Style.PRIMARY,
+                    () -> equip(cape));
+            equip.active = !equipped && !submitting && !loading;
+            equipButtons.add(addRenderableWidget(equip));
+            TidalUi.ActionButton unequip = new TidalUi.ActionButton(
+                    x + 12 + buttonWidth + buttonGap, cardY + cardH - 36,
+                    buttonWidth, 24, "Unequip", TidalUi.ActionButton.Style.SECONDARY,
+                    this::unequip);
+            unequip.active = equipped && !submitting && !loading;
+            unequipButtons.add(addRenderableWidget(unequip));
         }
     }
 
@@ -212,18 +227,53 @@ final class TidalCosmeticsScreen extends Screen {
         updateWidgetState();
     }
 
+    private boolean restoreCachedCollection(UUID userId) {
+        if (!userId.equals(cachedUserId)
+                || System.currentTimeMillis() - cachedAtMillis > CATALOGUE_CACHE_TTL_MILLIS) {
+            return false;
+        }
+        loadedUserId = userId;
+        catalogue = cachedCatalogue;
+        ownedItemIds = cachedOwnedItemIds;
+        equippedCapeId = cachedEquippedCapeId;
+        catalogueLoaded = true;
+        ownershipLoaded = true;
+        equippedLoaded = true;
+        catalogueError = "";
+        ownershipError = "";
+        equipmentError = "";
+        ownedCapes = catalogue.stream()
+                .filter(cape -> ownedItemIds.contains(cape.id())).toList();
+        rebuildCapeButtons();
+        updatePagerButtons();
+        loadPagePreviews();
+        return true;
+    }
+
     private <T> void trackLoad(CompletableFuture<T> request, int generation, BiConsumer<T, Throwable> completion) {
-        CompletableFuture<T> bounded = trackRequest(request, 45);
+        CompletableFuture<T> bounded = trackRequest(request, 15);
         pendingLoads++;
         bounded.whenComplete((result, failure) -> Minecraft.getInstance().execute(() -> {
             activeLoads.remove(bounded);
-            if (!isScreenActive() || generation != loadGeneration) return;
+            if (generation != loadGeneration) return;
             Throwable cause = failure == null ? null : rootCause(failure);
             try { completion.accept(result, cause); }
             catch (RuntimeException exception) { actionError = "Unable to update cape collection."; LOGGER.log(System.Logger.Level.ERROR, "Cosmetics load callback failed: {0}", rootCause(exception).getClass().getSimpleName()); }
             finally { pendingLoads = Math.max(0, pendingLoads - 1); loading = pendingLoads > 0; }
+            cacheLoadedCollection();
             updateWidgetState();
         }));
+    }
+
+    private void cacheLoadedCollection() {
+        if (!catalogueLoaded || !ownershipLoaded || !equippedLoaded
+                || loadedUserId == null || !catalogueError.isBlank()
+                || !ownershipError.isBlank() || !equipmentError.isBlank()) return;
+        cachedUserId = loadedUserId;
+        cachedCatalogue = List.copyOf(catalogue);
+        cachedOwnedItemIds = Set.copyOf(ownedItemIds);
+        cachedEquippedCapeId = equippedCapeId;
+        cachedAtMillis = System.currentTimeMillis();
     }
 
     private <T> CompletableFuture<T> trackRequest(CompletableFuture<T> request, long timeoutSeconds) {
@@ -297,8 +347,7 @@ final class TidalCosmeticsScreen extends Screen {
     }
 
     private boolean acceptPreview(String id, int generation, int epoch) {
-        if (Minecraft.getInstance().gui.screen() == this
-                && generation == loadGeneration && epoch == previewEpoch) return true;
+        if (generation == loadGeneration && epoch == previewEpoch) return true;
         loadingPreviews.remove(id);
         return false;
     }
@@ -371,11 +420,19 @@ final class TidalCosmeticsScreen extends Screen {
         TidalSocialsClient api = TidalClient.onlineFeatures();
         if (api == null) { actionError = "Aqua services are unavailable right now."; return; }
         submitting = true; actionError = ""; updateWidgetState();
+        int generation = loadGeneration;
         trackRequest(api.equipCosmetic(cape.id()), 20).whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-            if (!isScreenActive()) return;
+            if (generation != loadGeneration) return;
             submitting = false;
             if (failure != null) { actionError = errorMessage(failure); updateWidgetState(); }
-            else { equippedCapeId = cape.id(); equippedLoaded = true; TidalClient.refreshEquippedCape(); rebuildCapeButtons(); updateWidgetState(); }
+            else {
+                equippedCapeId = cape.id();
+                equippedLoaded = true;
+                cacheLoadedCollection();
+                TidalClient.refreshEquippedCape();
+                rebuildCapeButtons();
+                updateWidgetState();
+            }
         }));
     }
 
@@ -384,19 +441,42 @@ final class TidalCosmeticsScreen extends Screen {
         TidalSocialsClient api = TidalClient.onlineFeatures();
         if (api == null) return;
         submitting = true; actionError = ""; updateWidgetState();
+        int generation = loadGeneration;
         trackRequest(api.unequipCape(), 20).whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-            if (!isScreenActive()) return;
+            if (generation != loadGeneration) return;
             submitting = false;
             if (failure != null) { actionError = errorMessage(failure); updateWidgetState(); }
-            else { equippedCapeId = ""; TidalClient.refreshEquippedCape(); rebuildCapeButtons(); updateWidgetState(); }
+            else {
+                equippedCapeId = "";
+                cacheLoadedCollection();
+                TidalClient.refreshEquippedCape();
+                rebuildCapeButtons();
+                updateWidgetState();
+            }
         }));
     }
 
     private void updateWidgetState() {
-        if (refreshButton != null) { refreshButton.visible = TidalClient.aquaAuthenticated(); refreshButton.active = !loading && !submitting; refreshButton.setMessage(Component.literal(loading ? "Loading..." : "Refresh")); }
-        if (unequipButton != null) { unequipButton.visible = TidalClient.aquaAuthenticated() && collectionReady() && equippedLoaded && equippedCapeId != null && !equippedCapeId.isBlank(); unequipButton.active = !loading && !submitting && unequipButton.visible; }
+        if (refreshButton != null) {
+            boolean retry = !catalogueError.isBlank() || !ownershipError.isBlank()
+                    || !equipmentError.isBlank();
+            refreshButton.visible = TidalClient.aquaAuthenticated();
+            refreshButton.active = !loading && !submitting;
+            refreshButton.setMessage(Component.literal(
+                    loading ? "Loading…" : retry ? "Retry" : "Refresh"));
+        }
         if (signInButton != null) signInButton.visible = !TidalClient.aquaAuthenticated();
-        for (TidalUi.ActionButton button : equipButtons) button.active = !loading && !submitting;
+        List<TidalSocialsClient.Cosmetic> visible = pageItems();
+        for (int i = 0; i < visible.size() && i < equipButtons.size()
+                && i < unequipButtons.size(); i++) {
+            boolean equipped = equippedLoaded
+                    && visible.get(i).id().equals(equippedCapeId);
+            TidalUi.ActionButton equip = equipButtons.get(i);
+            equip.setMessage(Component.literal(equipped ? "Equipped"
+                    : submitting ? "Working…" : "Equip"));
+            equip.active = !equipped && !loading && !submitting;
+            unequipButtons.get(i).active = equipped && !loading && !submitting;
+        }
         updatePagerButtons();
     }
 
@@ -587,7 +667,7 @@ final class TidalCosmeticsScreen extends Screen {
             boolean equipped = equippedLoaded && cape.id().equals(equippedCapeId);
             TidalUi.cleanCard(graphics, x, cardY, cardWidth, cardH);
             if (equipped) TidalUi.outline(graphics, x, cardY, cardWidth, cardH, TidalUi.SUCCESS);
-            int previewHeight = Math.min(150, Math.max(48, cardH - 76));
+            int previewHeight = Math.min(150, Math.max(48, cardH - 96));
             int previewWidth = Math.max(30, previewHeight * 10 / 16);
             if (previewWidth > cardWidth - 24) {
                 previewWidth = Math.max(20, cardWidth - 24);
@@ -617,8 +697,6 @@ final class TidalCosmeticsScreen extends Screen {
             TidalUi.strongLabel(graphics, font,
                     TidalUi.fitText(font, cape.name(), cardWidth - 24),
                     x + 12, textY, TidalUi.PRIMARY);
-            if (equipped) TidalUi.label(graphics, font, "Equipped", x + 12,
-                    textY + 14, TidalUi.SUCCESS);
         }
         int pages = Math.max(1, (filteredCapeCount() + PAGE_SIZE - 1) / PAGE_SIZE);
         if (pages > 1) {

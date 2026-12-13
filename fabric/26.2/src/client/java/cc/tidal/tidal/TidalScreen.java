@@ -684,8 +684,8 @@ public final class TidalScreen extends Screen {
     }
 
     private void createSettingsControls() {
-        int x = gridX + 8;
-        int width = Math.max(1, gridWidth - 16);
+        int width = Math.max(1, Math.min(420, gridWidth - 16));
+        int x = gridX + (gridWidth - width) / 2;
         addSettingsControl(new TidalUi.CheckOption(x, gridY + 62, width, 28,
                 "Server Safe Mode", null, TidalConfig.serverSafeMode, () -> {
             TidalConfig.serverSafeMode = !TidalConfig.serverSafeMode;
@@ -705,7 +705,7 @@ public final class TidalScreen extends Screen {
                     TidalConfig.restoreDefaults();
                     init();
                 });
-        restoreDefaultsButton.setWidth(Math.min(180, width));
+        restoreDefaultsButton.setWidth(width);
         addSettingsControl(restoreDefaultsButton, SettingsSection.GENERAL);
         addSettingsControl(new TidalUi.Segmented(x, gridY + 217, width, 54,
                 "UI edge antialiasing", "pref_graphics", List.of("Native", "2×", "4×"),
@@ -743,8 +743,8 @@ public final class TidalScreen extends Screen {
     }
 
     private void createFrameGenControls() {
-        int x = gridX + 8;
-        int width = Math.max(1, gridWidth - 16);
+        int width = Math.max(1, Math.min(460, gridWidth - 16));
+        int x = gridX + (gridWidth - width) / 2;
         frameGenerationEnableControl = new TidalUi.CheckOption(x, gridY + 205,
                 width, 28, "Enable Frame Generation", null,
                 TidalConfig.frameGenerationEnabled, () -> {
@@ -1809,6 +1809,14 @@ public final class TidalScreen extends Screen {
                                 : "off"),
                         Math.max(0, gridWidth - 8)),
                 gridX + 4, gridY + 36, TidalUi.MUTED);
+        TidalUi.sectionLabel(graphics, font, "Generation modes", gridX + 4,
+                gridY + 58, TidalUi.PRIMARY);
+        TidalUi.label(graphics, font, TidalUi.fitText(font,
+                "Depth Reprojection: estimates motion from scene depth.",
+                Math.max(1, gridWidth - 8)), gridX + 4, gridY + 76, TidalUi.SECONDARY);
+        TidalUi.label(graphics, font, TidalUi.fitText(font,
+                "Motion Vectors: uses vector data to preserve moving detail.",
+                Math.max(1, gridWidth - 8)), gridX + 4, gridY + 92, TidalUi.SECONDARY);
     }
 
     private void drawModsHero(GuiGraphicsExtractor graphics) {

@@ -18,6 +18,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -76,7 +77,6 @@ final class TidalSocialsScreen extends Screen {
             new java.util.HashMap<>();
     private final java.util.Map<UUID, String> conversationUnreadLabels =
             new java.util.HashMap<>();
-    private final java.util.Map<UUID, String> avatarInitials = new java.util.HashMap<>();
     private final Set<CompletableFuture<?>> activeLoads = ConcurrentHashMap.newKeySet();
     private final java.util.Map<UUID, Identifier> avatarIds = new java.util.HashMap<>();
     private final java.util.Map<UUID, SocialAvatarTexture> avatarTextures = new java.util.HashMap<>();
@@ -157,11 +157,6 @@ final class TidalSocialsScreen extends Screen {
 
     void disposeEmbedded() {
         if (embedded) removed();
-    }
-
-    private boolean isScreenActive() {
-        return embedded ? host != null && host.isHubPageActive()
-                : Minecraft.getInstance().gui.screen() == this;
     }
 
     private Screen profileReturnScreen() {
@@ -570,12 +565,11 @@ final class TidalSocialsScreen extends Screen {
 
     private <T> void trackLoad(CompletableFuture<T> request, int generation,
                                BiConsumer<T, Throwable> completion) {
-        CompletableFuture<T> bounded = trackRequest(request, 60);
+        CompletableFuture<T> bounded = trackRequest(request, 15);
         pendingLoads++;
         bounded.whenComplete((result, failure) -> {
             Minecraft.getInstance().execute(() -> {
-                if (!isScreenActive()
-                        || generation != loadGeneration) return;
+                if (generation != loadGeneration) return;
                 Throwable cause = failure == null ? null : rootCause(failure);
                 if (cause != null) loadHadError = true;
                 try {
@@ -668,12 +662,13 @@ final class TidalSocialsScreen extends Screen {
     private void queueAvatar(TidalSocialsClient api, TidalSocialsClient.Profile profile) {
         if (profile == null || profile.avatarUrl().isBlank()
                 || avatarIds.containsKey(profile.id()) || !avatarLoads.add(profile.id())) return;
+        int generation = loadGeneration;
         CompletableFuture<byte[]> request = trackRequest(
                 api.downloadImageAsset(profile.avatarUrl()), 20);
         request.whenComplete((bytes, failure) -> Minecraft.getInstance().execute(() -> {
             activeLoads.remove(request);
             avatarLoads.remove(profile.id());
-            if (!isScreenActive() || failure != null
+            if (generation != loadGeneration || failure != null
                     || bytes == null || bytes.length == 0) return;
             NativeImage image = null;
             Identifier id = Identifier.fromNamespaceAndPath("tidal",
@@ -702,12 +697,13 @@ final class TidalSocialsScreen extends Screen {
         if (section != Section.MESSAGES || snapshot == null || loading) return;
         TidalSocialsClient api = TidalClient.onlineFeatures();
         if (api == null) return;
+        int generation = loadGeneration;
         loading = true;
         updateActions();
-        trackRequest(api.loadConversations(snapshot.friends()), 45)
+        trackRequest(api.loadConversations(snapshot.friends()), 15)
                 .whenComplete((result, failure) ->
                 Minecraft.getInstance().execute(() -> {
-                    if (!isScreenActive()) return;
+                    if (generation != loadGeneration) return;
                     loading = false;
                     if (failure != null) {
                         errorMessage = userFacingError(failure);
@@ -731,10 +727,11 @@ final class TidalSocialsScreen extends Screen {
         TidalSocialsClient api = TidalClient.onlineFeatures();
         if (api == null) return;
         UUID id = selectedConversation.id();
+        int generation = loadGeneration;
         loadingMessages = true;
         trackRequest(api.loadMessages(id, null), 20).whenComplete((result, failure) ->
                 Minecraft.getInstance().execute(() -> {
-                    if (!isScreenActive()) return;
+                    if (generation != loadGeneration) return;
                     loadingMessages = false;
                     if (selectedConversation == null) return;
                     if (!selectedConversation.id().equals(id)) {
@@ -768,11 +765,12 @@ final class TidalSocialsScreen extends Screen {
         }
         String before = messages.get(0).createdAt();
         UUID conversationId = selectedConversation.id();
+        int generation = loadGeneration;
         loadingOlderMessages = true;
         updateActions();
         trackRequest(api.loadMessages(conversationId, before), 20)
                 .whenComplete((older, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (!isScreenActive()) return;
+                    if (generation != loadGeneration) return;
                     loadingOlderMessages = false;
                     if (selectedConversation == null
                             || !selectedConversation.id().equals(conversationId)) return;
@@ -804,9 +802,10 @@ final class TidalSocialsScreen extends Screen {
         section = Section.MESSAGES;
         messageDraft.setLength(0);
         inputFocused = true;
+        int generation = loadGeneration;
         trackRequest(TidalClient.onlineFeatures().openConversation(friend.profile().id()), 20)
                 .whenComplete((id, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (!isScreenActive()) return;
+                    if (generation != loadGeneration) return;
                     if (failure != null) {
                         errorMessage = userFacingError(failure);
                         actionSucceeded = false;
@@ -855,9 +854,10 @@ final class TidalSocialsScreen extends Screen {
         errorMessage = "";
         actionSucceeded = false;
         updateActions();
+        int generation = loadGeneration;
         trackRequest(TidalClient.onlineFeatures().sendFriendRequest(username), 20)
                 .whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (!isScreenActive()) return;
+                    if (generation != loadGeneration) return;
                     loading = false;
                     if (failure != null) {
                         errorMessage = userFacingError(failure);
@@ -939,8 +939,9 @@ final class TidalSocialsScreen extends Screen {
         errorMessage = "";
         actionSucceeded = false;
         updateActions();
+        int generation = loadGeneration;
         trackRequest(action, 20).whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-            if (!isScreenActive()) return;
+            if (generation != loadGeneration) return;
             loading = false;
             if (failure != null) {
                 errorMessage = userFacingError(failure);
@@ -973,9 +974,10 @@ final class TidalSocialsScreen extends Screen {
         actionSucceeded = false;
         updateActions();
         UUID conversationId = selectedConversation.id();
+        int generation = loadGeneration;
         trackRequest(TidalClient.onlineFeatures().sendMessage(conversationId, body), 20)
                 .whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-                    if (!isScreenActive()
+                    if (generation != loadGeneration
                             || selectedConversation == null
                             || !selectedConversation.id().equals(conversationId)) return;
                     sending = false;
@@ -1306,7 +1308,7 @@ final class TidalSocialsScreen extends Screen {
                         row.getWidth(), row.getHeight(),
                         TidalUi.withAlpha(TidalUi.ACCENT, 0xA0), 10);
                 drawAvatar(graphics, row.getX() + 8, row.getY() + 9,
-                        friend.profile().id(), friend.profile().username(), friend.status());
+                        friend.profile().id(), friend.status());
                 String name = friend.profile().displayName().isBlank()
                         ? friend.profile().username() : friend.profile().displayName();
                 TidalUi.strongLabel(graphics, font, TidalUi.fitText(font, name,
@@ -1327,8 +1329,7 @@ final class TidalSocialsScreen extends Screen {
                         row.getWidth(), row.getHeight(),
                         TidalUi.withAlpha(TidalUi.ACCENT, 0xA0), 10);
                 drawAvatar(graphics, row.getX() + 8, row.getY() + 12,
-                        conversation.friend().id(), conversation.friend().username(),
-                        friendStatus(conversation.friend().id()));
+                        conversation.friend().id(), friendStatus(conversation.friend().id()));
                 TidalUi.strongLabel(graphics, font, TidalUi.fitText(font,
                         conversation.friend().username(), row.getWidth() - 72),
                         row.getX() + 48, row.getY() + 7, TidalUi.PRIMARY);
@@ -1352,7 +1353,7 @@ final class TidalSocialsScreen extends Screen {
     }
 
     private void drawAvatar(GuiGraphicsExtractor graphics, int x, int y,
-                            UUID profileId, String username, String status) {
+                            UUID profileId, String status) {
         Identifier texture = profileId == null ? null : avatarIds.get(profileId);
         if (texture != null) {
             SocialAvatarTexture image = avatarTextures.get(profileId);
@@ -1361,21 +1362,23 @@ final class TidalSocialsScreen extends Screen {
             graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, 30, 30,
                     imageWidth, imageHeight, 0xFFFFFFFF);
         } else {
-            TidalUi.roundedRect(graphics, x, y, 30, 30,
-                    TidalTheme.light ? 0xFFCAD5E2 : 0x805B6572,
-                    TidalTheme.light ? 0xFFE9EFF7 : 0xFF20242A, 8);
-            String initial = profileId == null ? null : avatarInitials.get(profileId);
-            if (initial == null) {
-                initial = username.isBlank() ? "?"
-                        : String.valueOf(Character.toUpperCase(username.charAt(0)));
-                if (profileId != null) avatarInitials.put(profileId, initial);
-            }
-            TidalUi.centeredLabel(graphics, font, initial, x + 15, y + 10,
-                    TidalUi.PRIMARY);
+            Minecraft client = Minecraft.getInstance();
+            Identifier skin = client.player != null && client.player.getUUID().equals(profileId)
+                    ? client.player.getSkin().body().texturePath()
+                    : DefaultPlayerSkin.getDefaultSkin().body().texturePath();
+            drawSkinHead(graphics, skin, x, y, 30);
         }
         boolean online = "online".equals(status) || "in_game".equals(status);
         TidalUi.roundedRect(graphics, x + 21, y + 21, 9, 9,
                 0xFF121212, online ? 0xFF44CE7A : 0xFF767D87, 5);
+    }
+
+    private static void drawSkinHead(GuiGraphicsExtractor graphics, Identifier texture,
+                                     int x, int y, int size) {
+        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 8, 8,
+                size, size, 8, 8, 64, 64, 0xFFFFFFFF);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 40, 8,
+                size, size, 8, 8, 64, 64, 0xFFFFFFFF);
     }
 
     private void drawFriends(GuiGraphicsExtractor graphics) {
@@ -1395,8 +1398,7 @@ final class TidalSocialsScreen extends Screen {
         int x = detailX() + 16;
         int y = contentTop() + 16;
         TidalSocialsClient.Profile profile = selectedFriend.profile();
-        drawAvatar(graphics, x, y, profile.id(), profile.username(),
-                selectedFriend.status());
+        drawAvatar(graphics, x, y, profile.id(), selectedFriend.status());
 
         String name = profile.displayName().isBlank()
                 ? profile.username() : profile.displayName();
@@ -1475,7 +1477,7 @@ final class TidalSocialsScreen extends Screen {
         int historyWidth = chatWidth - 24;
 
         drawAvatar(graphics, chatX + 12, bodyTop + 10, friendProfile.id(),
-                friendProfile.username(), friendStatus(friendProfile.id()));
+                friendStatus(friendProfile.id()));
         TidalUi.strongLabel(graphics, font, friendProfile.username(),
                 chatX + 54, bodyTop + 11, TidalUi.PRIMARY);
         TidalUi.label(graphics, font, presenceLabel(friendStatus(friendProfile.id())),
@@ -1484,6 +1486,24 @@ final class TidalSocialsScreen extends Screen {
                 bodyTop + 53, TidalUi.withAlpha(TidalUi.PRIMARY, 0x24));
         TidalUi.surface(graphics, chatX + 12, historyTop, historyWidth,
                 Math.max(1, historyBottom - historyTop), TidalTheme.Surface.PANEL_INSET);
+        if (messages.isEmpty()) {
+            int stateX = chatX + 20;
+            int stateY = historyTop + 10;
+            int stateWidth = Math.max(1, historyWidth - 16);
+            int stateHeight = Math.max(48, historyBottom - historyTop - 20);
+            if (loadingMessages) {
+                TidalUi.skeleton(graphics, stateX + 12, stateY + 10,
+                        Math.max(1, stateWidth - 24), 14, TidalTheme.Radius.CONTROL);
+                TidalUi.skeleton(graphics, stateX + 12, stateY + 32,
+                        Math.max(1, stateWidth / 2), 12, TidalTheme.Radius.CONTROL);
+            } else {
+                TidalUi.emptyState(graphics, font,
+                        errorMessage.isBlank() ? "No messages yet" : "Messages unavailable",
+                        errorMessage.isBlank() ? "Send the first message in this conversation."
+                                : "Select this conversation again to retry.",
+                        stateX, stateY, stateWidth, stateHeight);
+            }
+        }
         ensureMessageRenderCache(messageWrapWidth());
         int messageAreaHeight = Math.max(1, messageBottom - messageTop);
         int maxScroll = Math.max(0, messageContentHeight - messageAreaHeight);
