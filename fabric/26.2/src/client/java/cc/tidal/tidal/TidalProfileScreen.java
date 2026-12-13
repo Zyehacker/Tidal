@@ -70,7 +70,7 @@ final class TidalProfileScreen extends Screen {
                     TidalUi.ActionButton.Style.DESTRUCTIVE, this::signOutAndReturn));
             addRenderableWidget(new TidalUi.ActionButton(contentX + (contentWidth + 8) / 2,
                     buttonY, (contentWidth - 8) / 2, 28, "Back",
-                    TidalUi.ActionButton.Style.CONTROL, this::close));
+                    TidalUi.ActionButton.Style.SECONDARY, this::close));
         } else {
             int fieldHeight = compact ? 26 : 34;
             int emailY = panelY + (compact ? 72 : 78);
@@ -88,7 +88,7 @@ final class TidalProfileScreen extends Screen {
             passwordField.setPasswordMask("", true);
             visibilityButton = addRenderableWidget(new TidalUi.ActionButton(
                     contentX + contentWidth - toggleWidth, passwordY, toggleWidth, fieldHeight,
-                    "Show", TidalUi.ActionButton.Style.CONTROL, this::togglePassword));
+                    "Show", TidalUi.ActionButton.Style.SECONDARY, this::togglePassword));
             emailField.setResponder(value -> credentialsEdited());
             passwordField.setResponder(value -> {
                 passwordField.setPasswordMask(value, !passwordVisible);
@@ -102,10 +102,10 @@ final class TidalProfileScreen extends Screen {
                     TidalUi.ActionButton.Style.PRIMARY, this::submitSignIn));
             launcherButton = addRenderableWidget(new TidalUi.ActionButton(contentX, 0,
                     contentWidth, launcherButtonHeight, "Open Aqua launcher",
-                    TidalUi.ActionButton.Style.CONTROL,
+                    TidalUi.ActionButton.Style.SECONDARY,
                     () -> Util.getPlatform().openUri(java.net.URI.create("aqua://"))));
             backButton = addRenderableWidget(new TidalUi.ActionButton(contentX, 0,
-                    contentWidth, 24, "Back", TidalUi.ActionButton.Style.CONTROL,
+                    contentWidth, 24, "Back", TidalUi.ActionButton.Style.SECONDARY,
                     this::close));
             setInitialFocus(emailField);
             layoutForm();

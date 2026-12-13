@@ -258,9 +258,14 @@ public final class LiquidGlassAssetVerifier {
                         && TidalTheme.Glass.SIDEBAR_OPACITY == 240
                         && TidalTheme.Glass.BLUR_RADIUS > 0,
                 "Frosted window and sidebar surfaces are not enabled");
-        require(TidalTheme.Radius.WINDOW == 28 && TidalTheme.Radius.CARD == 16
-                        && TidalTheme.Radius.PILL == 16 && TidalTheme.Radius.TOGGLE == 999,
-                "PolyGlass Dark radii are not applied");
+        require(TidalTheme.Radius.WINDOW == 20 && TidalTheme.Radius.PANEL == 14
+                        && TidalTheme.Radius.CARD == 12 && TidalTheme.Radius.CONTROL == 8
+                        && TidalTheme.Radius.TOGGLE == 999
+                        && TidalTheme.TypeScale.TITLE > TidalTheme.TypeScale.SECTION
+                        && TidalTheme.TypeScale.SECTION > TidalTheme.TypeScale.BODY
+                        && TidalTheme.TypeScale.BODY >= 1.0f
+                        && TidalTheme.TypeScale.CAPTION < TidalTheme.TypeScale.BODY,
+                "Tidal shared UI radii or type scale are not applied");
     }
 
     private static void verifyLegacyCrosshairConfigIgnored() {

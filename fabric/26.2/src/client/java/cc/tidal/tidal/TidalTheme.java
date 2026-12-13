@@ -106,8 +106,6 @@ final class TidalTheme {
                 Radius.CONTROL, 0xFF2D2E30, 0.60f, 0.56f, 0.16f, 0.02f);
         static final Surface CONTROL_PRESSED = new Surface(
                 Radius.CONTROL, 0xFF1E1F22, 0.60f, 0.56f, 0.16f, 0.015f);
-        static final Surface TAB_ACTIVE = new Surface(
-                Radius.CONTROL, 0xFF303236, 0.68f, 0.48f, 0.0f, 0.0f);
 
         final int radius;
         int tintColor;
@@ -138,8 +136,6 @@ final class TidalTheme {
         static Surface forAsset(String path) {
             if (path == null) return null;
             if (path.equals("tidal/ui/polyglass_window_frame")) return WINDOW;
-            if (path.equals("components/tab_active")
-                    || path.equals("tidal/ui/nav_pill_active")) return TAB_ACTIVE;
             if (path.startsWith("surfaces/") || path.equals("components/menu_card")
                     || path.startsWith("components/card_")
                     || path.startsWith("components/panel")
@@ -225,10 +221,6 @@ final class TidalTheme {
         Surface.CONTROL_PRESSED.set(useLight ? 0xFFE1E7EF : 0xFF1E1F22,
                 useLight ? 0.84f : 0.60f, 0.56f,
                 useLight ? 0.28f : 0.16f, useLight ? 0.1f : 0.015f);
-        int tabColor = mix(useLight ? 0xFFF8FAFC : 0xFF101114, ACCENT,
-                useLight ? 0.1f : 0.18f);
-        Surface.TAB_ACTIVE.set(tabColor, useLight ? 0.84f : 0.68f,
-                0.48f, 0.0f, 0.0f);
         TidalUi.applyThemePalette();
     }
 

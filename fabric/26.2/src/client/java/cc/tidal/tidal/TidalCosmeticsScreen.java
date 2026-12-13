@@ -82,8 +82,8 @@ final class TidalCosmeticsScreen extends Screen {
         equipButtons.clear();
         addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 30, panelY + 12, 18, 18, "x", TidalUi.ActionButton.Style.QUIET, this::closeScreen));
         signInButton = addRenderableWidget(new TidalUi.ActionButton(panelX + 24, panelY + panelHeight - 52, 160, 28, "Sign in to Aqua", TidalUi.ActionButton.Style.PRIMARY, () -> Minecraft.getInstance().gui.setScreen(new TidalProfileScreen(this))));
-        refreshButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 196, panelY + 16, 80, 24, "Refresh", TidalUi.ActionButton.Style.CONTROL, this::refresh));
-        unequipButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 108, panelY + 16, 72, 24, "Unequip", TidalUi.ActionButton.Style.CONTROL, this::unequip));
+        refreshButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 196, panelY + 16, 80, 24, "Refresh", TidalUi.ActionButton.Style.SECONDARY, this::refresh));
+        unequipButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 108, panelY + 16, 72, 24, "Unequip", TidalUi.ActionButton.Style.SECONDARY, this::unequip));
         boolean authed = TidalClient.aquaAuthenticated();
         signInButton.visible = !authed;
         refreshButton.visible = authed;
@@ -353,8 +353,8 @@ final class TidalCosmeticsScreen extends Screen {
         int pages = Math.max(1, (ownedCapes.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         if (pages <= 1 || !collectionReady()) return;
         int y = panelY + panelHeight - 36;
-        previousButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth / 2 - 76, y, 64, 22, "Prev", TidalUi.ActionButton.Style.CONTROL, () -> setPage(page - 1)));
-        nextButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth / 2 + 12, y, 64, 22, "Next", TidalUi.ActionButton.Style.CONTROL, () -> setPage(page + 1)));
+        previousButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth / 2 - 76, y, 64, 22, "Prev", TidalUi.ActionButton.Style.SECONDARY, () -> setPage(page - 1)));
+        nextButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth / 2 + 12, y, 64, 22, "Next", TidalUi.ActionButton.Style.SECONDARY, () -> setPage(page + 1)));
         previousButton.active = page > 0;
         nextButton.active = page + 1 < pages;
     }

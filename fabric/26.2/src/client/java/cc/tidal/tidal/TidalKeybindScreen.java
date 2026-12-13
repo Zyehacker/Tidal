@@ -52,7 +52,7 @@ final class TidalKeybindScreen extends Screen {
             layoutRows();
         });
         addRenderableWidget(new TidalUi.ActionButton(24, height - 38, 176, 26,
-                "Restore module defaults", TidalUi.ActionButton.Style.CONTROL, () -> {
+                "Restore module defaults", TidalUi.ActionButton.Style.SECONDARY, () -> {
             TidalKeybinds.resetDefaults();
             layoutRows();
         }));
@@ -66,7 +66,7 @@ final class TidalKeybindScreen extends Screen {
                     modules.add(module);
                     rows.add(addRenderableWidget(new TidalUi.ActionButton(24, TOP, width - 48,
                             ROW_HEIGHT - 2, bindingLabel(module),
-                            TidalUi.ActionButton.Style.CONTROL, () -> {
+                            TidalUi.ActionButton.Style.SECONDARY, () -> {
                         binding = module;
                         layoutRows();
                     })));

@@ -149,7 +149,7 @@ public final class TidalHudEditorScreen extends Screen {
         styleSectionY = 336;
         layoutSectionY = 452;
         lockButton = addControl(contentX, 92, contentWidth, "Lock",
-                TidalUi.ActionButton.Style.CENTERED, () -> {
+                TidalUi.ActionButton.Style.SECONDARY, () -> {
                     ElementState before = captureState(selected);
                     selected.locked = !selected.locked;
                     recordEdit(selected, before);
@@ -157,7 +157,7 @@ public final class TidalHudEditorScreen extends Screen {
                     TidalConfig.save();
                 });
         visibilityButton = addControl(contentX, 122, contentWidth, "Visibility",
-                TidalUi.ActionButton.Style.CENTERED, () -> {
+                TidalUi.ActionButton.Style.SECONDARY, () -> {
                     ElementState before = captureState(selected);
                     selected.enabled = !selected.enabled;
                     if (selected.enabled) TidalHud.placeInAvailableSpace(selected);
@@ -166,9 +166,9 @@ public final class TidalHudEditorScreen extends Screen {
                     TidalConfig.save();
                 });
         addControl(contentX, 152, contentWidth, "Reset element",
-                TidalUi.ActionButton.Style.CENTERED, this::resetSelected);
+                TidalUi.ActionButton.Style.SECONDARY, this::resetSelected);
         anchorButton = addControl(contentX, 198, contentWidth, "Anchor",
-                TidalUi.ActionButton.Style.CENTERED, this::nextAnchor);
+                TidalUi.ActionButton.Style.SECONDARY, this::nextAnchor);
         scaleSlider = addRenderableWidget(new TidalUi.ValueSlider(
                 panelX + contentX, panelY + 228,
                 contentWidth, 40, "Scale", null,
@@ -229,12 +229,12 @@ public final class TidalHudEditorScreen extends Screen {
         });
         int layoutControlWidth = Math.max(1, (contentWidth - 8) / 2);
         layoutButton = addControl(contentX, 498, layoutControlWidth, "Load",
-                TidalUi.ActionButton.Style.CENTERED, this::cycleLayout);
+                TidalUi.ActionButton.Style.SECONDARY, this::cycleLayout);
         saveLayoutButton = addControl(contentX + layoutControlWidth + 8, 498,
                 layoutControlWidth, "Save", TidalUi.ActionButton.Style.PRIMARY,
                 this::saveLayout);
         renameLayoutButton = addControl(contentX, 528,
-                layoutControlWidth, "Rename", TidalUi.ActionButton.Style.CENTERED,
+                layoutControlWidth, "Rename", TidalUi.ActionButton.Style.SECONDARY,
                 this::renameLayout);
         deleteLayoutButton = addControl(contentX + layoutControlWidth + 8, 528,
                 layoutControlWidth, "Delete", TidalUi.ActionButton.Style.DESTRUCTIVE,
@@ -242,7 +242,7 @@ public final class TidalHudEditorScreen extends Screen {
         doneButton = addRenderableWidget(new TidalUi.ActionButton(panelX + contentX,
                 panelY + editorPanelHeight() - CONTROL_HEIGHT - 14,
                 contentWidth, CONTROL_HEIGHT,
-                "Done", TidalUi.ActionButton.Style.CENTERED, this::onClose));
+                "Done", TidalUi.ActionButton.Style.SECONDARY, this::onClose));
         layoutPanelControls();
         updateLabels();
     }

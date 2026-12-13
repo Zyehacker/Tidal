@@ -124,7 +124,7 @@ public final class TidalClient implements ClientModInitializer {
                 Screens.getWidgets(screen).add(new TidalUi.ActionButton(
                         Math.max(8, scaledWidth - buttonWidth - 12), 8,
                         buttonWidth, 24, "TIDAL",
-                        TidalUi.ActionButton.Style.CONTROL,
+                        TidalUi.ActionButton.Style.SECONDARY,
                         () -> openTidal(client, screen),
                         TidalClickableWidget.SoundMode.VANILLA));
             }

@@ -61,7 +61,7 @@ final class LiquidGlassGalleryScreen extends Screen {
             int scale = i + 1;
             scaleButtons[i] = addRenderableWidget(new TidalUi.ActionButton(
                     scaleX + i * 38, galleryY + 12, 34, 24, scale + "x",
-                    TidalUi.ActionButton.Style.CONTROL, () -> {
+                    TidalUi.ActionButton.Style.SECONDARY, () -> {
                 LiquidGlassAssets.setGalleryScale(scale);
                 for (int buttonIndex = 0; buttonIndex < scaleButtons.length; buttonIndex++) {
                     scaleButtons[buttonIndex].highlighted = buttonIndex + 1 == scale;

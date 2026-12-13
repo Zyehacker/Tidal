@@ -353,7 +353,7 @@ public final class TidalScreen extends Screen {
 
         closeButton = addRenderableWidget(new TidalUi.ActionButton(closeX,
                 headerY + (HEADER_HEIGHT - CLOSE_BUTTON_SIZE) / 2,
-                CLOSE_BUTTON_SIZE, CLOSE_BUTTON_SIZE, "×", TidalUi.ActionButton.Style.CLOSE,
+                CLOSE_BUTTON_SIZE, CLOSE_BUTTON_SIZE, "×", TidalUi.ActionButton.Style.ICON,
                 this::startClosing));
     }
 
@@ -483,7 +483,8 @@ public final class TidalScreen extends Screen {
                                                           int itemHeight) {
         TidalUi.ActionButton button = new TidalUi.ActionButton(menuX + 10, y,
                 Math.max(1, sidebarWidth - 20), itemHeight, label,
-                TidalUi.ActionButton.Style.MENU_ITEM, action);
+                TidalUi.ActionButton.Style.TAB, action);
+        button.setNavigationItem(true);
         button.highlighted = highlighted;
         mainNavigationButtons.add(addRenderableWidget(button));
         return button;
@@ -493,7 +494,8 @@ public final class TidalScreen extends Screen {
                                   java.util.function.BooleanSupplier selected) {
         TidalUi.ActionButton button = new TidalUi.ActionButton(menuX + 10, y,
                 Math.max(1, sidebarWidth - 20), 40, label,
-                TidalUi.ActionButton.Style.MENU_ITEM, action);
+                TidalUi.ActionButton.Style.TAB, action);
+        button.setNavigationItem(true);
         button.highlighted = selected.getAsBoolean();
         sidebarButtons.add(addRenderableWidget(button));
     }
@@ -543,7 +545,7 @@ public final class TidalScreen extends Screen {
         galleryButton = addRenderableWidget(new TidalUi.ActionButton(
                 gridX + TidalUi.CARD_CONTENT_INSET, gridY + 145, 208,
                 FOOTER_CONTROL_HEIGHT, "Liquid Glass gallery",
-                TidalUi.ActionButton.Style.CONTROL,
+                TidalUi.ActionButton.Style.SECONDARY,
                 () -> minecraft.gui.setScreen(new LiquidGlassGalleryScreen(this))));
         createSettingsControls();
         createFrameGenControls();
@@ -578,7 +580,7 @@ public final class TidalScreen extends Screen {
             TidalConfig.save();
         }), HudSection.LAYOUTS);
         addHudControl(new TidalUi.ActionButton(x, gridY + 227, width, 28,
-                "Reset HUD positions", TidalUi.ActionButton.Style.CONTROL, () -> {
+                "Reset HUD positions", TidalUi.ActionButton.Style.SECONDARY, () -> {
             TidalHud.initializePositions(this.width, this.height);
             TidalConfig.save();
             refreshContent();
@@ -686,11 +688,11 @@ public final class TidalScreen extends Screen {
             updateVisibleWidgets();
         }), SettingsSection.GENERAL);
         addSettingsControl(new TidalUi.ActionButton(x, gridY + 109, width, 30,
-                "Back up configuration", TidalUi.ActionButton.Style.CONTROL,
+                "Back up configuration", TidalUi.ActionButton.Style.SECONDARY,
                 () -> minecraft.keyboardHandler.setClipboard(
                         TidalConfig.backupConfig().toString())), SettingsSection.GENERAL);
         addSettingsControl(new TidalUi.ActionButton(x, gridY + 145, width, 30,
-                "Copy configuration JSON", TidalUi.ActionButton.Style.CONTROL,
+                "Copy configuration JSON", TidalUi.ActionButton.Style.SECONDARY,
                 () -> minecraft.keyboardHandler.setClipboard(TidalConfig.exportConfig())),
                 SettingsSection.GENERAL);
         restoreDefaultsButton = new TidalUi.ActionButton(x, gridY + 181, width, 30,
@@ -718,12 +720,12 @@ public final class TidalScreen extends Screen {
                     TidalConfig.save();
                 }), SettingsSection.GENERAL);
         addSettingsControl(new TidalUi.ActionButton(x, gridY + 349, width, 30,
-                "Open Minecraft video and FOV settings", TidalUi.ActionButton.Style.CONTROL,
+                "Open Minecraft video and FOV settings", TidalUi.ActionButton.Style.SECONDARY,
                 () -> minecraft.gui.setScreen(
                         new OptionsScreen(this, minecraft.options, false))),
                 SettingsSection.GENERAL);
         addSettingsControl(new TidalUi.ActionButton(x, gridY + 109, width, 30,
-                "Open Minecraft keybinds", TidalUi.ActionButton.Style.CONTROL,
+                "Open Minecraft keybinds", TidalUi.ActionButton.Style.SECONDARY,
                 () -> minecraft.gui.setScreen(
                         new net.minecraft.client.gui.screens.options.controls.ControlsScreen(
                                 this, minecraft.options))), SettingsSection.INPUT);
@@ -835,7 +837,7 @@ public final class TidalScreen extends Screen {
         }, 5, 50);
         modulePreferenceControls.add(addRenderableWidget(armorWarningThresholdControl));
         dropBeamSettingsButton = new TidalUi.ActionButton(0, 0, width, 28,
-                "Beam settings", TidalUi.ActionButton.Style.CONTROL,
+                "Beam settings", TidalUi.ActionButton.Style.SECONDARY,
                 () -> minecraft.gui.setScreen(new TidalDropBeamSettingsScreen(this)));
         modulePreferenceControls.add(addRenderableWidget(dropBeamSettingsButton));
         nowPlayingCoverControl = new TidalUi.CheckOption(0, 0, width, 28,
@@ -939,25 +941,25 @@ public final class TidalScreen extends Screen {
                 () -> minecraft.gui.setScreen(new TidalHudEditorScreen(this))));
         resetButton = addRenderableWidget(new TidalUi.ActionButton(gridX,
                 footerControlY, 120, FOOTER_CONTROL_HEIGHT, "Reset modules",
-                TidalUi.ActionButton.Style.CENTERED,
+                TidalUi.ActionButton.Style.SECONDARY,
                 this::resetModules));
         modsExportButton = addRenderableWidget(new TidalUi.ActionButton(gridX,
                 footerControlY, 120, FOOTER_CONTROL_HEIGHT, "Export mod list",
-                TidalUi.ActionButton.Style.CONTROL, () -> minecraft.keyboardHandler
+                TidalUi.ActionButton.Style.SECONDARY, () -> minecraft.keyboardHandler
                         .setClipboard(TidalModManager.exportableMods().stream()
                                 .map(entry -> entry.name + " (" + entry.id + ") "
                                         + entry.version)
                                 .collect(java.util.stream.Collectors.joining("\n")))));
         previousButton = addRenderableWidget(new TidalUi.ActionButton(menuX, footerControlY,
                 PAGER_BUTTON_WIDTH, FOOTER_CONTROL_HEIGHT, "‹",
-                TidalUi.ActionButton.Style.PAGER, () -> {
+                TidalUi.ActionButton.Style.ICON, () -> {
             page = Math.max(0, page - 1);
             closeInspector();
             refreshContent();
         }));
         nextButton = addRenderableWidget(new TidalUi.ActionButton(menuX, footerControlY,
                 PAGER_BUTTON_WIDTH, FOOTER_CONTROL_HEIGHT, "›",
-                TidalUi.ActionButton.Style.PAGER, () -> {
+                TidalUi.ActionButton.Style.ICON, () -> {
             page = Math.min(pageCount - 1, page + 1);
             closeInspector();
             refreshContent();

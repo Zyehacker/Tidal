@@ -121,12 +121,12 @@ final class TidalDropBeamSettingsScreen extends Screen {
             TidalConfig.save();
         }));
         priorityButton = addRenderableWidget(new TidalUi.ActionButton(rightX, y, halfWidth, 28,
-                priorityLabel(), TidalUi.ActionButton.Style.CONTROL, this::cyclePriority));
+                priorityLabel(), TidalUi.ActionButton.Style.SECONDARY, this::cyclePriority));
         y += 34;
         schemeButton = addRenderableWidget(new TidalUi.ActionButton(contentX, y, halfWidth, 28,
-                schemeLabel(), TidalUi.ActionButton.Style.CONTROL, this::cycleScheme));
+                schemeLabel(), TidalUi.ActionButton.Style.SECONDARY, this::cycleScheme));
         filterModeButton = addRenderableWidget(new TidalUi.ActionButton(rightX, y, halfWidth, 28,
-                filterModeLabel(), TidalUi.ActionButton.Style.CONTROL, this::cycleFilterMode));
+                filterModeLabel(), TidalUi.ActionButton.Style.SECONDARY, this::cycleFilterMode));
         y += 34;
 
         filterLabelY = y;
@@ -160,7 +160,7 @@ final class TidalDropBeamSettingsScreen extends Screen {
         }
 
         addRenderableWidget(new TidalUi.ActionButton(panelX + 16, panelY + panelHeight - 36,
-                contentWidth, 26, "Done", TidalUi.ActionButton.Style.CONTROL,
+                contentWidth, 26, "Done", TidalUi.ActionButton.Style.SECONDARY,
                 () -> Minecraft.getInstance().gui.setScreen(parent)));
         setInitialFocus(enabled);
     }

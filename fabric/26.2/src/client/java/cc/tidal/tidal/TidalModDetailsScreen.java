@@ -92,13 +92,13 @@ final class TidalModDetailsScreen extends Screen {
         int buttonWidth = Math.max(1, (panelWidth - 48 - gap * 2) / 3);
         int y = panelY + panelHeight - 78;
         addRenderableWidget(new TidalUi.ActionButton(x, y, buttonWidth, 30,
-                "Copy ID", TidalUi.ActionButton.Style.CONTROL,
+                "Copy ID", TidalUi.ActionButton.Style.SECONDARY,
                 () -> copy(metadata.getId())));
         addRenderableWidget(new TidalUi.ActionButton(x + buttonWidth + gap, y,
-                buttonWidth, 30, "Copy version", TidalUi.ActionButton.Style.CONTROL,
+                buttonWidth, 30, "Copy version", TidalUi.ActionButton.Style.SECONDARY,
                 () -> copy(metadata.getVersion().getFriendlyString())));
         addRenderableWidget(new TidalUi.ActionButton(x + (buttonWidth + gap) * 2, y,
-                buttonWidth, 30, "Copy info", TidalUi.ActionButton.Style.CONTROL,
+                buttonWidth, 30, "Copy info", TidalUi.ActionButton.Style.SECONDARY,
                 () -> copy(exportInfo())));
 
         y += 38;
@@ -109,7 +109,7 @@ final class TidalModDetailsScreen extends Screen {
         addRenderableWidget(new TidalUi.ActionButton(x + actionIndex++ * (actionWidth + gap), y,
                 actionWidth, 30,
                 entry.favorite ? "Remove favorite" : "Add favorite",
-                TidalUi.ActionButton.Style.CONTROL, () -> {
+                TidalUi.ActionButton.Style.SECONDARY, () -> {
             TidalModManager.setFavorite(entry, !entry.favorite);
             Minecraft.getInstance().gui.setScreen(parent);
         }));
@@ -122,16 +122,16 @@ final class TidalModDetailsScreen extends Screen {
         if (homepage != null) {
             addRenderableWidget(new TidalUi.ActionButton(
                     x + actionIndex++ * (actionWidth + gap), y, actionWidth, 30,
-                    "Project page", TidalUi.ActionButton.Style.CONTROL,
+                    "Project page", TidalUi.ActionButton.Style.SECONDARY,
                     () -> Util.getPlatform().openUri(URI.create(homepage))));
         }
         addRenderableWidget(new TidalUi.ActionButton(x + actionIndex * (actionWidth + gap), y,
                 actionWidth, 30,
-                "Open mods folder", TidalUi.ActionButton.Style.CONTROL,
+                "Open mods folder", TidalUi.ActionButton.Style.SECONDARY,
                 () -> Util.getPlatform().openFile(
                         FabricLoader.getInstance().getGameDir().resolve("mods").toFile())));
         addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 48, panelY + 12,
-                36, 36, "×", TidalUi.ActionButton.Style.CLOSE,
+                36, 36, "×", TidalUi.ActionButton.Style.ICON,
                 () -> Minecraft.getInstance().gui.setScreen(parent)));
     }
 

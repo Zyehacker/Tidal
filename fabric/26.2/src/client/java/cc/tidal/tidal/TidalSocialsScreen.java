@@ -164,11 +164,11 @@ final class TidalSocialsScreen extends Screen {
         queueVisibleAvatars();
         int closeX = panelX + panelWidth - 48;
         closeButton = addRenderableWidget(new TidalUi.ActionButton(closeX, panelY + 12,
-                36, 36, "×", TidalUi.ActionButton.Style.CLOSE, this::closeScreen));
+                36, 36, "×", TidalUi.ActionButton.Style.ICON, this::closeScreen));
         refreshButton = addRenderableWidget(new TidalUi.ActionButton(
                 closeX - 92, panelY + 16, 80, 28,
                 errorMessage.isBlank() ? "Refresh" : "Retry",
-                TidalUi.ActionButton.Style.CONTROL, this::refreshSocials));
+                TidalUi.ActionButton.Style.SECONDARY, this::refreshSocials));
         int leftX = sidebarX();
         int leftWidth = sidebarWidth();
         for (int i = 0; i < Section.values().length; i++) {
@@ -225,14 +225,14 @@ final class TidalSocialsScreen extends Screen {
             friendStatusButton = addRenderableWidget(new TidalUi.ActionButton(
                     innerX + innerWidth - statusButtonWidth, bodyTop + 52,
                     statusButtonWidth, 32,
-                    statusFilterLabel(), TidalUi.ActionButton.Style.CONTROL,
+                    statusFilterLabel(), TidalUi.ActionButton.Style.SECONDARY,
                     this::cycleFriendStatusFilter));
             List<TidalSocialsClient.Friend> friends = snapshot == null
                     ? List.of() : snapshot.friends();
             for (TidalSocialsClient.Friend friend : friends) {
                 TidalUi.ActionButton button = addRenderableWidget(new TidalUi.ActionButton(
                         innerX, bodyTop + 92, innerWidth, 48, "",
-                        TidalUi.ActionButton.Style.CONTROL, () -> selectFriend(friend)));
+                        TidalUi.ActionButton.Style.SECONDARY, () -> selectFriend(friend)));
                 button.highlighted = selectedFriend != null
                         && selectedFriend.profile().id().equals(friend.profile().id());
                 rowButtons.add(button);
@@ -251,7 +251,7 @@ final class TidalSocialsScreen extends Screen {
                         () -> openMessage(selectedFriend)));
                 addRenderableWidget(new TidalUi.ActionButton(
                         actionX + actionWidth + 8, actionY, actionWidth, 30, "Remove friend",
-                        TidalUi.ActionButton.Style.CONTROL, this::removeSelectedFriend));
+                        TidalUi.ActionButton.Style.SECONDARY, this::removeSelectedFriend));
                 addRenderableWidget(new TidalUi.ActionButton(
                         actionX + 2 * (actionWidth + 8), actionY, actionWidth, 30, "Block",
                         TidalUi.ActionButton.Style.DESTRUCTIVE,
@@ -286,7 +286,7 @@ final class TidalSocialsScreen extends Screen {
                             profile.username(), TidalUi.ActionButton.Style.QUIET, () -> {}));
                     addRenderableWidget(new TidalUi.ActionButton(blockedX + blockedWidth
                             - actionWidth, blockedY, actionWidth, 30, "Unblock",
-                            TidalUi.ActionButton.Style.CONTROL,
+                            TidalUi.ActionButton.Style.SECONDARY,
                             () -> unblock(profile.id())));
                     blockedY += 38;
                 }
@@ -308,7 +308,7 @@ final class TidalSocialsScreen extends Screen {
                 TidalUi.ActionButton button = addRenderableWidget(new TidalUi.ActionButton(
                         leftX + SIDEBAR_CONTENT_INSET, bodyTop + 56,
                         leftWidth - 2 * SIDEBAR_CONTENT_INSET, 54, "",
-                        TidalUi.ActionButton.Style.CONTROL,
+                        TidalUi.ActionButton.Style.SECONDARY,
                         () -> selectConversation(conversation)));
                 button.highlighted = selectedConversation != null
                         && selectedConversation.id().equals(conversation.id());
@@ -327,13 +327,13 @@ final class TidalSocialsScreen extends Screen {
                         chatX + 60 + TidalUi.textWidth(font, name) + 10);
                 int headerY = bodyTop + 12;
                 addRenderableWidget(new TidalUi.ActionButton(actionX, headerY,
-                        76, 26, "Actions", TidalUi.ActionButton.Style.CONTROL,
+                        76, 26, "Actions", TidalUi.ActionButton.Style.SECONDARY,
                         () -> { chatActionsOpen = !chatActionsOpen; rebuildControls(); }));
                 if (chatActionsOpen) {
                     int menuY = headerY + 30;
                     addRenderableWidget(new TidalUi.ActionButton(
                             actionX, menuY, 136, 28, "Remove friend",
-                            TidalUi.ActionButton.Style.CONTROL, this::removeChatFriend));
+                            TidalUi.ActionButton.Style.SECONDARY, this::removeChatFriend));
                     addRenderableWidget(new TidalUi.ActionButton(
                             actionX, menuY + 32, 136, 28, "Block user",
                             TidalUi.ActionButton.Style.DESTRUCTIVE, this::blockChatFriend));
@@ -349,7 +349,7 @@ final class TidalSocialsScreen extends Screen {
                         && messageCharCount() <= MAX_MESSAGE_LENGTH;
                 olderButton = addRenderableWidget(new TidalUi.ActionButton(
                         chatX + 12, bodyTop + 62, 108, 24, "Load older",
-                        TidalUi.ActionButton.Style.CONTROL, this::loadOlderMessages));
+                        TidalUi.ActionButton.Style.SECONDARY, this::loadOlderMessages));
             }
         }
     }
@@ -359,17 +359,17 @@ final class TidalSocialsScreen extends Screen {
         int buttonsWidth = incoming ? 126 : 76;
         addRenderableWidget(new TidalUi.ActionButton(x, y, Math.max(1, width - buttonsWidth - 6),
                 28, (incoming ? "From " : "To ") + request.profile().username(),
-                TidalUi.ActionButton.Style.CONTROL, () -> {}));
+                TidalUi.ActionButton.Style.SECONDARY, () -> {}));
         if (incoming) {
             addRenderableWidget(new TidalUi.ActionButton(x + width - 122, y, 56, 28,
                     "Accept", TidalUi.ActionButton.Style.PRIMARY,
                     () -> respond(request.id(), true)));
             addRenderableWidget(new TidalUi.ActionButton(x + width - 60, y, 60, 28,
-                    "Decline", TidalUi.ActionButton.Style.CONTROL,
+                    "Decline", TidalUi.ActionButton.Style.SECONDARY,
                     () -> respond(request.id(), false)));
         } else {
             addRenderableWidget(new TidalUi.ActionButton(x + width - 72, y, 72, 28,
-                    "Cancel", TidalUi.ActionButton.Style.CONTROL,
+                    "Cancel", TidalUi.ActionButton.Style.SECONDARY,
                     () -> cancelRequest(request.id())));
         }
     }

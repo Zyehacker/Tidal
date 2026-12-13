@@ -1039,8 +1039,7 @@ final class TidalUi {
 
     static class ActionButton extends TidalClickableWidget {
         enum Style {
-            NAVIGATION, TAB, CONTROL, PRIMARY, QUIET, CLOSE, PAGER, CENTERED, DESTRUCTIVE,
-            ICON, MENU_ITEM
+            PRIMARY, SECONDARY, DESTRUCTIVE, QUIET, ICON, TAB
         }
 
         private final Runnable action;
@@ -1053,6 +1052,7 @@ final class TidalUi {
         private String cachedIcon;
         private int cachedLabelWidth = -1;
         private int cachedLabelTextWidth;
+        private boolean navigationItem;
         boolean highlighted;
 
         ActionButton(int x, int y, int width, int height, String label, Style style,
@@ -1065,6 +1065,10 @@ final class TidalUi {
             super(x, y, width, height, Component.literal(label), soundMode);
             this.style = style;
             this.action = action;
+        }
+
+        void setNavigationItem(boolean navigationItem) {
+            this.navigationItem = navigationItem;
         }
 
         @Override
@@ -1082,9 +1086,7 @@ final class TidalUi {
             if (isFocused() && hover <= 0.01f) {
                 roundedOutline(graphics, getX(), getY(), getWidth(), getHeight(),
                         withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 160)),
-                        style == Style.NAVIGATION || style == Style.MENU_ITEM
-                                || style == Style.TAB
-                                ? TidalTheme.Radius.PILL : TidalTheme.Radius.CONTROL);
+                        TidalTheme.Radius.CONTROL);
             }
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int textY = getY() + (getHeight() - font.lineHeight) / 2;
@@ -1095,15 +1097,13 @@ final class TidalUi {
                 cachedLabel = null;
             }
             String icon = cachedIcon;
-            boolean iconOnly = style == Style.CLOSE || style == Style.PAGER
-                    || style == Style.ICON;
+            boolean iconOnly = style == Style.ICON;
             int iconSize = 16;
-            String normalTexture = style == Style.NAVIGATION || style == Style.MENU_ITEM
-                    ? "tidal/ui/nav_pill_active"
-                    : style == Style.TAB ? "components/tab_active" : buttonTexture("normal");
+            String normalTexture = style == Style.TAB
+                    ? "buttons/button-secondary-normal" : buttonTexture("normal");
             LiquidGlassAssets.Insets safeArea = LiquidGlassAssets.require(normalTexture).safeArea();
-            int iconGap = style == Style.MENU_ITEM ? 10 : 8;
-            int horizontalInset = style == Style.MENU_ITEM ? 10
+            int iconGap = navigationItem ? 10 : 8;
+            int horizontalInset = navigationItem ? 10
                     : icon == null ? 0 : 8;
             int availableTextWidth = icon == null ? getWidth() - safeArea.left()
                     - safeArea.right() : getWidth() - horizontalInset * 2 - iconSize - iconGap;
@@ -1114,27 +1114,27 @@ final class TidalUi {
             }
             if (icon != null) {
                 int iconX = iconOnly ? getX() + (getWidth() - iconSize) / 2
-                        : style == Style.MENU_ITEM ? getX() + horizontalInset
+                        : navigationItem ? getX() + horizontalInset
                         : getX() + Math.max(0,
                         (getWidth() - iconSize - iconGap - cachedLabelTextWidth) / 2);
                 int iconColor = !active ? DISABLED
                         : style == Style.DESTRUCTIVE ? ERROR
                         : "pref_input".equals(icon) ? PRIMARY
-                        : (style == Style.MENU_ITEM || style == Style.NAVIGATION)
-                        && highlightProgress > 0.01f ? PRIMARY : SECONDARY;
+                        : style == Style.TAB && highlightProgress > 0.01f
+                        ? PRIMARY : SECONDARY;
                 drawIcon(graphics, icon, iconX,
                         getY() + (getHeight() - iconSize) / 2, iconColor);
             }
             if (iconOnly) return;
             String label = cachedLabel;
-            int color = !active ? DISABLED
-                    : style == Style.QUIET || style == Style.MENU_ITEM ? SECONDARY : PRIMARY;
-            if (style == Style.MENU_ITEM || style == Style.NAVIGATION) {
+            int color = !active ? DISABLED : style == Style.DESTRUCTIVE ? ERROR
+                    : style == Style.QUIET || style == Style.TAB ? SECONDARY : PRIMARY;
+            if (style == Style.TAB) {
                 color = mix(SECONDARY, PRIMARY, Math.max(highlightProgress, hover * 0.35f));
             }
             int textX = icon == null
                     ? getX() + (getWidth() - cachedLabelTextWidth) / 2
-                    : style == Style.MENU_ITEM
+                    : navigationItem
                     ? getX() + horizontalInset + iconSize + iconGap
                     : getX() + Math.max(0, (getWidth()
                     - iconSize - iconGap - cachedLabelTextWidth) / 2) + iconSize + iconGap;
@@ -1143,36 +1143,17 @@ final class TidalUi {
         }
 
         private void drawButtonSurface(GuiGraphicsExtractor graphics) {
-            if (style == Style.NAVIGATION) {
-                if (highlightProgress > 0.01f) {
-                    drawAsset(graphics, "tidal/ui/nav_pill_active", getX() + 2, getY(),
-                            Math.max(1, getWidth() - 4), getHeight(), withAlpha(0xFFFFFFFF,
-                                    Math.round(highlightProgress * 144)));
-                }
-                return;
-            }
-            if (style == Style.MENU_ITEM) {
-                if (highlightProgress > 0.01f) {
-                    drawAsset(graphics, "tidal/ui/nav_pill_active", getX() + 2, getY(),
-                            Math.max(1, getWidth() - 4), getHeight(), withAlpha(0xFFFFFFFF,
-                                    Math.round(highlightProgress * 144)));
-                }
-                if (hover > 0.01f && highlightProgress < 0.99f) {
-                    drawAsset(graphics, "components/button_hover", getX(), getY(),
-                            getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
-                                    Math.round(hover * (1.0f - highlightProgress) * 180)));
-                }
-                return;
-            }
             if (style == Style.TAB) {
                 if (highlightProgress > 0.01f) {
-                    drawAsset(graphics, "components/tab_active", getX(), getY(),
-                            getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
-                                    Math.round(highlightProgress * 144)));
-                } else if (hover > 0.01f) {
-                    drawAsset(graphics, "components/button_hover", getX(), getY(),
-                            getWidth(), getHeight(), withAlpha(0xFFFFFFFF,
-                                    Math.round(hover * 170)));
+                    int indicator = withAlpha(ACCENT,
+                            Math.round(highlightProgress * 255));
+                    if (navigationItem) {
+                        roundedPanel(graphics, getX() + 1, getY() + 6, 2,
+                                Math.max(1, getHeight() - 12), indicator, 1);
+                    } else {
+                        roundedPanel(graphics, getX() + 8, getBottom() - 2,
+                                Math.max(1, getWidth() - 16), 2, indicator, 1);
+                    }
                 }
                 return;
             }
@@ -1206,7 +1187,7 @@ final class TidalUi {
         }
 
         private String buttonTexture(String state) {
-            if (style == Style.CLOSE || style == Style.PAGER || style == Style.ICON) {
+            if (style == Style.ICON) {
                 return switch (state) {
                     case "hover" -> "components/icon_button_hover";
                     case "pressed" -> "components/icon_button_pressed";
@@ -1219,9 +1200,12 @@ final class TidalUi {
                     case "pressed" -> "tidal/ui/button_primary_pressed";
                     default -> "tidal/ui/button_primary";
                 };
-                case CONTROL -> state.equals("hover")
-                        ? "buttons/button-secondary-hover"
-                        : "buttons/button-secondary-normal";
+                case SECONDARY -> switch (state) {
+                    case "disabled" -> "buttons/button-secondary-disabled";
+                    case "hover" -> "buttons/button-secondary-hover";
+                    case "pressed" -> "buttons/button-secondary-pressed";
+                    default -> "buttons/button-secondary-normal";
+                };
                 case QUIET -> switch (state) {
                     case "disabled" -> "buttons/button-ghost-disabled";
                     case "hover" -> "buttons/button-ghost-hover";
@@ -1244,8 +1228,11 @@ final class TidalUi {
         }
 
         private String iconForLabel(String label) {
-            if (style == Style.CLOSE) return "close";
-            if (style == Style.PAGER) return label.equals("‹") ? "left" : "right";
+            if (style == Style.ICON) {
+                if (label.equals("×") || label.equalsIgnoreCase("x")) return "close";
+                if (label.equals("‹")) return "left";
+                if (label.equals("›")) return "right";
+            }
             String normalized = label.toLowerCase(Locale.ROOT);
             if (normalized.startsWith("copy ")
                     || normalized.startsWith("back up configuration")) {
@@ -1261,7 +1248,7 @@ final class TidalUi {
             }
             if (normalized.startsWith("restore")) return "action_restore_defaults";
             if (normalized.equals("back")) return "action_back";
-            if (style == Style.MENU_ITEM) {
+            if (navigationItem) {
                 String preferenceIcon = switch (normalized) {
                     case "appearance" -> "pref_appearance";
                     case "graphics" -> "pref_graphics";
@@ -1298,13 +1285,6 @@ final class TidalUi {
             if (normalized.equals("general") || normalized.equals("settings")
                     || normalized.equals("preferences")) {
                 return "nav_preferences";
-            }
-            if (style == Style.NAVIGATION) {
-                if (normalized.equals("hud studio")) return "nav_edit_hud";
-                if (normalized.equals("modules") || normalized.equals("mods")) {
-                    return "nav_mods";
-                }
-                if (normalized.equals("settings")) return "nav_preferences";
             }
             if (normalized.equals("profiles")) return "nav_profiles";
             if (normalized.equals("keybinds")) return "nav_keybinds";
