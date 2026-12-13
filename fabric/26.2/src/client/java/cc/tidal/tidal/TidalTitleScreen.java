@@ -35,7 +35,8 @@ final class TidalTitleScreen extends Screen {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Title Screen");
     private static final Identifier BRAND_LOGO = Identifier.fromNamespaceAndPath(
             "tidal", "textures/gui/liquid-glass/tidal/brand/logo.png");
-    private static final long FADE_DURATION_NANOS = 650_000_000L;
+    private static final long FADE_DURATION_NANOS =
+            TidalTheme.Motion.PANEL_OPEN_DURATION_MILLIS * 1_000_000L;
 
     private static boolean capturingVanillaActions;
     private long openedAt;
@@ -161,8 +162,10 @@ final class TidalTitleScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
-        float fade = Math.min(1.0f,
-                (System.nanoTime() - openedAt) / (float) FADE_DURATION_NANOS);
+        float fade = TidalConfig.uiAnimations
+                ? Math.min(1.0f,
+                (System.nanoTime() - openedAt) / (float) FADE_DURATION_NANOS)
+                : 1.0f;
         TidalUi.setFrameAlpha(fade);
         extractPanorama(graphics, delta);
         Layout layout = calculateLayout();

@@ -1961,7 +1961,8 @@ final class TidalUi {
         void setModule(TidalModule module, Runnable select, Runnable toggle) {
             if (this.module != module) {
                 appearanceDelayUntil = TidalUi.nowMillis()
-                        + Math.min(Math.max(0, TidalModules.all().indexOf(module)) * 30L, 300L);
+                        + Math.min(Math.max(0, TidalModules.all().indexOf(module)) * 8L,
+                        TidalTheme.Motion.STAGGER_TOTAL_MILLIS);
                 appearance = new TidalMotion.Spring(0.0f);
             }
             this.module = module;

@@ -124,7 +124,10 @@ public final class TidalScreen extends Screen {
     private static final int FOOTER_INSET = 10;
     private static final int PAGER_BUTTON_WIDTH = 36;
     private static final int INSPECTOR_INSET = 12;
-    private static final long TRANSITION_MILLIS = TidalTheme.Motion.MENU_DURATION_MILLIS;
+    private static final long OPEN_TRANSITION_MILLIS =
+            TidalTheme.Motion.PANEL_OPEN_DURATION_MILLIS;
+    private static final long CLOSE_TRANSITION_MILLIS =
+            TidalTheme.Motion.PANEL_CLOSE_DURATION_MILLIS;
     private static final float TRANSITION_SCALE = 0.985f;
     private static final float TRANSITION_OFFSET_Y = 3.0f;
     private static final Deque<Tab> NAVIGATION_BACK_STACK = new ArrayDeque<>();
@@ -1921,8 +1924,10 @@ public final class TidalScreen extends Screen {
     private float transitionProgress() {
         if (!TidalConfig.uiAnimations) return closingAt == 0 ? 1.0f : 0.0f;
         long start = closingAt == 0 ? openedAt : closingAt;
+        long duration = closingAt == 0
+                ? OPEN_TRANSITION_MILLIS : CLOSE_TRANSITION_MILLIS;
         float raw = Math.max(0.0f, Math.min(1.0f,
-                (TidalUi.nowMillis() - start) / (float) TRANSITION_MILLIS));
+                (TidalUi.nowMillis() - start) / (float) duration));
         float eased = 1.0f - (float) Math.pow(1.0f - raw, 3.0);
         return closingAt == 0 ? eased : 1.0f - eased;
     }
@@ -1967,7 +1972,8 @@ public final class TidalScreen extends Screen {
         super.tick();
         if (tab == Tab.SOCIALS && socialsPage != null) socialsPage.tick();
         if (tab == Tab.COSMETICS && cosmeticsPage != null) cosmeticsPage.tick();
-        if (closingAt != 0 && TidalUi.nowMillis() - closingAt >= TRANSITION_MILLIS) {
+        if (closingAt != 0
+                && TidalUi.nowMillis() - closingAt >= CLOSE_TRANSITION_MILLIS) {
             TidalSounds.stopAmbient();
             minecraft.gui.setScreen(returnScreen);
         }
