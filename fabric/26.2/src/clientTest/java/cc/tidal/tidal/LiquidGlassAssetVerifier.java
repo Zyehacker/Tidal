@@ -39,6 +39,7 @@ public final class LiquidGlassAssetVerifier {
                         == 85,
                 "Expected 85 Tidal assets");
         verifyFpsBoostRefreshCadence();
+        verifyThemeTokens();
         verifyTidalRegistry(assets);
         verifyLegacyCrosshairConfigIgnored();
         verifyUiAssetAliases();
@@ -243,13 +244,18 @@ public final class LiquidGlassAssetVerifier {
         light.flush();
         muted.flush();
         require(colorChanged, "currentColor tint did not change module icon strokes");
+    }
+
+    private static void verifyThemeTokens() {
         TidalTheme.apply(false, TidalTheme.DEFAULT_ACCENT);
         require(TidalTheme.BACKGROUND == 0xE011141C
                         && TidalTheme.SURFACE == 0xF00B0D12
                         && TidalTheme.ELEVATED == 0xFF181B24
                         && TidalTheme.INTERACTIVE == 0xFF232836
                         && TidalTheme.HOVER == 0xFF1E222E
-                        && TidalTheme.BORDER == 0x29FFFFFF
+                        && TidalTheme.BORDER == 0x99FFFFFF
+                        && TidalTheme.BORDER_ELEVATED == 0xFFFFFFFF
+                        && TidalTheme.SECONDARY == 0xFFF2F4F7
                         && TidalTheme.ACCENT == 0xFFFFFFFF
                         && TidalTheme.ACCENT_HOVER == 0xFFFFFFFF
                         && TidalTheme.ACCENT_PRESSED == 0xFFE8E8E8,
@@ -267,6 +273,69 @@ public final class LiquidGlassAssetVerifier {
                         && TidalTheme.TypeScale.CAPTION < TidalTheme.TypeScale.BODY
                         && TidalUi.ActionButton.Style.values().length == 6,
                 "Tidal shared UI radii, type scale, or button styles are not applied");
+        verifyCompositedContrast(false);
+        verifyCompositedContrast(true);
+        TidalTheme.apply(false, TidalTheme.DEFAULT_ACCENT);
+    }
+
+    private static void verifyCompositedContrast(boolean light) {
+        TidalTheme.apply(light, TidalTheme.DEFAULT_ACCENT);
+        int[] backdrops = {0xFFFFFFFF, 0xFF101010};
+        TidalTheme.Surface[] surfaces = {
+                TidalTheme.Surface.WINDOW, TidalTheme.Surface.PANEL,
+                TidalTheme.Surface.PANEL_INSET, TidalTheme.Surface.CONTROL,
+                TidalTheme.Surface.CONTROL_HOVER, TidalTheme.Surface.CONTROL_PRESSED
+        };
+        for (TidalTheme.Surface surface : surfaces) {
+            for (int backdrop : backdrops) {
+                int dimmed = composite(backdrop, 0xFF000000,
+                        TidalTheme.Glass.BACKDROP_DIM_ALPHA / 255.0f);
+                int panel = composite(dimmed, surface.tintColor, surface.tintAlpha);
+                double secondaryContrast = contrastRatio(TidalTheme.SECONDARY, panel);
+                double mutedContrast = contrastRatio(TidalTheme.MUTED, panel);
+                require(secondaryContrast >= TidalTheme.Contrast.TEXT_MINIMUM
+                                && mutedContrast >= TidalTheme.Contrast.TEXT_MINIMUM,
+                        "Secondary text contrast is below target after glass compositing: "
+                                + "light=" + light + ", surface="
+                                + Integer.toHexString(surface.tintColor) + ", backdrop="
+                                + Integer.toHexString(backdrop) + ", secondary="
+                                + secondaryContrast + ", muted=" + mutedContrast);
+                int border = composite(panel, TidalTheme.BORDER_ELEVATED,
+                        surface.borderAlpha);
+                require(contrastRatio(border, panel) >= TidalTheme.Contrast.BORDER_MINIMUM,
+                        "Surface border contrast is below target after glass compositing");
+            }
+        }
+    }
+
+    private static int composite(int backdrop, int foreground, float opacity) {
+        int red = Math.round(((backdrop >>> 16) & 255) * (1.0f - opacity)
+                + ((foreground >>> 16) & 255) * opacity);
+        int green = Math.round(((backdrop >>> 8) & 255) * (1.0f - opacity)
+                + ((foreground >>> 8) & 255) * opacity);
+        int blue = Math.round((backdrop & 255) * (1.0f - opacity)
+                + (foreground & 255) * opacity);
+        return 0xFF000000 | red << 16 | green << 8 | blue;
+    }
+
+    private static double contrastRatio(int first, int second) {
+        double firstLuminance = relativeLuminance(first);
+        double secondLuminance = relativeLuminance(second);
+        return (Math.max(firstLuminance, secondLuminance) + 0.05)
+                / (Math.min(firstLuminance, secondLuminance) + 0.05);
+    }
+
+    private static double relativeLuminance(int color) {
+        double red = linearChannel((color >>> 16) & 255);
+        double green = linearChannel((color >>> 8) & 255);
+        double blue = linearChannel(color & 255);
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    }
+
+    private static double linearChannel(int channel) {
+        double value = channel / 255.0;
+        return value <= 0.04045 ? value / 12.92
+                : Math.pow((value + 0.055) / 1.055, 2.4);
     }
 
     private static void verifyLegacyCrosshairConfigIgnored() {

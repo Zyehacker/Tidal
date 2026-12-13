@@ -1592,10 +1592,11 @@ public final class TidalScreen extends Screen {
                 logoSize, logoSize, 1920, 1920, 1920, 1920, 0xFFFFFFFF);
         int brandTextX = logoX + logoSize + 7;
         int brandTextWidth = Math.max(1, menuX + sidebarWidth - brandTextX - 10);
-        TidalUi.strongLabel(graphics, font, TidalUi.fitText(font, "TIDAL", brandTextWidth),
+        TidalUi.titleLabel(graphics, font, TidalUi.fitText(font, "TIDAL",
+                Math.round(brandTextWidth / TidalTheme.TypeScale.TITLE)),
                 brandTextX, menuY + 14,
                 TidalUi.PRIMARY);
-        TidalUi.label(graphics, font,
+        TidalUi.captionLabel(graphics, font,
                 TidalUi.fitText(font, "by Graphine Studios", brandTextWidth),
                 brandTextX, menuY + 30,
                 TidalUi.SECONDARY);
@@ -1759,8 +1760,8 @@ public final class TidalScreen extends Screen {
     }
 
     private void drawSectionIntro(GuiGraphicsExtractor graphics, String title, String detail) {
-        TidalUi.strongLabel(graphics, font, title, gridX + 4, gridY + 8, TidalUi.PRIMARY);
-        TidalUi.label(graphics, font, TidalUi.fitText(font, detail,
+        TidalUi.titleLabel(graphics, font, title, gridX + 4, gridY + 8, TidalUi.PRIMARY);
+        TidalUi.captionLabel(graphics, font, TidalUi.fitText(font, detail,
                 Math.max(0, gridWidth - 8)), gridX + 4, gridY + 26, TidalUi.SECONDARY);
     }
 
@@ -1770,7 +1771,7 @@ public final class TidalScreen extends Screen {
         int y = gridY + 8;
         int width = Math.max(1, gridWidth - 8);
         TidalUi.cleanCard(graphics, x, y, width, 104);
-        TidalUi.strongLabel(graphics, font, title, x + 14, y + 12, TidalUi.PRIMARY);
+        TidalUi.sectionLabel(graphics, font, title, x + 14, y + 12, TidalUi.PRIMARY);
         TidalUi.label(graphics, font, status, x + 14, y + 32, TidalUi.SECONDARY);
         TidalUi.label(graphics, font, TidalUi.fitText(font, reason, width - 28),
                 x + 14, y + 52, TidalUi.SECONDARY);
@@ -1782,7 +1783,7 @@ public final class TidalScreen extends Screen {
         boolean enabled = TidalConfig.frameGenerationEnabled;
         String status = enabled
                 ? TidalFrameGenRenderer.INSTANCE.statusLine() : "Disabled";
-        TidalUi.strongLabel(graphics, font, "Frame generation", gridX + 4,
+        TidalUi.titleLabel(graphics, font, "Frame generation", gridX + 4,
                 gridY + 4, TidalUi.PRIMARY);
         int dotColor = enabled ? TidalUi.SUCCESS : TidalUi.MUTED;
         TidalUi.roundedRectLocal(graphics, gridX + 4, gridY + 24, 7, 7, 0,

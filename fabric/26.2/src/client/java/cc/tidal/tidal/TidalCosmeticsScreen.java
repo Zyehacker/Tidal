@@ -420,8 +420,10 @@ final class TidalCosmeticsScreen extends Screen {
         tickPreviews();
         graphics.fill(0, 0, width, height, 0xAA000000);
         TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight, TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
-        TidalUi.strongLabel(graphics, font, "COSMETICS", panelX + 24, panelY + 18, TidalUi.PRIMARY);
-        TidalUi.label(graphics, font, "Owned capes", panelX + 24, panelY + 36, TidalUi.SECONDARY);
+        TidalUi.titleLabel(graphics, font, "COSMETICS", panelX + 24, panelY + 14,
+                TidalUi.PRIMARY);
+        TidalUi.captionLabel(graphics, font, "Owned capes", panelX + 24, panelY + 36,
+                TidalUi.SECONDARY);
         String status = statusLine();
         if (!status.isBlank()) {
             int color = actionError.isBlank() && catalogueError.isBlank() && ownershipError.isBlank() && equipmentError.isBlank() ? TidalUi.SECONDARY : 0xFFFF6666;

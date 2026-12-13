@@ -96,17 +96,17 @@ final class TidalTheme {
 
     static final class Surface {
         static final Surface WINDOW = new Surface(
-                Radius.WINDOW, 0xFF101114, 0.60f, 0.72f, 0.14f, 0.035f);
+                Radius.WINDOW, 0xFF101114, 0.60f, 0.72f, 0.62f, 0.035f);
         static final Surface PANEL = new Surface(
-                Radius.PANEL, 0xFF1C1D20, 0.60f, 0.68f, 0.14f, 0.025f);
+                Radius.PANEL, 0xFF1C1D20, 0.60f, 0.68f, 0.62f, 0.025f);
         static final Surface PANEL_INSET = new Surface(
-                Radius.PANEL, 0xFF17191D, 0.60f, 0.62f, 0.14f, 0.02f);
+                Radius.PANEL, 0xFF17191D, 0.60f, 0.62f, 0.62f, 0.02f);
         static final Surface CONTROL = new Surface(
-                Radius.CONTROL, 0xFF232427, 0.60f, 0.56f, 0.16f, 0.02f);
+                Radius.CONTROL, 0xFF232427, 0.60f, 0.56f, 0.62f, 0.02f);
         static final Surface CONTROL_HOVER = new Surface(
-                Radius.CONTROL, 0xFF2D2E30, 0.60f, 0.56f, 0.16f, 0.02f);
+                Radius.CONTROL, 0xFF2D2E30, 0.60f, 0.56f, 0.62f, 0.02f);
         static final Surface CONTROL_PRESSED = new Surface(
-                Radius.CONTROL, 0xFF1E1F22, 0.60f, 0.56f, 0.16f, 0.015f);
+                Radius.CONTROL, 0xFF1E1F22, 0.60f, 0.56f, 0.62f, 0.015f);
 
         final int radius;
         int tintColor;
@@ -168,11 +168,11 @@ final class TidalTheme {
     static int INTERACTIVE = 0xFF232836;
     static int HOVER = 0xFF1E222E;
     static int PRIMARY = 0xF2FFFFFF;
-    static int SECONDARY = 0xA6FFFFFF;
-    static int MUTED = 0x80FFFFFF;
-    static int DISABLED = 0x66FFFFFF;
-    static int BORDER = 0x14FFFFFF;
-    static int BORDER_ELEVATED = 0x24FFFFFF;
+    static int SECONDARY = 0xFFF2F4F7;
+    static int MUTED = 0xFFB8C0CC;
+    static int DISABLED = 0xFFA0A8B5;
+    static int BORDER = 0x99FFFFFF;
+    static int BORDER_ELEVATED = 0xFFFFFFFF;
     static int ACCENT = DEFAULT_ACCENT;
     static int ACCENT_HOVER = DEFAULT_ACCENT_HOVER;
     static int ACCENT_PRESSED = DEFAULT_ACCENT_PRESSED;
@@ -193,11 +193,11 @@ final class TidalTheme {
         INTERACTIVE = useLight ? 0xFFE9EEF5 : 0xFF232836;
         HOVER = useLight ? 0xFFDEE6F0 : 0xFF1E222E;
         PRIMARY = useLight ? 0xFF17202D : 0xF2FFFFFF;
-        SECONDARY = useLight ? 0xFF465466 : 0xA6FFFFFF;
-        MUTED = useLight ? 0xFF657387 : 0x80FFFFFF;
-        DISABLED = useLight ? 0xFF9AA5B4 : 0x66FFFFFF;
-        BORDER = useLight ? 0xFFD5DDE8 : 0x29FFFFFF;
-        BORDER_ELEVATED = useLight ? 0xFFB8C4D3 : 0x40FFFFFF;
+        SECONDARY = useLight ? 0xFF404B5B : 0xFFF2F4F7;
+        MUTED = useLight ? 0xFF404B5B : 0xFFD0D5DD;
+        DISABLED = useLight ? 0xFF6D7A8D : 0xFFA0A8B5;
+        BORDER = useLight ? 0xFF465466 : 0x99FFFFFF;
+        BORDER_ELEVATED = useLight ? 0xFF354254 : 0xFFFFFFFF;
         ACCENT = useLight && accent == DEFAULT_ACCENT ? 0xFF3478D4
                 : useLight ? accent : DEFAULT_ACCENT;
         ACCENT_HOVER = ACCENT == DEFAULT_ACCENT ? DEFAULT_ACCENT_HOVER
@@ -206,22 +206,22 @@ final class TidalTheme {
                 : mix(ACCENT, 0xFF000000, 0.12f);
         Surface.WINDOW.set(useLight ? 0xFFF7FAFE : 0xFF101114,
                 useLight ? 0.84f : 0.60f, useLight ? 0.92f : 0.72f,
-                useLight ? 0.28f : 0.14f, useLight ? 0.16f : 0.035f);
+                useLight ? 0.72f : 0.62f, useLight ? 0.16f : 0.035f);
         Surface.PANEL.set(useLight ? 0xFFFFFFFF : 0xFF1C1D20,
                 useLight ? 0.9f : 0.60f, useLight ? 0.76f : 0.68f,
-                useLight ? 0.3f : 0.14f, useLight ? 0.16f : 0.025f);
+                useLight ? 0.72f : 0.62f, useLight ? 0.16f : 0.025f);
         Surface.PANEL_INSET.set(useLight ? 0xFFF3F6FA : 0xFF17191D,
                 useLight ? 0.88f : 0.60f, useLight ? 0.66f : 0.62f,
-                useLight ? 0.28f : 0.14f, useLight ? 0.14f : 0.02f);
+                useLight ? 0.72f : 0.62f, useLight ? 0.14f : 0.02f);
         Surface.CONTROL.set(useLight ? 0xFFF3F6FA : 0xFF232427,
                 useLight ? 0.86f : 0.60f, 0.56f,
-                useLight ? 0.28f : 0.16f, useLight ? 0.12f : 0.02f);
+                useLight ? 0.72f : 0.62f, useLight ? 0.12f : 0.02f);
         Surface.CONTROL_HOVER.set(useLight ? 0xFFE9EEF5 : 0xFF2D2E30,
                 useLight ? 0.88f : 0.60f, 0.56f,
-                useLight ? 0.28f : 0.16f, useLight ? 0.12f : 0.02f);
+                useLight ? 0.72f : 0.62f, useLight ? 0.12f : 0.02f);
         Surface.CONTROL_PRESSED.set(useLight ? 0xFFE1E7EF : 0xFF1E1F22,
                 useLight ? 0.84f : 0.60f, 0.56f,
-                useLight ? 0.28f : 0.16f, useLight ? 0.1f : 0.015f);
+                useLight ? 0.72f : 0.62f, useLight ? 0.1f : 0.015f);
         TidalUi.applyThemePalette();
     }
 

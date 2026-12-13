@@ -171,8 +171,9 @@ final class TidalTitleScreen extends Screen {
                 centerX - layout.logoSize / 2, layout.logoY, 0, 0,
                 layout.logoSize, layout.logoSize, 1920, 1920, 1920, 1920,
                 TidalUi.withAlpha(0xFFFFFFFF, Math.round(fade * 255)));
-        drawSpacedText(graphics, Minecraft.getInstance().font, "TIDAL",
-                centerX, layout.titleY, 0xFFFFFFFF, 1.6f, true);
+        int titleWidth = TidalTextRenderer.width("TIDAL", TidalTheme.TypeScale.TITLE);
+        TidalUi.titleLabel(graphics, Minecraft.getInstance().font, "TIDAL",
+                centerX - titleWidth / 2, layout.titleY, 0xFFFFFFFF);
 
         int cardLogoSize = Math.min(layout.cardLogoSize, Math.max(1, layout.cardHeight / 3));
         int contentHeight = cardLogoSize + layout.cardContentGap
@@ -236,6 +237,8 @@ final class TidalTitleScreen extends Screen {
     private Layout calculateLayout() {
         Font font = Minecraft.getInstance().font;
         int lineHeight = font.lineHeight;
+        int titleHeight = Math.max(lineHeight,
+                Math.round(lineHeight * TidalTheme.TypeScale.TITLE));
         int edge = Math.max(12, Math.round(Math.min(width, height) * 0.03f));
         int iconButtonSize = height < 360 ? 24 : 32;
         int buttonHeight = height < 320 ? 24 : 32;
@@ -254,18 +257,19 @@ final class TidalTitleScreen extends Screen {
         int contentBottom = (showNav ? navTop : copyrightY) - 12;
         int available = Math.max(0, contentBottom - contentTop);
         int logoSize = Math.max(14, Math.round(height * 0.11f));
-        int fixed = titleGap + lineHeight + headingGap + buttonHeight * 2 + buttonGap;
+        int fixed = titleGap + titleHeight + headingGap + buttonHeight * 2 + buttonGap;
         if (logoSize + fixed > available) logoSize = Math.max(12, available - fixed);
         int required = logoSize + fixed;
         if (required > available) {
-            int flexible = available - (logoSize + titleGap + lineHeight + headingGap + buttonGap);
+            int flexible = available - (logoSize + titleGap + titleHeight
+                    + headingGap + buttonGap);
             buttonHeight = Math.max(18, Math.min(buttonHeight, Math.max(36, flexible) / 2));
-            fixed = titleGap + lineHeight + headingGap + buttonHeight * 2 + buttonGap;
+            fixed = titleGap + titleHeight + headingGap + buttonHeight * 2 + buttonGap;
             required = logoSize + fixed;
         }
         int logoY = contentTop + Math.max(0, (available - required) / 2);
         int titleY = logoY + logoSize + titleGap;
-        int primaryY = titleY + lineHeight + headingGap;
+        int primaryY = titleY + titleHeight + headingGap;
         int buttonWidth = Math.max(140, Math.min(360, Math.round(width * 0.26f)));
         buttonWidth = Math.min(buttonWidth, Math.max(1, width - edge * 2));
         boolean showCard = width >= 560 && height >= 360;

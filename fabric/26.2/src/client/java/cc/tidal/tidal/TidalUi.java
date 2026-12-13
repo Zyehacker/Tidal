@@ -576,7 +576,7 @@ final class TidalUi {
                 : withAlpha(material.tintColor, Math.round(166 * alpha));
         roundedPanel(graphics, x, y, width, height, fill, material.radius);
         roundedOutline(graphics, x, y, width, height,
-                withAlpha(0xFFFFFFFF,
+                withAlpha(TidalTheme.BORDER_ELEVATED,
                         Math.round(material.borderAlpha * borderOpacity * 255.0f)),
                 material.radius);
         int highlight = Math.round(material.topHighlight * alpha * 255.0f);
@@ -828,7 +828,7 @@ final class TidalUi {
                               int color, int radius, boolean focused) {
         panel(graphics, x, y, width, height, color, radius);
         roundedOutline(graphics, x, y, width, height,
-                withAlpha(focused ? BORDER_FOCUS : BORDER_ELEVATED, 180), radius);
+                withAlpha(focused ? BORDER_FOCUS : BORDER_ELEVATED, 230), radius);
     }
 
     static void label(GuiGraphicsExtractor graphics, Font font, String text, int x, int y,
@@ -838,7 +838,7 @@ final class TidalUi {
 
     static void titleLabel(GuiGraphicsExtractor graphics, Font font, String text, int x, int y,
                            int color) {
-        TidalTextRenderer.draw(graphics, font, text, x, y, color, false,
+        TidalTextRenderer.draw(graphics, font, text, x, y, color, true,
                 TidalTheme.TypeScale.TITLE);
     }
 
@@ -963,13 +963,14 @@ final class TidalUi {
     static void sectionHeader(GuiGraphicsExtractor graphics, Font font, String title,
                               String detail, int x, int y, int width) {
         int textY = y + Math.max(0, (18 - font.lineHeight) / 2);
-        label(graphics, font, title, x + 4, textY, PRIMARY);
+        sectionLabel(graphics, font, title, x + 4, textY, PRIMARY);
         if (!detail.isEmpty()) {
-            int detailX = x + width - 4 - textWidth(font, detail);
-            label(graphics, font, detail, detailX, textY, SECONDARY);
+            int detailX = x + width - 4 - TidalTextRenderer.width(
+                    detail, TidalTheme.TypeScale.CAPTION);
+            captionLabel(graphics, font, detail, detailX, textY, SECONDARY);
         }
         graphics.fill(x, y + 18, x + width, y + 19,
-                withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 32)));
+                withOpacity(BORDER, frameAlpha));
     }
 
     static int withAlpha(int color, int alpha) {

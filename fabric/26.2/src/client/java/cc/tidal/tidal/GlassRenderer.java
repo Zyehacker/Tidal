@@ -195,7 +195,7 @@ public final class GlassRenderer {
                 style.topHighlight, style.borderAlpha);
         float boundedBorderOpacity = Math.max(0.0f, Math.min(1.0f, borderOpacity));
         outline(x, y, width, height, style.radius,
-                TidalUi.withAlpha(0xFFFFFFFF, Math.round(
+                TidalUi.withAlpha(TidalTheme.BORDER_ELEVATED, Math.round(
                         style.borderAlpha * boundedBorderOpacity * 255.0f)), 0);
         return true;
     }
