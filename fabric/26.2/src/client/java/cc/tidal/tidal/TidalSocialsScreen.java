@@ -60,6 +60,7 @@ final class TidalSocialsScreen extends Screen {
     private static final DateTimeFormatter MESSAGE_DAY =
             DateTimeFormatter.ofPattern("MMMM d, yyyy").withZone(ZoneId.systemDefault());
     private static final int MAX_MESSAGE_LENGTH = 2000;
+    private static final int MESSAGE_HISTORY_TOP_INSET = 90;
     private static final int SIDEBAR_CONTENT_INSET = TidalTheme.Spacing.LG;
     private record MessageRender(TidalSocialsClient.DirectMessage message,
                                 List<String> lines, String header, int headerWidth,
@@ -69,10 +70,9 @@ final class TidalSocialsScreen extends Screen {
     private TidalScreen host;
     private boolean embedded;
     private final StringBuilder messageDraft = new StringBuilder();
-    private final List<TidalUi.ActionButton> rowButtons = new ArrayList<>();
-    private final java.util.Map<UUID, TidalUi.ActionButton> friendRows =
+    private final java.util.Map<UUID, TidalUi.HitTarget> friendRows =
             new java.util.HashMap<>();
-    private final java.util.Map<UUID, TidalUi.ActionButton> conversationRows =
+    private final java.util.Map<UUID, TidalUi.HitTarget> conversationRows =
             new java.util.HashMap<>();
     private final java.util.Map<UUID, String> conversationUnreadLabels =
             new java.util.HashMap<>();
@@ -191,7 +191,6 @@ final class TidalSocialsScreen extends Screen {
 
     private void rebuildControls() {
         clearWidgets();
-        rowButtons.clear();
         friendRows.clear();
         conversationRows.clear();
         conversationUnreadLabels.clear();
@@ -273,12 +272,9 @@ final class TidalSocialsScreen extends Screen {
             List<TidalSocialsClient.Friend> friends = snapshot == null
                     ? List.of() : snapshot.friends();
             for (TidalSocialsClient.Friend friend : friends) {
-                TidalUi.ActionButton button = addRenderableWidget(new TidalUi.ActionButton(
-                        innerX, bodyTop + 92, innerWidth, 48, "",
-                        TidalUi.ActionButton.Style.SECONDARY, () -> selectFriend(friend)));
-                button.highlighted = selectedFriend != null
-                        && selectedFriend.profile().id().equals(friend.profile().id());
-                rowButtons.add(button);
+                TidalUi.HitTarget button = addRenderableWidget(new TidalUi.HitTarget(
+                        innerX, bodyTop + 92, innerWidth, 48,
+                        friend.profile().username(), () -> selectFriend(friend)));
                 friendRows.put(friend.profile().id(), button);
             }
             updateFriendRows();
@@ -350,13 +346,11 @@ final class TidalSocialsScreen extends Screen {
                 updateConversationRows();
             });
             for (TidalSocialsClient.DirectConversation conversation : conversations) {
-                TidalUi.ActionButton button = addRenderableWidget(new TidalUi.ActionButton(
+                TidalUi.HitTarget button = addRenderableWidget(new TidalUi.HitTarget(
                         leftX + SIDEBAR_CONTENT_INSET, bodyTop + 56,
-                        leftWidth - 2 * SIDEBAR_CONTENT_INSET, 54, "",
-                        TidalUi.ActionButton.Style.SECONDARY,
+                        leftWidth - 2 * SIDEBAR_CONTENT_INSET, 54,
+                        conversation.friend().username(),
                         () -> selectConversation(conversation)));
-                button.highlighted = selectedConversation != null
-                        && selectedConversation.id().equals(conversation.id());
                 conversationRows.put(conversation.id(), button);
                 if (conversation.unreadCount() > 0) {
                     conversationUnreadLabels.put(conversation.id(),
@@ -393,7 +387,7 @@ final class TidalSocialsScreen extends Screen {
                 sendButton.active = !sending && !messageDraft.toString().isBlank()
                         && messageCharCount() <= MAX_MESSAGE_LENGTH;
                 olderButton = addRenderableWidget(new TidalUi.ActionButton(
-                        chatX + 12, bodyTop + 62, 108, 24, "Load older",
+                        chatX + 12, bodyTop + 58, 108, 24, "Load older",
                         TidalUi.ActionButton.Style.SECONDARY, this::loadOlderMessages));
             }
         }
@@ -451,7 +445,7 @@ final class TidalSocialsScreen extends Screen {
                 (contentBottom() - rowY - 8) / rowPitch);
         int start = Math.min(listScroll, Math.max(0, filtered.size() - availableRows));
         for (TidalSocialsClient.Friend friend : snapshot.friends()) {
-            TidalUi.ActionButton button = friendRows.get(friend.profile().id());
+            TidalUi.HitTarget button = friendRows.get(friend.profile().id());
             if (button == null) continue;
             int index = filtered.indexOf(friend);
             boolean visible = index >= start && index < start + availableRows;
@@ -476,7 +470,7 @@ final class TidalSocialsScreen extends Screen {
         int availableRows = Math.max(0, (contentBottom() - rowY - 8) / rowPitch);
         int start = Math.min(listScroll, Math.max(0, filtered.size() - availableRows));
         for (TidalSocialsClient.DirectConversation conversation : conversations) {
-            TidalUi.ActionButton button = conversationRows.get(conversation.id());
+            TidalUi.HitTarget button = conversationRows.get(conversation.id());
             if (button == null) continue;
             int index = filtered.indexOf(conversation);
             boolean visible = index >= start && index < start + availableRows;
@@ -752,6 +746,7 @@ final class TidalSocialsScreen extends Screen {
                         actionSucceeded = false;
                     } else {
                         messages = result;
+                        updateConversationPreview();
                         messageCacheWidth = -1;
                         messageScrollOffset = 0;
                         errorMessage = "";
@@ -1010,6 +1005,33 @@ final class TidalSocialsScreen extends Screen {
         }
     }
 
+    private void updateConversationPreview() {
+        if (selectedConversation == null || messages.isEmpty()) return;
+        TidalSocialsClient.DirectMessage latest = messages.getLast();
+        String preview = latest.encrypted() ? "Encrypted message" : latest.body();
+        TidalSocialsClient.DirectConversation selected =
+                new TidalSocialsClient.DirectConversation(selectedConversation.id(),
+                        selectedConversation.friend(), selectedConversation.unreadCount(),
+                        preview);
+        conversations = conversations.stream().map(conversation ->
+                conversation.id().equals(selected.id()) ? selected : conversation).toList();
+        selectedConversation = selected;
+    }
+
+    private String conversationPreview(TidalSocialsClient.DirectConversation conversation) {
+        if (selectedConversation != null
+                && selectedConversation.id().equals(conversation.id())) {
+            if (!messages.isEmpty()) {
+                TidalSocialsClient.DirectMessage latest = messages.getLast();
+                return latest.encrypted() ? "Encrypted message" : latest.body();
+            }
+            if (loadingMessages) return "Loading messages…";
+            return "No messages yet";
+        }
+        return conversation.lastMessage().isBlank()
+                ? "Open conversation" : conversation.lastMessage();
+    }
+
     private String unreadBadge() {
         int count = conversations.stream()
                 .mapToInt(TidalSocialsClient.DirectConversation::unreadCount).sum();
@@ -1176,7 +1198,7 @@ final class TidalSocialsScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount,
                                  double verticalAmount) {
-        int historyTop = contentTop() + 86;
+        int historyTop = contentTop() + MESSAGE_HISTORY_TOP_INSET;
         int historyBottom = contentBottom() - 90;
         if (section == Section.MESSAGES && selectedConversation != null
                 && mouseX >= detailX() + 12 && mouseX < detailX() + detailWidth() - 12
@@ -1268,16 +1290,18 @@ final class TidalSocialsScreen extends Screen {
             else if (section == Section.MESSAGES && friendsLoaded) drawMessages(graphics);
         }
         super.extractRenderState(graphics, mouseX, mouseY, delta);
-        drawRowAvatars(graphics);
+        drawRowAvatars(graphics, mouseX, mouseY);
     }
 
-    private void drawRowAvatars(GuiGraphicsExtractor graphics) {
+    private void drawRowAvatars(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (section == Section.FRIENDS && snapshot != null) {
             for (TidalSocialsClient.Friend friend : snapshot.friends()) {
-                TidalUi.ActionButton row = friendRows.get(friend.profile().id());
+                TidalUi.HitTarget row = friendRows.get(friend.profile().id());
                 if (row == null || !row.visible) continue;
                 boolean selected = selectedFriend != null
                         && selectedFriend.profile().id().equals(friend.profile().id());
+                TidalUi.card(graphics, row.getX(), row.getY(), row.getWidth(), row.getHeight(),
+                        selected || row.isMouseOver(mouseX, mouseY));
                 if (selected) TidalUi.outline(graphics, row.getX(), row.getY(),
                         row.getWidth(), row.getHeight(),
                         TidalUi.withAlpha(TidalUi.ACCENT, 0xA0), 10);
@@ -1293,10 +1317,12 @@ final class TidalSocialsScreen extends Screen {
             }
         } else if (section == Section.MESSAGES) {
             for (TidalSocialsClient.DirectConversation conversation : conversations) {
-                TidalUi.ActionButton row = conversationRows.get(conversation.id());
+                TidalUi.HitTarget row = conversationRows.get(conversation.id());
                 if (row == null || !row.visible) continue;
                 boolean selected = selectedConversation != null
                         && selectedConversation.id().equals(conversation.id());
+                TidalUi.card(graphics, row.getX(), row.getY(), row.getWidth(), row.getHeight(),
+                        selected || row.isMouseOver(mouseX, mouseY));
                 if (selected) TidalUi.outline(graphics, row.getX(), row.getY(),
                         row.getWidth(), row.getHeight(),
                         TidalUi.withAlpha(TidalUi.ACCENT, 0xA0), 10);
@@ -1306,8 +1332,7 @@ final class TidalSocialsScreen extends Screen {
                 TidalUi.strongLabel(graphics, font, TidalUi.fitText(font,
                         conversation.friend().username(), row.getWidth() - 72),
                         row.getX() + 48, row.getY() + 7, TidalUi.PRIMARY);
-                String preview = conversation.lastMessage().isBlank()
-                        ? "No messages yet" : conversation.lastMessage();
+                String preview = conversationPreview(conversation);
                 int badgeReserve = conversation.unreadCount() > 0 ? 34 : 8;
                 TidalUi.label(graphics, font, TidalUi.fitText(font, preview,
                                 row.getWidth() - 56 - badgeReserve),
@@ -1443,7 +1468,7 @@ final class TidalSocialsScreen extends Screen {
         int composerX = chatX + 12;
         int composerY = bodyBottom - 82;
         int composerWidth = chatWidth - 24;
-        int historyTop = bodyTop + 60;
+        int historyTop = bodyTop + MESSAGE_HISTORY_TOP_INSET;
         int historyBottom = composerY - 8;
         int messageTop = historyTop + 34;
         int messageBottom = historyBottom - 6;

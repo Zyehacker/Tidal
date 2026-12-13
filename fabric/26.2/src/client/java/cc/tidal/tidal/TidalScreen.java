@@ -115,8 +115,8 @@ public final class TidalScreen extends Screen {
     private static final int SEARCH_MIN_WIDTH = 72;
     private static final int GRID_INSET = 10;
     private static final int GRID_GAP = 10;
-    private static final int CARD_HEIGHT = 52;
-    private static final int ROW_PITCH = 66;
+    private static final int CARD_HEIGHT = 58;
+    private static final int ROW_PITCH = 70;
     private static final int MODS_HERO_HEIGHT = 88;
     private static final int FOOTER_HEIGHT = 30;
     private static final int FOOTER_CONTROL_HEIGHT = 36;
@@ -1077,7 +1077,9 @@ public final class TidalScreen extends Screen {
             selectedForRender = selected;
         }
         rebuildEntries();
-        pageCount = Math.max(1, (entryRowCount() + rowsPerPage - 1) / rowsPerPage);
+        pageCount = tab == Tab.MODULES
+                ? Math.max(1, entryRowCount() - rowsPerPage + 1)
+                : Math.max(1, (entryRowCount() + rowsPerPage - 1) / rowsPerPage);
         page = Math.max(0, Math.min(page, pageCount - 1));
         updateVisibleWidgets();
         updateInspectorLayout();
@@ -1311,7 +1313,7 @@ public final class TidalScreen extends Screen {
                     && hudControlSections.get(control) == hudSection;
         }
 
-        int firstRow = page * rowsPerPage;
+        int firstRow = tab == Tab.MODULES ? page : page * rowsPerPage;
         int cardIndex = 0;
         for (GridEntry entry : entries) {
             int localRow = entry.row - firstRow;
@@ -1360,8 +1362,8 @@ public final class TidalScreen extends Screen {
                 && hudSection == HudSection.ELEMENTS;
         resetButton.visible = false;
         modsExportButton.visible = tab == Tab.MODS;
-        previousButton.visible = gridTab && pageCount > 1;
-        nextButton.visible = gridTab && pageCount > 1;
+        previousButton.visible = gridTab && tab != Tab.MODULES && pageCount > 1;
+        nextButton.visible = gridTab && tab != Tab.MODULES && pageCount > 1;
         previousButton.active = page > 0;
         nextButton.active = page + 1 < pageCount;
         footerPageLabel = "Page " + (page + 1) + " of " + pageCount;
@@ -1610,11 +1612,6 @@ public final class TidalScreen extends Screen {
                 TidalUi.fitText(font, "by Graphine Studios", brandTextWidth),
                 brandTextX, menuY + 30,
                 TidalUi.SECONDARY);
-        if (tab != Tab.SETTINGS && tab != Tab.SOCIALS && tab != Tab.COSMETICS) {
-            graphics.fill(gridX + 8, footerY - 5, gridX + gridWidth - 8, footerY - 4,
-                    TidalTheme.BORDER_ELEVATED);
-        }
-
         String query = search == null ? searchValue.trim().toLowerCase(Locale.ROOT)
                 : search.getValue().trim().toLowerCase(Locale.ROOT);
         boolean globalModuleSearch = isGlobalModuleSearch(query);
@@ -1675,7 +1672,7 @@ public final class TidalScreen extends Screen {
             }
         }
         if ((tab == Tab.HUD && hudSection == HudSection.ELEMENTS
-                || tab == Tab.MODULES || tab == Tab.MODS) && pageCount > 1) {
+                || tab == Tab.MODS) && pageCount > 1) {
             TidalUi.centeredLabel(graphics, font, footerPageLabel,
                     pagerLabelX + pagerLabelWidth / 2,
                     footerControlY + (FOOTER_CONTROL_HEIGHT - font.lineHeight) / 2,

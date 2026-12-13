@@ -32,12 +32,12 @@ public final class LiquidGlassAssetVerifier {
 
     public static void main(String[] args) throws Exception {
         List<LiquidGlassAssets.Asset> assets = LiquidGlassAssets.all();
-        require(assets.size() == 185, "Expected 185 registered assets; found " + assets.size());
+        require(assets.size() == 191, "Expected 191 registered assets; found " + assets.size());
         long iconCount = assets.stream().filter(asset -> asset.path().startsWith("icons/")).count();
         require(iconCount == 71, "Expected 71 legacy icons; found " + iconCount);
         require(assets.stream().filter(asset -> asset.path().startsWith("tidal/")).count()
-                        == 85,
-                "Expected 85 Tidal assets");
+                        == 91,
+                "Expected 91 Tidal assets");
         verifyFpsBoostRefreshCadence();
         verifyThemeTokens();
         verifyTidalRegistry(assets);
@@ -68,7 +68,7 @@ public final class LiquidGlassAssetVerifier {
         verifyNineSlice("components/card_default", 420, 80);
         TidalModManagerVerifier.verify();
 
-        System.out.println("Verified 185 SVG assets, 71 legacy icons, 42 Tidal module icons, "
+        System.out.println("Verified 191 SVG assets, 71 legacy icons, 48 Tidal module icons, "
                 + "edge coverage at device scales 1-4, "
                 + "device-pixel snapping, premultiplied pixel packing, nine-slice output, "
                 + "STB text metrics/edge coverage/layout at scales 1-4, and cooperative mod "
@@ -198,6 +198,7 @@ public final class LiquidGlassAssetVerifier {
             require(packIds.add(id), "Duplicate implemented module ID " + id);
         }
         Set<String> registryIds = new HashSet<>();
+        Set<String> moduleIconPaths = new HashSet<>();
         int placeholderCount = 0;
         for (TidalModule module : TidalModules.all()) {
             if (!module.implemented) {
@@ -205,11 +206,20 @@ public final class LiquidGlassAssetVerifier {
                 continue;
             }
             registryIds.add(module.id);
-            require(LiquidGlassAssets.require(TidalUi.moduleIconPath(module)) != null,
+            String iconPath = TidalUi.moduleIconPath(module);
+            require(LiquidGlassAssets.require(iconPath) != null,
                     "Missing registered module icon for " + module.id);
+            require(moduleIconPaths.add(iconPath),
+                    "Module icon is shared by multiple modules: " + iconPath);
         }
-        require(packIds.size() == 42 && packIds.equals(registryIds),
-                "Implemented module registry does not match the 42 Tidal IDs");
+        Set<String> manifestOnly = new HashSet<>(packIds);
+        manifestOnly.removeAll(registryIds);
+        Set<String> registryOnly = new HashSet<>(registryIds);
+        registryOnly.removeAll(packIds);
+        require(packIds.equals(registryIds),
+                "Implemented module registry mismatch: manifest=" + packIds.size()
+                        + ", registry=" + registryIds.size() + ", manifestOnly="
+                        + manifestOnly + ", registryOnly=" + registryOnly);
         require(placeholderCount == 41,
                 "Expected 41 hidden placeholder modules; found " + placeholderCount);
         require(manifest.getAsJsonObject("counts").get("total_implemented_modules").getAsInt()

@@ -4,9 +4,9 @@
   "design_spec": "Tidal / PolyGlass Dark",
   "icon_grid": "24x24px stroke=1.85px round-cap",
   "counts": {
-    "total_implemented_modules": 42,
-    "hud_elements": 36,
-    "gameplay_modules": 6,
+    "total_implemented_modules": 48,
+    "hud_elements": 38,
+    "gameplay_modules": 10,
     "ui_assets": 43,
     "filtered_unimplemented_count": 41
   },
@@ -340,6 +340,15 @@
       "icon": "modules/hud/session_timer.svg"
     },
     {
+      "id": "last_death",
+      "name": "Last Death",
+      "type": "hud",
+      "category": "Server / World",
+      "description": "Shows the coordinates where you last died.",
+      "implemented": true,
+      "icon": "modules/hud/last_death.svg"
+    },
+    {
       "id": "now_playing",
       "name": "Now Playing",
       "type": "hud",
@@ -347,6 +356,15 @@
       "description": "Shows media playing on this device.",
       "implemented": true,
       "icon": "modules/hud/now_playing.svg"
+    },
+    {
+      "id": "lyrics",
+      "name": "Lyrics",
+      "type": "hud",
+      "category": "Media",
+      "description": "Shows synchronized lyrics for the current media session.",
+      "implemented": true,
+      "icon": "modules/hud/lyrics.svg"
     },
     {
       "id": "server_address",
@@ -455,6 +473,42 @@
       "description": "Disables camera view bobbing while enabled.",
       "implemented": true,
       "icon": "modules/gameplay/view_bobbing.svg"
+    },
+    {
+      "id": "damage_indicators",
+      "name": "Damage Indicators",
+      "type": "gameplay",
+      "category": "Combat",
+      "description": "Shows floating damage numbers above entities that take damage.",
+      "implemented": true,
+      "icon": "modules/gameplay/damage_indicators.svg"
+    },
+    {
+      "id": "projectile_trail",
+      "name": "Projectile Trail",
+      "type": "gameplay",
+      "category": "Combat",
+      "description": "Draws a smooth trail behind moving projectiles.",
+      "implemented": true,
+      "icon": "modules/gameplay/projectile_trail.svg"
+    },
+    {
+      "id": "tnt_countdown",
+      "name": "TNT Countdown",
+      "type": "gameplay",
+      "category": "Combat",
+      "description": "Shows the remaining fuse time above primed TNT.",
+      "implemented": true,
+      "icon": "modules/gameplay/tnt_countdown.svg"
+    },
+    {
+      "id": "username_effects",
+      "name": "Username Effects",
+      "type": "gameplay",
+      "category": "Visual",
+      "description": "Applies equipped Tidal name effects to nearby players.",
+      "implemented": true,
+      "icon": "modules/gameplay/username_effects.svg"
     }
   ]
 }

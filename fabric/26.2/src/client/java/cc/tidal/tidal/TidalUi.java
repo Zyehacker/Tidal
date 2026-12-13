@@ -434,22 +434,13 @@ final class TidalUi {
     }
 
     static String moduleIconPath(TidalModule module) {
-        String icon = switch (module.id) {
-            case "cps" -> "combined_cps";
-            case "in_game_clock" -> "ingame_clock";
-            case "real_world_clock" -> "realworld_clock";
-            case "resource_pack_display" -> "resource_pack";
-            case "armor_durability_warning" -> "armor_durability";
-            case "ddrop_beam" -> "fullbright";
-            case "damage_indicators" -> "health";
-            case "projectile_trail" -> "movement_speed";
-            case "tnt_countdown" -> "totem_counter";
-            case "last_death" -> "session_timer";
-            case "now_playing" -> "session_timer";
-            default -> module.id;
-        };
-        String path = "icons/modules/" + icon;
-        return LiquidGlassAssets.contains(path) ? path : "icons/modules/health";
+        String type = module.group == TidalModule.Group.HUD ? "hud" : "gameplay";
+        String path = "tidal/modules/" + type + "/" + module.id;
+        if (!LiquidGlassAssets.contains(path)) {
+            throw new IllegalStateException("Missing module icon for " + module.id
+                    + " at " + path);
+        }
+        return path;
     }
 
     static void drawAsset(GuiGraphicsExtractor graphics, String path, int x, int y,
@@ -1507,6 +1498,30 @@ final class TidalUi {
         }
     }
 
+    static final class HitTarget extends TidalClickableWidget {
+        private final Runnable action;
+
+        HitTarget(int x, int y, int width, int height, String accessibleLabel,
+                  Runnable action) {
+            super(x, y, width, height, Component.literal(accessibleLabel));
+            this.action = action;
+        }
+
+        @Override
+        protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
+                                                int mouseY, float delta) {}
+
+        @Override
+        protected void onActivated(MouseButtonEvent event, boolean doubleClick) {
+            action.run();
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
+
     static final class CheckOption extends TidalClickableWidget {
         private final String icon;
         private final Runnable action;
@@ -2008,16 +2023,30 @@ final class TidalUi {
                 cachedDescriptionWidth = nameWidth;
                 cachedFittedDescription = fitText(font, module.description, nameWidth);
             }
-            int contentHeight = font.lineHeight * 2 + 4;
+            int contentHeight = font.lineHeight * (module.serverRestricted ? 3 : 2)
+                    + (module.serverRestricted ? 8 : 4);
             int titleY = getY() + (getHeight() - contentHeight) / 2;
+            int linePitch = font.lineHeight + 4;
             TidalTextRenderer.draw(graphics, font, cachedFittedName,
                     textX, titleY, nameColor, true);
             TidalTextRenderer.draw(graphics, font, cachedFittedDescription,
-                    textX, titleY + font.lineHeight + 4,
+                    textX, titleY + linePitch,
                     SECONDARY);
             if (module.serverRestricted) {
-                TidalUi.label(graphics, font, "Server Safe Mode restricted",
-                        textX, titleY + font.lineHeight * 2 + 5, TidalTheme.WARNING);
+                String badgeText = "Safe Mode";
+                int badgeWidth = Math.min(nameWidth,
+                        TidalUi.textWidth(font, badgeText) + 10);
+                int badgeHeight = font.lineHeight + 2;
+                int badgeY = titleY + linePitch * 2 - 1;
+                roundedPanel(graphics, textX, badgeY, badgeWidth, badgeHeight,
+                        withAlpha(TidalTheme.WARNING, Math.round(frameAlpha * 34)),
+                        TidalTheme.Radius.CONTROL / 2);
+                roundedOutline(graphics, textX, badgeY, badgeWidth, badgeHeight,
+                        withAlpha(TidalTheme.WARNING, Math.round(frameAlpha * 120)),
+                        TidalTheme.Radius.CONTROL / 2);
+                TidalUi.label(graphics, font,
+                        TidalTextRenderer.fit(font, badgeText, Math.max(0, badgeWidth - 10)),
+                        textX + 5, badgeY + 1, TidalTheme.WARNING);
             }
             drawAsset(graphics, moduleIconPath(module),
                     getX() + CARD_CONTENT_INSET,
