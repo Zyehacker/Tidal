@@ -1508,6 +1508,8 @@ final class TidalSocialsScreen extends Screen {
         int messageAreaHeight = Math.max(1, messageBottom - messageTop);
         int maxScroll = Math.max(0, messageContentHeight - messageAreaHeight);
         messageScrollOffset = Math.max(0, Math.min(messageScrollOffset, maxScroll));
+        TidalUiValidator.recordClip(chatX + 12, historyTop, chatX + chatWidth - 12,
+                historyBottom);
         graphics.enableScissor(chatX + 12, historyTop, chatX + chatWidth - 12,
                 historyBottom);
         int y = messageBottom - messageContentHeight - messageScrollOffset;

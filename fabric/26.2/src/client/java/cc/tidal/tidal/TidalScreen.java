@@ -2209,6 +2209,8 @@ public final class TidalScreen extends Screen {
                         getY() - 2, getWidth() + 4, getHeight() + 4);
             }
             if (module != null) {
+                TidalUiValidator.recordClip(renderX + 2, getY() + 2,
+                        renderX + getWidth() - 2, getBottom() - 2);
                 graphics.enableScissor(renderX + 2, getY() + 2,
                         renderX + getWidth() - 2, getBottom() - 2);
                 drawDetails(graphics, renderX, mouseX, mouseY);

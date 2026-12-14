@@ -446,6 +446,7 @@ final class TidalUi {
     static void drawAsset(GuiGraphicsExtractor graphics, String path, int x, int y,
                           int width, int height, int tint) {
         if (width <= 0 || height <= 0) return;
+        if (isMonochromeIcon(path)) TidalUiValidator.recordIcon(x, y, width, height);
         tint = withOpacity(tint, frameAlpha);
         TidalTheme.Surface material = TidalTheme.Surface.forAsset(path);
         if (material != null) {
@@ -560,6 +561,7 @@ final class TidalUi {
                                     int width, int height, TidalTheme.Surface material,
                                     float alpha, float borderOpacity) {
         if (width <= 0 || height <= 0) return;
+        TidalUiValidator.recordSurface(x, y, width, height, material, alpha);
         if (GlassRenderer.surface(x, y, width, height, material, alpha,
                 borderOpacity)) return;
         int fill = TidalTheme.light
@@ -769,6 +771,7 @@ final class TidalUi {
         int shineWidth = Math.max(4, width / 5);
         float progress = (nowMillis() % 1000L) / 1000.0f;
         int shineX = x - shineWidth + Math.round((width + shineWidth) * progress);
+        TidalUiValidator.recordClip(x, y, x + width, y + height);
         graphics.enableScissor(x, y, x + width, y + height);
         roundedPanel(graphics, shineX, y, shineWidth, height,
                 withAlpha(PRIMARY, Math.round(frameAlpha * 34)), radius);
@@ -1072,6 +1075,18 @@ final class TidalUi {
         @Override
         public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                              float delta) {
+            String owner = TidalUiValidator.widgetOwner(getClass().getSimpleName(),
+                    getMessage().getString(), getX(), getY(), getWidth(), getHeight());
+            TidalUiValidator.pushOwner(owner);
+            try {
+                extractSearchFieldContent(graphics, mouseX, mouseY, delta);
+            } finally {
+                TidalUiValidator.popOwner();
+            }
+        }
+
+        private void extractSearchFieldContent(GuiGraphicsExtractor graphics, int mouseX,
+                                               int mouseY, float delta) {
             String state = !active ? "disabled" : error ? "error" : isFocused() ? "focused"
                     : isMouseOver(mouseX, mouseY) ? "hover" : "normal";
             String texture = switch (state) {
@@ -1096,6 +1111,7 @@ final class TidalUi {
             int textY = outerY + (outerHeight - uiFont.lineHeight) / 2;
             int left = getX();
             int right = getX() + getWidth();
+            TidalUiValidator.recordClip(left, outerY + 2, right, outerY + outerHeight - 2);
             graphics.enableScissor(left, outerY + 2, right, outerY + outerHeight - 2);
             String value = getValue();
             if (value.isEmpty()) {
@@ -1188,6 +1204,18 @@ final class TidalUi {
         @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
                                                 int mouseY, float delta) {
+            String owner = TidalUiValidator.widgetOwner(getClass().getSimpleName(),
+                    getMessage().getString(), getX(), getY(), getWidth(), getHeight());
+            TidalUiValidator.pushOwner(owner);
+            try {
+                extractButtonContent(graphics, mouseX, mouseY, delta);
+            } finally {
+                TidalUiValidator.popOwner();
+            }
+        }
+
+        private void extractButtonContent(GuiGraphicsExtractor graphics, int mouseX,
+                                          int mouseY, float delta) {
             if (confirmationExpiresAt != 0
                     && nowMillis() >= confirmationExpiresAt) {
                 confirmationExpiresAt = 0;

@@ -2,6 +2,7 @@
   "key.category.tidal.main": "Tidal",
   "key.tidal.open_drawer": "Open Tidal menu",
   "key.tidal.open_hud_editor": "Open Tidal HUD editor",
+  "key.tidal.toggle_ui_validator": "Toggle Tidal UI validator",
   "key.tidal.module.cps": "CPS",
   "key.tidal.module.keystrokes": "Keystrokes",
   "key.tidal.module.fps": "FPS",

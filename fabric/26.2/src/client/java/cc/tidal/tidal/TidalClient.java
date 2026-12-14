@@ -12,6 +12,7 @@
 package cc.tidal.tidal;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -35,6 +36,7 @@ public final class TidalClient implements ClientModInitializer {
     private static final boolean CEF_ENABLED = false;
     private static KeyMapping openDrawer;
     private static KeyMapping openHudEditor;
+    private static KeyMapping toggleUiValidator;
     private static TidalAquaIntegration aquaIntegration;
     private static TidalSupabaseClient socialClient;
     private static TidalSocialsClient onlineFeatures;
@@ -88,8 +90,16 @@ public final class TidalClient implements ClientModInitializer {
         openHudEditor = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.tidal.open_hud_editor", InputConstants.Type.KEYSYM,
                 InputConstants.KEY_H, TidalKeybinds.CATEGORY));
+        if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
+            toggleUiValidator = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                    "key.tidal.toggle_ui_validator", InputConstants.Type.KEYSYM,
+                    InputConstants.KEY_F9, TidalKeybinds.CATEGORY));
+        }
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            ScreenEvents.afterExtract(screen).register((currentScreen, graphics, mouseX,
+                                                        mouseY, tickProgress) ->
+                    TidalUiValidator.finishFrame(currentScreen, graphics));
             if (TidalTitleScreen.isCapturingVanillaActions()) return;
             if (screen instanceof TidalScreen || screen instanceof TidalHudEditorScreen
                     || screen instanceof LiquidGlassGalleryScreen
@@ -138,6 +148,11 @@ public final class TidalClient implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (toggleUiValidator != null) {
+                while (toggleUiValidator.consumeClick()) {
+                    TidalUiValidator.toggle();
+                }
+            }
             TidalMainThreadProfiler.tick();
             TidalHeapGuard.tick();
             TidalDiscordPresence.update(client);

@@ -73,6 +73,7 @@ final class TidalTextRenderer {
 
     static void draw(GuiGraphicsExtractor graphics, Font fallback, String text,
                      float x, int y, int color, boolean bold) {
+        boolean shadowPass = drawingShadow;
         if (TidalConfig.uiTextShadow && !drawingShadow) {
             drawingShadow = true;
             try {
@@ -87,6 +88,15 @@ final class TidalTextRenderer {
         Layout layout = layout(text);
         double scaleX = deviceScaleX();
         double scaleY = deviceScaleY();
+        if (!shadowPass) {
+            TidalUiValidator.recordText(text, x, y,
+                    Math.round(layout.width / (float) scaleX
+                            * TidalUiValidator.textScale()),
+                    Math.round(pixelHeight / (float) scaleY
+                            * TidalUiValidator.textScale()),
+                    color, TidalUiValidator.textScale(),
+                    pixelHeight * TidalUiValidator.textScale());
+        }
         float cursor = x;
         for (int index = 0; index < layout.codePoints.length; index++) {
             int codePoint = layout.codePoints[index];
@@ -137,8 +147,13 @@ final class TidalTextRenderer {
         pose.pushMatrix();
         pose.translate(x * (1.0f - scale), y * (1.0f - scale));
         pose.scale(scale, scale);
-        draw(graphics, fallback, text, x, y, color, bold);
-        pose.popMatrix();
+        TidalUiValidator.pushTextScale(scale);
+        try {
+            draw(graphics, fallback, text, x, y, color, bold);
+        } finally {
+            TidalUiValidator.popTextScale(scale);
+            pose.popMatrix();
+        }
     }
 
     static int width(String text) {

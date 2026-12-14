@@ -97,6 +97,8 @@ final class LiquidGlassGalleryScreen extends Screen {
                         + "Raster scale " + (selectedScale() + "x"),
                 galleryX + 88, galleryY + 29, TidalUi.SECONDARY);
         int visibleRows = Math.max(1, contentHeight / (TILE_HEIGHT + TILE_GAP));
+        TidalUiValidator.recordClip(contentX, contentY, contentX + contentWidth,
+                contentY + contentHeight);
         graphics.enableScissor(contentX, contentY, contentX + contentWidth,
                 contentY + contentHeight);
         boolean hasScrollbar = assets.size() > visibleRows * COLUMNS;
