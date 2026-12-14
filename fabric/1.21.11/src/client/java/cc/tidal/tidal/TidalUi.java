@@ -51,7 +51,6 @@ final class TidalUi {
     static final int ERROR = TidalTheme.ERROR;
     static final int CARD_CONTENT_INSET =
             LiquidGlassAssets.require("tidal/ui/polyglass_module_card").safeArea().left();
-    static final int COMING_SOON_BADGE_WIDTH = 72;
     private static int BORDER = TidalTheme.BORDER;
     private static int BORDER_ELEVATED = TidalTheme.BORDER_ELEVATED;
     private static int BORDER_FOCUS = ACCENT;
@@ -207,13 +206,23 @@ final class TidalUi {
 
     static String moduleIconPath(TidalModule module) {
         String type = module.group == TidalModule.Group.HUD ? "hud" : "gameplay";
-        return "tidal/modules/" + type + "/" + module.id;
+        String icon = module.id.equals("armor_durability_warning")
+                ? "armor_durability" : module.id;
+        return "tidal/modules/" + type + "/" + icon;
     }
 
     static void drawAsset(GuiGraphics graphics, String path, int x, int y,
                           int width, int height, int tint) {
         if (width <= 0 || height <= 0) return;
         tint = withOpacity(tint, frameAlpha);
+        if (path.startsWith("controls/knob-")
+                || path.startsWith("components/slider_thumb")) {
+            int fill = withAlpha(tint, Math.round(frameAlpha
+                    * (path.endsWith("disabled") ? 166 : 255)));
+            roundedFillSmooth(graphics, x, y, width, height, fill,
+                    Math.max(1, Math.min(width, height) / 2));
+            return;
+        }
         LiquidGlassAssets.Asset asset = LiquidGlassAssets.require(path);
         if (asset.scaling() == LiquidGlassAssets.Scaling.FIXED
                 && (width != asset.width() || height != asset.height())) {
@@ -328,6 +337,133 @@ final class TidalUi {
             return;
         }
         drawAsset(graphics, "tidal/ui/polyglass_module_card", x, y, width, height);
+    }
+
+    /** Anti-aliased rounded fill: corner rows get coverage-blended edge pixels. */
+    static void roundedFillSmooth(GuiGraphics graphics, int x, int y, int width,
+                                  int height, int color, int radius) {
+        if (width <= 0 || height <= 0) return;
+        int r = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+        if (r == 0) {
+            graphics.fill(x, y, x + width, y + height, color);
+            return;
+        }
+        int alpha = (color >>> 24) & 255;
+        if (alpha == 0) return;
+        for (int row = 0; row < height; row++) {
+            double leftEdge = 0;
+            double rightEdge = width;
+            int cornerRow = row < r ? row : row >= height - r ? height - 1 - row : -1;
+            if (cornerRow >= 0) {
+                double dy = r - cornerRow - 0.5;
+                double inset = r - Math.sqrt(Math.max(0.0, r * (double) r - dy * dy));
+                leftEdge = inset;
+                rightEdge = width - inset;
+            }
+            int opaqueLeft = (int) Math.ceil(leftEdge);
+            int opaqueRight = (int) Math.floor(rightEdge);
+            if (opaqueRight > opaqueLeft) {
+                graphics.fill(x + opaqueLeft, y + row, x + opaqueRight, y + row + 1, color);
+            }
+            if (leftEdge > 0 && leftEdge < width) {
+                int px = (int) Math.floor(leftEdge);
+                double coverage = px + 1 - leftEdge;
+                if (coverage > 0.01 && coverage < 0.99) {
+                    graphics.fill(x + px, y + row, x + px + 1, y + row + 1,
+                            withAlpha(color, Math.round(alpha * (float) coverage)));
+                }
+            }
+            if (rightEdge > 0 && rightEdge < width) {
+                int px = (int) Math.floor(rightEdge);
+                double coverage = rightEdge - px;
+                if (coverage > 0.01 && coverage < 0.99 && px != (int) Math.floor(leftEdge)) {
+                    graphics.fill(x + px, y + row, x + px + 1, y + row + 1,
+                            withAlpha(color, Math.round(alpha * (float) coverage)));
+                }
+            }
+        }
+    }
+
+    /** Pose-local rounded rect: smooth fill plus a 1px border at the same radius. */
+    static void roundedRectLocal(GuiGraphics graphics, int x, int y, int width,
+                                 int height, int borderColor, int fillColor, int radius) {
+        if (width <= 0 || height <= 0) return;
+        int boundedRadius = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+        if (((borderColor >>> 24) & 255) == 0) {
+            roundedFillSmooth(graphics, x, y, width, height, fillColor, boundedRadius);
+            return;
+        }
+        drawRoundedOutline(graphics, x, y, width, height, borderColor, boundedRadius);
+        if (width > 2 && height > 2 && ((fillColor >>> 24) & 255) > 0) {
+            roundedFillSmooth(graphics, x + 1, y + 1, width - 2, height - 2,
+                    fillColor, Math.max(0, boundedRadius - 1));
+        }
+    }
+
+    private static void drawRoundedOutline(GuiGraphics graphics, int x, int y,
+                                           int width, int height, int color, int radius) {
+        int innerWidth = width - 2;
+        int innerHeight = height - 2;
+        int innerRadius = Math.max(0, radius - 1);
+        for (int row = 0; row < height; row++) {
+            double outerInset = roundedInset(width, height, radius, row);
+            double outerLeft = x + outerInset;
+            double outerRight = x + width - outerInset;
+            if (row == 0 || row == height - 1 || innerWidth <= 0 || innerHeight <= 0) {
+                fillRoundedSpan(graphics, outerLeft, outerRight, y + row, color);
+                continue;
+            }
+            double innerInset = roundedInset(innerWidth, innerHeight, innerRadius, row - 1);
+            double innerLeft = x + 1 + innerInset;
+            double innerRight = x + width - 1 - innerInset;
+            fillRoundedSpan(graphics, outerLeft, Math.min(outerRight, innerLeft),
+                    y + row, color);
+            fillRoundedSpan(graphics, Math.max(outerLeft, innerRight), outerRight,
+                    y + row, color);
+        }
+    }
+
+    private static double roundedInset(int width, int height, int radius, int row) {
+        int cornerRow = row < radius ? row : row >= height - radius ? height - 1 - row : -1;
+        if (cornerRow < 0 || radius <= 0) return 0.0;
+        double dy = radius - cornerRow - 0.5;
+        return radius - Math.sqrt(Math.max(0.0, radius * (double) radius - dy * dy));
+    }
+
+    private static void fillRoundedSpan(GuiGraphics graphics, double left,
+                                        double right, int y, int color) {
+        if (right <= left) return;
+        int alpha = (color >>> 24) & 255;
+        int leftPixel = (int) Math.floor(left);
+        int rightPixel = (int) Math.floor(right);
+        if (leftPixel == rightPixel) {
+            int coverage = Math.round(alpha * (float) (right - left));
+            if (coverage > 0) {
+                graphics.fill(leftPixel, y, leftPixel + 1, y + 1,
+                        withAlpha(color, coverage));
+            }
+            return;
+        }
+        if (left != leftPixel) {
+            int coverage = Math.round(alpha * (float)
+                    (Math.min(right, leftPixel + 1.0) - left));
+            if (coverage > 0) {
+                graphics.fill(leftPixel, y, leftPixel + 1, y + 1,
+                        withAlpha(color, coverage));
+            }
+        }
+        int fullLeft = (int) Math.ceil(left);
+        int fullRight = rightPixel;
+        if (fullRight > fullLeft) {
+            graphics.fill(fullLeft, y, fullRight, y + 1, color);
+        }
+        if (right != rightPixel) {
+            int coverage = Math.round(alpha * (float) (right - rightPixel));
+            if (coverage > 0) {
+                graphics.fill(rightPixel, y, rightPixel + 1, y + 1,
+                        withAlpha(color, coverage));
+            }
+        }
     }
 
     static void cleanCard(GuiGraphics graphics, int x, int y, int width, int height) {
@@ -537,6 +673,8 @@ final class TidalUi {
         private final int outerHeight;
         private final boolean searchIcon;
         private boolean error;
+        private boolean masked;
+        private String maskedValue = "";
         private Font uiFont;
         private String hintText = "";
 
@@ -565,7 +703,8 @@ final class TidalUi {
             setBordered(false);
             setTextColor(PRIMARY);
             setTextColorUneditable(SECONDARY);
-            addFormatter((text, cursor) -> FormattedCharSequence.forward(text,
+            addFormatter((text, cursor) -> FormattedCharSequence.forward(
+                    masked ? maskedValue : text,
                     Style.EMPTY.withColor(PRIMARY)
                             .withFont(TidalTheme.FONT_DESCRIPTION)));
         }
@@ -581,6 +720,11 @@ final class TidalUi {
 
         void setError(boolean error) {
             this.error = error;
+        }
+
+        void setPasswordMask(String value, boolean masked) {
+            this.maskedValue = "*".repeat(value.length());
+            this.masked = masked;
         }
 
         @Override
@@ -756,7 +900,7 @@ final class TidalUi {
                 if (highlightProgress > 0.01f) {
                     drawAsset(graphics, "tidal/ui/nav_pill_active", getX() + 2, getY(),
                             Math.max(1, getWidth() - 4), getHeight(), withAlpha(0xFFFFFFFF,
-                                    Math.round(highlightProgress * 255)));
+                                    Math.round(highlightProgress * 144)));
                 }
                 return;
             }
@@ -764,7 +908,7 @@ final class TidalUi {
                 if (highlightProgress > 0.01f) {
                     drawAsset(graphics, "tidal/ui/nav_pill_active", getX() + 2, getY(),
                             Math.max(1, getWidth() - 4), getHeight(), withAlpha(0xFFFFFFFF,
-                                    Math.round(highlightProgress * 255)));
+                                    Math.round(highlightProgress * 144)));
                 }
                 if (hover > 0.01f && highlightProgress < 0.99f) {
                     drawAsset(graphics, "tidal/ui/polyglass_card_hover", getX(), getY(),
@@ -784,8 +928,8 @@ final class TidalUi {
                 return;
             }
             if (!active) {
-                drawAsset(graphics, buttonTexture("normal"), getX(), getY(),
-                        getWidth(), getHeight(), withAlpha(0xFFFFFFFF, 128));
+                drawAsset(graphics, buttonTexture("disabled"), getX(), getY(),
+                        getWidth(), getHeight(), withAlpha(0xFFFFFFFF, 178));
                 return;
             }
             drawAsset(graphics, buttonTexture("normal"), getX(), getY(),
@@ -1009,13 +1153,16 @@ final class TidalUi {
                 drawAsset(graphics, "icons/ui/check", boxX + 1, boxY + 1, 11, 11,
                         withAlpha(active ? 0xFFFFFFFF : DISABLED, boxOpacity));
             }
-            drawIcon(graphics, icon, getX() + 18,
-                    getY() + (getHeight() - 16) / 2,
-                    !active ? DISABLED : SECONDARY);
+            if (icon != null) {
+                drawIcon(graphics, icon, getX() + 19,
+                        getY() + (getHeight() - 16) / 2,
+                        !active ? DISABLED : SECONDARY);
+            }
             Font font = net.minecraft.client.Minecraft.getInstance().font;
+            int labelX = getX() + (icon == null ? 22 : 41);
             String text = fitText(font, getMessage().getString(),
-                    Math.max(0, getWidth() - 38));
-            label(graphics, font, text, getX() + 38,
+                    Math.max(0, getWidth() - (labelX - getX()) - 4));
+            label(graphics, font, text, labelX,
                     getY() + (getHeight() - font.lineHeight) / 2,
                     !active ? DISABLED : PRIMARY);
         }
@@ -1105,10 +1252,11 @@ final class TidalUi {
         private final IntConsumer onSelect;
         private int pressedIndex = -1;
         private float pressedProgress;
+        private int leadingInset = 18;
 
         ChoiceStrip(int x, int y, int width, int height, String label, List<String> options,
                     IntSupplier selectedIndex, IntConsumer onSelect) {
-            this(x, y, width, height, label, "settings", options, selectedIndex, onSelect);
+            this(x, y, width, height, label, null, options, selectedIndex, onSelect);
         }
 
         ChoiceStrip(int x, int y, int width, int height, String label, String icon,
@@ -1116,6 +1264,7 @@ final class TidalUi {
             super(x, y, width, height, Component.literal(label));
             this.label = label;
             this.icon = icon;
+            leadingInset = icon == null ? 0 : 24;
             this.options = List.copyOf(options);
             this.selectedIndex = selectedIndex;
             this.onSelect = onSelect;
@@ -1126,46 +1275,76 @@ final class TidalUi {
                                                 int mouseY, float delta) {
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             pressedProgress = TidalMotion.approach(pressedProgress, 0.0f, 22.0f);
-            drawIcon(graphics, icon, getX(), getY() - 2, SECONDARY);
-            label(graphics, font, label, getX() + 18, getY(), SECONDARY);
-            int controlHeight = Math.max(21, getHeight() - 13);
-            int controlY = getY() + getHeight() - controlHeight;
-            int selected = Math.max(0, Math.min(options.size() - 1, selectedIndex.getAsInt()));
+            if (icon != null) drawIcon(graphics, icon, getX(), getY() + 1, SECONDARY);
+            label(graphics, font, label, getX() + leadingInset,
+                    getY() + Math.max(0, (18 - font.lineHeight) / 2), SECONDARY);
+            int controlHeight = Math.min(24, Math.max(1, getHeight() - 30));
+            int controlY = getY() + getHeight() - controlHeight - 4;
+            int controlX = getX();
+            int controlWidth = Math.max(1, getWidth());
             if (options.isEmpty()) return;
-            int baseWidth = getWidth() / options.size();
+            int selected = Math.max(0, Math.min(options.size() - 1, selectedIndex.getAsInt()));
+            int outerRadius = Math.min(TidalTheme.Radius.CONTROL,
+                    Math.min(controlWidth, controlHeight) / 2);
+            // One continuous bar: per-segment button assets scalloped at the seams
+            // because every segment carried its own rounded corners and border.
+            roundedRectLocal(graphics, controlX, controlY, controlWidth, controlHeight,
+                    withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 41)),
+                    withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 10)), outerRadius);
             for (int i = 0; i < options.size(); i++) {
-                int x = getX() + i * baseWidth;
-                int width = i == options.size() - 1 ? getRight() - x : baseWidth;
+                int x = controlX + i * controlWidth / options.size();
+                int right = controlX + (i + 1) * controlWidth / options.size();
+                int width = right - x;
                 boolean activeSegment = i == selected;
-                drawAsset(graphics, activeSegment ? "buttons/button-primary-normal"
-                        : "buttons/button-secondary-normal", x, controlY, width, controlHeight);
-                if (isHoveredOrFocused() && mouseX >= x && mouseX < x + width) {
-                    drawAsset(graphics, activeSegment ? "buttons/button-primary-hover"
-                                    : "buttons/button-secondary-hover",
-                            x, controlY, width, controlHeight,
-                            withAlpha(0xFFFFFFFF, 150));
+                int innerX = x + 2;
+                int innerW = Math.max(1, width - 4);
+                int innerH = Math.max(1, controlHeight - 4);
+                int innerRadius = Math.max(0,
+                        Math.min(outerRadius - 2, Math.min(innerW, innerH) / 2));
+                boolean segmentHovered = isHoveredOrFocused()
+                        && mouseX >= x && mouseX < right
+                        && mouseY >= controlY && mouseY < controlY + controlHeight;
+                if (activeSegment) {
+                    roundedRectLocal(graphics, innerX, controlY + 2, innerW, innerH,
+                            0, withAlpha(0xFFFFFFFF,
+                                    Math.round(frameAlpha * 56)), innerRadius);
+                } else if (segmentHovered) {
+                    roundedRectLocal(graphics, innerX, controlY + 2, innerW, innerH,
+                            withAlpha(0xFFFFFFFF, 0),
+                            withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 18)), innerRadius);
                 }
                 if (pressedIndex == i && pressedProgress > 0.01f) {
-                    drawAsset(graphics, activeSegment ? "buttons/button-primary-pressed"
-                                    : "buttons/button-secondary-pressed",
-                            x, controlY, width, controlHeight,
-                            withAlpha(0xFFFFFFFF, Math.round(pressedProgress * 255)));
+                    roundedRectLocal(graphics, innerX, controlY + 2, innerW, innerH,
+                            withAlpha(0xFFFFFFFF, 0),
+                            withAlpha(0xFFFFFFFF, Math.round(frameAlpha
+                                    * pressedProgress * 28)), innerRadius);
                 }
-                centeredLabel(graphics, font,
-                        fitText(font, options.get(i), Math.max(0, width - 8)),
-                        x + width / 2, controlY + (controlHeight - font.lineHeight) / 2,
+                if (i > 0 && i != selected && i - 1 != selected && !segmentHovered) {
+                    graphics.fill(x, controlY + 7, x + 1, controlY + controlHeight - 7,
+                            withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 28)));
+                }
+                String segmentLabel = fitText(font, options.get(i), Math.max(0, width - 8));
+                centeredLabel(graphics, font, segmentLabel, x + width / 2,
+                        controlY + (controlHeight - font.lineHeight) / 2,
                         activeSegment ? PRIMARY : SECONDARY);
             }
+        }
+
+        void setLeadingInset(int leadingInset) {
+            this.leadingInset = Math.max(0, leadingInset);
         }
 
         @Override
         protected void onActivated(MouseButtonEvent event, boolean doubleClick) {
             if (options.isEmpty()) return;
-            int controlY = getY() + getHeight() - Math.max(21, getHeight() - 13);
-            if (event.y() < controlY) return;
-            int segmentWidth = Math.max(1, getWidth() / options.size());
+            int controlHeight = Math.min(24, Math.max(1, getHeight() - 30));
+            int controlY = getY() + getHeight() - controlHeight - 4;
+            int controlX = getX();
+            int controlWidth = Math.max(1, getWidth());
+            if (event.x() < controlX || event.x() >= controlX + controlWidth
+                    || event.y() < controlY || event.y() >= controlY + controlHeight) return;
             int index = Math.min(options.size() - 1,
-                    Math.max(0, ((int) event.x() - getX()) / segmentWidth));
+                    (int) ((event.x() - controlX) * options.size() / controlWidth));
             pressedIndex = index;
             pressedProgress = 1.0f;
             onSelect.accept(index);
@@ -1193,8 +1372,9 @@ final class TidalUi {
                                                 int mouseY, float delta) {
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int[] colors = colors();
-            drawIcon(graphics, "info", getX(), getY() - 2, SECONDARY);
-            label(graphics, font, "Accent", getX() + 18, getY(), SECONDARY);
+            drawIcon(graphics, "info", getX(), getY(), SECONDARY);
+            label(graphics, font, "Accent", getX() + 18,
+                    getY() + (16 - font.lineHeight) / 2, SECONDARY);
             int swatchSize = Math.min(16, Math.max(1, getHeight() - 15));
             int rowY = getY() + 14;
             int cellWidth = getWidth() / colors.length;
@@ -1240,6 +1420,7 @@ final class TidalUi {
         private final int maximum;
         private final String label;
         private final String icon;
+        private int leadingInset;
         private String valueSuffix = "%";
         private boolean dragging;
 
@@ -1253,6 +1434,7 @@ final class TidalUi {
             super(x, y, width, height, Component.literal(label));
             this.label = label;
             this.icon = icon;
+            leadingInset = icon == null ? 0 : 18;
             this.value = value;
             this.onChange = onChange;
             this.minimum = minimum;
@@ -1260,9 +1442,15 @@ final class TidalUi {
         }
 
         void setValueFromX(double mouseX) {
+            int trackX = getX() + leadingInset + 8;
+            int trackWidth = Math.max(1, getWidth() - leadingInset - 16);
             float ratio = (float) Math.max(0.0, Math.min(1.0,
-                    (mouseX - getX() - 5) / Math.max(1, getWidth() - 10)));
+                    (mouseX - trackX - 7) / Math.max(1, trackWidth - 14)));
             onChange.accept(Math.round(minimum + ratio * (maximum - minimum)));
+        }
+
+        void setLeadingInset(int leadingInset) {
+            this.leadingInset = Math.max(0, leadingInset);
         }
 
         void setDragging(boolean dragging) {
@@ -1278,27 +1466,51 @@ final class TidalUi {
                                                 int mouseY, float delta) {
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int current = Math.max(minimum, Math.min(maximum, value.getAsInt()));
-            drawIcon(graphics, icon, getX(), getY() - 2, SECONDARY);
-            label(graphics, font, this.label + "  " + current + valueSuffix,
-                    getX() + 18, getY(), SECONDARY);
-            int trackX = getX() + 4;
-            int trackY = getY() + getHeight() - 7;
-            int trackWidth = Math.max(1, getWidth() - 8);
             boolean enabled = active;
-            drawAsset(graphics, enabled ? "controls/slider-track"
-                    : "controls/slider-track-disabled", trackX, trackY, trackWidth, 4);
+            if (icon != null) drawIcon(graphics, icon, getX(), getY(), SECONDARY);
+            int labelX = getX() + leadingInset;
+            String valueText = current + valueSuffix;
+            int valueWidth = Math.min(getWidth() - leadingInset,
+                    font.width(valueText) + 16);
+            int valueX = getRight() - valueWidth;
+            label(graphics, font, fitText(font, label, Math.max(0, valueX - labelX - 8)),
+                    labelX, getY() + (18 - font.lineHeight) / 2, PRIMARY);
+            roundedRectLocal(graphics, valueX, getY(), valueWidth, 18,
+                    withAlpha(ACCENT, enabled ? 112 : 64),
+                    withAlpha(ACCENT, enabled ? 30 : 14), 9);
+            centeredLabel(graphics, font, valueText, valueX + valueWidth / 2,
+                    getY() + (18 - font.lineHeight) / 2,
+                    enabled ? ACCENT : DISABLED);
+
+            int trackX = getX() + leadingInset + 8;
+            int trackY = getY() + getHeight() - 11;
+            int trackWidth = Math.max(1, getWidth() - leadingInset - 16);
             float progress = (current - minimum) / (float) Math.max(1, maximum - minimum);
-            int fillWidth = Math.round(trackWidth * progress);
-            if (fillWidth >= 4) {
-                drawAsset(graphics, enabled ? "controls/slider-fill"
-                        : "controls/slider-fill-disabled", trackX, trackY, fillWidth, 4);
+            int knobCenterX = trackX + 7 + Math.round(progress
+                    * Math.max(0, trackWidth - 14));
+            roundedRectLocal(graphics, trackX, trackY, trackWidth, 6,
+                    withAlpha(PRIMARY, enabled ? 28 : 16),
+                    enabled ? INTERACTIVE : withAlpha(INTERACTIVE, 128), 3);
+            int fillWidth = knobCenterX - trackX;
+            if (fillWidth > 0) {
+                roundedRectLocal(graphics, trackX, trackY, fillWidth, 6,
+                        withAlpha(ACCENT, enabled ? 210 : 90),
+                        withAlpha(ACCENT, enabled ? 230 : 100), 3);
             }
-            int knobX = trackX + fillWidth - 4;
-            String knob = !enabled ? "controls/knob-disabled"
-                    : dragging ? "controls/knob-pressed"
-                    : isHoveredOrFocused() ? "controls/knob-hover" : "controls/knob-normal";
-            drawAsset(graphics, knob,
-                    knobX, trackY - 2, 9, 9);
+
+            int knobSize = dragging ? 18 : isHoveredOrFocused() ? 16 : 14;
+            int knobX = knobCenterX - knobSize / 2;
+            int knobY = trackY + 3 - knobSize / 2;
+            if (dragging || isHoveredOrFocused()) {
+                roundedRectLocal(graphics, knobCenterX - 11, knobY - 3, 22, 22,
+                        withAlpha(ACCENT, 40), withAlpha(ACCENT, 18), 11);
+            }
+            roundedRectLocal(graphics, knobX, knobY, knobSize, knobSize,
+                    withAlpha(enabled ? ACCENT : DISABLED, enabled ? 255 : 140),
+                    TidalTheme.light ? 0xFFFFFFFF : ELEVATED, knobSize / 2);
+            roundedRectLocal(graphics, knobCenterX - 3, trackY, 6, 6,
+                    withAlpha(ACCENT, enabled ? 230 : 110),
+                    withAlpha(ACCENT, enabled ? 245 : 125), 3);
         }
 
         @Override
@@ -1325,6 +1537,8 @@ final class TidalUi {
         private float switchProgress;
         private float selectedProgress;
         private float clickProgress;
+        private TidalMotion.Spring appearance = new TidalMotion.Spring(0.0f);
+        private long appearanceDelayUntil;
         private boolean togglePressed;
         private TidalModule cachedNameModule;
         private int cachedNameWidth = -1;
@@ -1340,6 +1554,11 @@ final class TidalUi {
         }
 
         void setModule(TidalModule module, Runnable select, Runnable toggle) {
+            if (this.module != module) {
+                appearanceDelayUntil = TidalUi.nowMillis()
+                        + Math.min(Math.max(0, TidalModules.all().indexOf(module)) * 30L, 300L);
+                appearance = new TidalMotion.Spring(0.0f);
+            }
             this.module = module;
             this.select = select;
             this.toggle = toggle;
@@ -1354,6 +1573,14 @@ final class TidalUi {
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX,
                                                 int mouseY, float delta) {
+            long now = TidalUi.nowMillis();
+            float appear = appearance.step(TidalConfig.uiAnimations
+                    && now < appearanceDelayUntil ? 0.0f : 1.0f, 190.0f, 0.92f);
+            float previousAlpha = frameAlpha;
+            setFrameAlpha(previousAlpha * appear);
+            var pose = graphics.pose();
+            pose.pushMatrix();
+            pose.translate(0.0f, Math.round((1.0f - appear) * 5.0f));
             hover = TidalMotion.approach(hover, isHoveredOrFocused() ? 1.0f : 0.0f, 14.0f);
             selectedProgress = TidalMotion.approach(selectedProgress,
                     module == TidalScreen.selectedModule() ? 1.0f : 0.0f, 11.0f);
@@ -1389,10 +1616,9 @@ final class TidalUi {
 
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int iconInset = 30;
-            int nameColor = module.implemented ? PRIMARY : SECONDARY;
+            int nameColor = PRIMARY;
             int textX = getX() + CARD_CONTENT_INSET + iconInset;
-            int textRight = module.implemented ? getRight() - 76
-                    : getRight() - CARD_CONTENT_INSET - COMING_SOON_BADGE_WIDTH - 8;
+            int textRight = getRight() - 76;
             int nameWidth = Math.max(0, textRight - textX);
             if (module != cachedNameModule || nameWidth != cachedNameWidth) {
                 cachedNameModule = module;
@@ -1410,11 +1636,15 @@ final class TidalUi {
                     textX, titleY, nameColor, true);
             TidalTextRenderer.draw(graphics, font, cachedFittedDescription,
                     textX, titleY + font.lineHeight + 4,
-                    module.implemented ? SECONDARY : MUTED);
+                    SECONDARY);
+            if (module.serverRestricted) {
+                TidalUi.label(graphics, font, "Server Safe Mode restricted",
+                        textX, titleY + font.lineHeight * 2 + 5, TidalTheme.WARNING);
+            }
             drawAsset(graphics, moduleIconPath(module),
                     getX() + CARD_CONTENT_INSET,
                     getY() + (getHeight() - 16) / 2, 16, 16,
-                    module.implemented ? module.enabled ? ACCENT : PRIMARY : DISABLED);
+                    module.enabled ? ACCENT : PRIMARY);
 
             if (module.implemented) {
                 int settingsX = getRight() - 63;
@@ -1433,11 +1663,9 @@ final class TidalUi {
                         && mouseY >= trackY && mouseY < trackY + 13;
                 drawToggle(graphics, trackX, trackY, 25, 13, switchProgress,
                         toggleHover ? 1.0f : 0.0f, module.implemented);
-            } else {
-                centeredLabel(graphics, font, "Planned",
-                        getRight() - CARD_CONTENT_INSET - COMING_SOON_BADGE_WIDTH / 2,
-                        getY() + (getHeight() - font.lineHeight) / 2, MUTED);
             }
+            pose.popMatrix();
+            setFrameAlpha(previousAlpha);
         }
 
         @Override

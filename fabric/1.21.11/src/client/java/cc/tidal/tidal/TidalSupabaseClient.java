@@ -53,7 +53,29 @@ public final class TidalSupabaseClient implements AutoCloseable {
 
     public record RankBadge(String rankId, String rankName, Integer color) {}
 
-    private record CacheEntry(boolean online, RankBadge badge, long expiresAtNanos) {}
+    public enum NameEffect {
+        ANIMATED_GRADIENT("animated_gradient"),
+        RAINBOW("rainbow"),
+        SHIMMER("shimmer"),
+        GLOW("glow"),
+        PULSE("pulse");
+
+        private final String wireValue;
+
+        NameEffect(String wireValue) {
+            this.wireValue = wireValue;
+        }
+
+        public static NameEffect fromWireValue(String value) {
+            for (NameEffect effect : values()) {
+                if (effect.wireValue.equals(value)) return effect;
+            }
+            return null;
+        }
+    }
+
+    private record CacheEntry(boolean online, RankBadge badge, NameEffect effect,
+                              long expiresAtNanos) {}
 
     private enum Status {
         PRESENCE_OFF,
@@ -76,7 +98,10 @@ public final class TidalSupabaseClient implements AutoCloseable {
     private final AtomicBoolean lookupInFlight = new AtomicBoolean();
     private final AtomicBoolean leaveInFlight = new AtomicBoolean();
     private volatile boolean presenceEnabled;
+    private volatile boolean capePresenceRequired;
+    private volatile boolean presenceActive;
     private volatile boolean rankDisplayEnabled;
+    private volatile boolean nameEffectsEnabled;
     private volatile boolean presenceBlocked;
     private volatile boolean closed;
     private volatile Status status = Status.AQUA_SESSION_REQUIRED;
@@ -124,8 +149,21 @@ public final class TidalSupabaseClient implements AutoCloseable {
 
     public void setPresenceEnabled(boolean enabled) {
         if (closed || presenceEnabled == enabled) return;
-        boolean wasEnabled = presenceEnabled;
         presenceEnabled = enabled;
+        reconcilePresence();
+    }
+
+    public void setCapePresenceRequired(boolean required) {
+        if (closed || capePresenceRequired == required) return;
+        capePresenceRequired = required;
+        reconcilePresence();
+    }
+
+    private void reconcilePresence() {
+        boolean active = presenceEnabled || capePresenceRequired;
+        if (active == presenceActive) return;
+        boolean wasActive = presenceActive;
+        presenceActive = active;
         presenceBlocked = false;
         heartbeatFailures = 0;
         nextHeartbeatNanos = 0;
@@ -133,13 +171,13 @@ public final class TidalSupabaseClient implements AutoCloseable {
             heartbeatTask.cancel(false);
             heartbeatTask = null;
         }
-        if (enabled) {
+        if (active) {
             heartbeatTask = scheduler.scheduleAtFixedRate(
                     this::heartbeatTick, 0, 30, TimeUnit.SECONDS);
             return;
         }
         rankCache.clear();
-        if (wasEnabled) {
+        if (wasActive) {
             TidalAquaIntegration.SupabaseSession session = aquaIntegration.supabaseSession();
             sendLeave(session == null ? lastKnownSession : session);
         }
@@ -155,20 +193,31 @@ public final class TidalSupabaseClient implements AutoCloseable {
         if (rankDisplayEnabled == enabled) return;
         rankDisplayEnabled = enabled;
         if (!enabled) {
-            rankCache.clear();
-            nextLookupNanos = Long.MAX_VALUE;
-            if (!presenceEnabled) status = Status.PRESENCE_OFF;
+            if (!nameEffectsEnabled) rankCache.clear();
+            nextLookupNanos = nameEffectsEnabled ? 0 : Long.MAX_VALUE;
+            if (!presenceActive) status = Status.PRESENCE_OFF;
         } else {
             nextLookupNanos = 0;
-            if (!presenceEnabled && status == Status.PRESENCE_OFF) {
+            if (!presenceActive && status == Status.PRESENCE_OFF) {
                 status = aquaIntegration.supabaseSession() == null
                         ? Status.AQUA_SESSION_REQUIRED : Status.AQUA_SESSION_READY;
             }
         }
     }
 
+    public void setNameEffectsEnabled(boolean enabled) {
+        if (nameEffectsEnabled == enabled) return;
+        nameEffectsEnabled = enabled;
+        if (enabled) {
+            nextLookupNanos = 0;
+        } else if (!rankDisplayEnabled) {
+            rankCache.clear();
+            nextLookupNanos = Long.MAX_VALUE;
+        }
+    }
+
     public void refreshRanks(Collection<UUID> relevantPlayers) {
-        if (!rankDisplayEnabled || closed) {
+        if ((!rankDisplayEnabled && !nameEffectsEnabled) || closed) {
             rankCache.clear();
             return;
         }
@@ -207,6 +256,17 @@ public final class TidalSupabaseClient implements AutoCloseable {
         return entry.badge();
     }
 
+    public NameEffect nameEffect(UUID playerId) {
+        if (!nameEffectsEnabled || playerId == null) return null;
+        CacheEntry entry = rankCache.get(playerId);
+        if (entry == null) return null;
+        if (entry.expiresAtNanos() <= System.nanoTime()) {
+            rankCache.remove(playerId, entry);
+            return null;
+        }
+        return entry.effect();
+    }
+
     public boolean isTidalPlayer(UUID playerId) {
         if (!rankDisplayEnabled || playerId == null) return false;
         CacheEntry entry = rankCache.get(playerId);
@@ -223,6 +283,10 @@ public final class TidalSupabaseClient implements AutoCloseable {
         nextLookupNanos = 0;
     }
 
+    public boolean isUnavailable() {
+        return status == Status.UNAVAILABLE;
+    }
+
     public String statusMessage() {
         return switch (status) {
             case PRESENCE_OFF -> "Presence sharing is off.";
@@ -234,8 +298,8 @@ public final class TidalSupabaseClient implements AutoCloseable {
                     "The Aqua session expired; sign in again to restore presence and badges.";
             case MINECRAFT_LINK_REQUIRED ->
                     "Link a Minecraft account in Aqua Client before sharing presence.";
-            case CONNECTED -> presenceEnabled
-                    ? "Aqua account connected; Tidal presence is active."
+            case CONNECTED -> presenceActive
+                    ? "Aqua account connected; Tidal session is active."
                     : "Aqua account connected; verified rank badges are available.";
             case UNAVAILABLE ->
                     "Aqua services are unavailable; rank decorations are hidden.";
@@ -245,7 +309,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
     private void heartbeatTick() {
         long now = System.nanoTime();
         if (presenceBlocked && now >= nextHeartbeatNanos) presenceBlocked = false;
-        if (!presenceEnabled || presenceBlocked || closed
+        if (!presenceActive || presenceBlocked || closed
                 || now < nextHeartbeatNanos
                 || !heartbeatInFlight.compareAndSet(false, true)) return;
         try {
@@ -260,7 +324,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
     private void sendHeartbeat() {
         try {
             synchronized (presenceRequestLock) {
-                if (!presenceEnabled || closed) return;
+                if (!presenceActive || closed) return;
                 TidalAquaIntegration.SupabaseSession session = aquaIntegration.supabaseSession();
                 if (session == null) {
                     aquaIntegration.requestSupabaseSessionRefresh();
@@ -289,7 +353,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
     }
 
     private void handleHeartbeatFailure(int statusCode) {
-        if (!presenceEnabled) return;
+        if (!presenceActive) return;
         if (statusCode == 409) {
             presenceBlocked = true;
             status = Status.MINECRAFT_LINK_REQUIRED;
@@ -310,7 +374,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
 
     private void lookupRanks(List<UUID> players) {
         try {
-            if (closed || !rankDisplayEnabled) return;
+            if (closed || (!rankDisplayEnabled && !nameEffectsEnabled)) return;
             TidalAquaIntegration.SupabaseSession session = aquaIntegration.supabaseSession();
             if (session == null) {
                 rankCache.clear();
@@ -320,9 +384,10 @@ public final class TidalSupabaseClient implements AutoCloseable {
                 return;
             }
             Map<UUID, RankBadge> results = new HashMap<>();
+            Map<UUID, NameEffect> effects = new HashMap<>();
             Set<UUID> onlinePlayers = new HashSet<>();
             for (int offset = 0; offset < players.size(); offset += MAX_BATCH_SIZE) {
-                if (closed || !rankDisplayEnabled) {
+                if (closed || (!rankDisplayEnabled && !nameEffectsEnabled)) {
                     rankCache.clear();
                     return;
                 }
@@ -330,6 +395,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
                         Math.min(players.size(), offset + MAX_BATCH_SIZE));
                 JsonObject body = new JsonObject();
                 body.addProperty("action", "lookup");
+                body.addProperty("include_name_effects", nameEffectsEnabled);
                 JsonArray uuids = new JsonArray();
                 batch.forEach(uuid -> uuids.add(uuid.toString()));
                 body.add("minecraft_uuids", uuids);
@@ -338,16 +404,18 @@ public final class TidalSupabaseClient implements AutoCloseable {
                     handleLookupFailure(response.statusCode());
                     return;
                 }
-                parsePlayers(response.body(), new HashSet<>(batch), results, onlinePlayers);
+                parsePlayers(response.body(), new HashSet<>(batch), results, effects,
+                        onlinePlayers);
             }
-            if (closed || !rankDisplayEnabled) {
+            if (closed || (!rankDisplayEnabled && !nameEffectsEnabled)) {
                 rankCache.clear();
                 return;
             }
             long expiresAt = System.nanoTime() + CACHE_TTL_NANOS;
             for (UUID player : players) {
                 rankCache.put(player, new CacheEntry(
-                        onlinePlayers.contains(player), results.get(player), expiresAt));
+                        onlinePlayers.contains(player), results.get(player),
+                        effects.get(player), expiresAt));
             }
             if (rankCache.size() > MAX_RELEVANT_PLAYERS) rankCache.clear();
             lookupFailures = 0;
@@ -418,13 +486,13 @@ public final class TidalSupabaseClient implements AutoCloseable {
         heartbeatFailures = 0;
         lookupFailures = 0;
         presenceBlocked = false;
-        if (current == null && previous != null && presenceEnabled) sendLeave(previous);
+        if (current == null && previous != null && presenceActive) sendLeave(previous);
         if (current == null) {
-            if (presenceEnabled || rankDisplayEnabled) status = Status.AQUA_SESSION_REQUIRED;
+            if (presenceActive || rankDisplayEnabled) status = Status.AQUA_SESSION_REQUIRED;
             return;
         }
         status = Status.AQUA_SESSION_READY;
-        if (presenceEnabled) {
+        if (presenceActive) {
             try {
                 scheduler.execute(this::heartbeatTick);
             } catch (RejectedExecutionException ignored) {
@@ -434,7 +502,9 @@ public final class TidalSupabaseClient implements AutoCloseable {
     }
 
     private static void parsePlayers(String responseBody, Set<UUID> requested,
-                                     Map<UUID, RankBadge> results, Set<UUID> onlinePlayers) {
+                                     Map<UUID, RankBadge> results,
+                                     Map<UUID, NameEffect> effects,
+                                     Set<UUID> onlinePlayers) {
         JsonObject root = JsonParser.parseString(responseBody).getAsJsonObject();
         JsonElement element = root.get("players");
         if (element == null || !element.isJsonArray()) {
@@ -447,6 +517,13 @@ public final class TidalSupabaseClient implements AutoCloseable {
             UUID uuid = UUID.fromString(requiredString(player, "minecraft_uuid", 36));
             if (!requested.contains(uuid)) continue;
             onlinePlayers.add(uuid);
+            JsonElement nameEffect = player.get("name_effect");
+            if (nameEffect != null && nameEffect.isJsonPrimitive()
+                    && nameEffect.getAsJsonPrimitive().isString()) {
+                NameEffect effect = NameEffect.fromWireValue(nameEffect.getAsString());
+                if (effect != null) effects.put(uuid, effect);
+            }
+            if (!player.has("rank_id") && !player.has("rank_name")) continue;
             String rankId = requiredString(player, "rank_id", 40);
             String rankName = cleanRankName(requiredString(player, "rank_name", 40));
             if (rankName.isBlank()) continue;
@@ -505,11 +582,13 @@ public final class TidalSupabaseClient implements AutoCloseable {
     public void close() {
         if (closed) return;
         if (heartbeatTask != null) heartbeatTask.cancel(false);
-        if (presenceEnabled) {
+        if (presenceActive) {
             TidalAquaIntegration.SupabaseSession session = aquaIntegration.supabaseSession();
             sendLeave(session == null ? lastKnownSession : session);
         }
         presenceEnabled = false;
+        capePresenceRequired = false;
+        presenceActive = false;
         closed = true;
         lastKnownSession = null;
         rankCache.clear();

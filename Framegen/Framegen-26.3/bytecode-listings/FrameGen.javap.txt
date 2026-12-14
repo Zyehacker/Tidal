@@ -1,0 +1,26 @@
+Compiled from "FrameGen.java"
+public final class dev.screamix.framegen.FrameGen {
+  public static final java.lang.String MODID = "framegen";
+
+  public static final org.slf4j.Logger LOGGER;
+
+  private dev.screamix.framegen.FrameGen();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  public static void initializeClient();
+    Code:
+       0: invokestatic  #7                  // Method dev/screamix/framegen/FrameGenConfig.load:()V
+       3: getstatic     #12                 // Field LOGGER:Lorg/slf4j/Logger;
+       6: ldc           #18                 // String FrameGen loaded
+       8: invokeinterface #20,  2           // InterfaceMethod org/slf4j/Logger.info:(Ljava/lang/String;)V
+      13: return
+
+  static {};
+    Code:
+       0: invokestatic  #26                 // Method com/mojang/logging/LogUtils.getLogger:()Lorg/slf4j/Logger;
+       3: putstatic     #12                 // Field LOGGER:Lorg/slf4j/Logger;
+       6: return
+}

@@ -1,0 +1,35 @@
+Compiled from "MinecraftMixin.java"
+abstract class dev.screamix.framegen.mixin.MinecraftMixin {
+  dev.screamix.framegen.mixin.MinecraftMixin();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  private void framegen$initialize(org.spongepowered.asm.mixin.injection.callback.CallbackInfo);
+    Code:
+       0: invokestatic  #7                  // Method dev/screamix/framegen/FrameGen.initializeClient:()V
+       3: return
+
+  private void framegen$handleKeys(org.spongepowered.asm.mixin.injection.callback.CallbackInfo);
+    Code:
+       0: aload_0
+       1: checkcast     #12                 // class net/minecraft/client/Minecraft
+       4: invokestatic  #14                 // Method dev/screamix/framegen/client/ClientEvents.onClientTickEnd:(Lnet/minecraft/client/Minecraft;)V
+       7: return
+
+  private void framegen$resetHistory(net.minecraft.client.multiplayer.ClientLevel, boolean, org.spongepowered.asm.mixin.injection.callback.CallbackInfo);
+    Code:
+       0: invokestatic  #20                 // Method dev/screamix/framegen/client/FrameGenRuntime.invalidate:()V
+       3: return
+
+  private void framegen$beforePresent(org.spongepowered.asm.mixin.injection.callback.CallbackInfo);
+    Code:
+       0: invokestatic  #25                 // Method dev/screamix/framegen/client/FrameGenRuntime.beforePresent:()V
+       3: return
+
+  private void framegen$releaseGlResources(org.spongepowered.asm.mixin.injection.callback.CallbackInfo);
+    Code:
+       0: invokestatic  #28                 // Method dev/screamix/framegen/client/FrameGenRuntime.shutdown:()V
+       3: return
+}

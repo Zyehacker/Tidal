@@ -26,7 +26,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.util.FormattedCharSequence;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -56,7 +56,15 @@ final class TidalUi {
     private static int BORDER = TidalTheme.BORDER;
     private static int BORDER_ELEVATED = TidalTheme.BORDER_ELEVATED;
     private static int BORDER_FOCUS = ACCENT;
-    private static final Map<String, Component> STRONG_TEXT = new HashMap<>();
+    private static final int MAX_STRONG_TEXT_LENGTH = 512;
+    private static final int STRONG_TEXT_CACHE_SIZE = 256;
+    private static final Map<String, Component> STRONG_TEXT =
+            new LinkedHashMap<>(STRONG_TEXT_CACHE_SIZE, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Component> eldest) {
+                    return size() > STRONG_TEXT_CACHE_SIZE;
+                }
+            };
     private static String wrappedText;
     private static int wrappedWidth;
     private static List<String> wrappedLines = List.of();
@@ -332,6 +340,26 @@ final class TidalUi {
         drawAsset(graphics, "tidal/ui/polyglass_module_card", x, y, width, height);
     }
 
+    static void roundedPanel(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
+                             int color, int radius) {
+        if (width <= 0 || height <= 0) return;
+        int boundedRadius = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+        if (boundedRadius == 0) {
+            graphics.fill(x, y, x + width, y + height, color);
+            return;
+        }
+        for (int row = 0; row < height; row++) {
+            int cornerRow = row < boundedRadius ? row
+                    : row >= height - boundedRadius ? height - 1 - row : -1;
+            double verticalDistance = cornerRow < 0
+                    ? 0.0 : boundedRadius - cornerRow - 0.5;
+            int inset = cornerRow < 0 ? 0 : (int) Math.ceil(boundedRadius
+                    - Math.sqrt((double) boundedRadius * boundedRadius
+                    - verticalDistance * verticalDistance));
+            graphics.fill(x + inset, y + row, x + width - inset, y + row + 1, color);
+        }
+    }
+
     static void cleanCard(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
         cleanCard(graphics, x, y, width, height, false);
     }
@@ -486,6 +514,9 @@ final class TidalUi {
     }
 
     private static Component strongText(String text) {
+        if (text.length() > MAX_STRONG_TEXT_LENGTH) {
+            return Component.literal(text).withStyle(ChatFormatting.BOLD);
+        }
         return STRONG_TEXT.computeIfAbsent(text,
                 value -> Component.literal(value).withStyle(ChatFormatting.BOLD));
     }
@@ -1244,6 +1275,7 @@ final class TidalUi {
         private final int maximum;
         private final String label;
         private final String icon;
+        private String valueSuffix = "%";
         private boolean dragging;
 
         ValueSlider(int x, int y, int width, int height, String label, IntSupplier value,
@@ -1272,13 +1304,17 @@ final class TidalUi {
             this.dragging = dragging;
         }
 
+        void setValueSuffix(String valueSuffix) {
+            this.valueSuffix = valueSuffix;
+        }
+
         @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
                                                 int mouseY, float delta) {
             Font font = net.minecraft.client.Minecraft.getInstance().font;
             int current = Math.max(minimum, Math.min(maximum, value.getAsInt()));
             drawIcon(graphics, icon, getX(), getY() - 2, SECONDARY);
-            label(graphics, font, this.label + "  " + current + "%",
+            label(graphics, font, this.label + "  " + current + valueSuffix,
                     getX() + 18, getY(), SECONDARY);
             int trackX = getX() + 4;
             int trackY = getY() + getHeight() - 7;
@@ -1434,7 +1470,7 @@ final class TidalUi {
                 drawToggle(graphics, trackX, trackY, 25, 13, switchProgress,
                         toggleHover ? 1.0f : 0.0f, module.implemented);
             } else {
-                centeredLabel(graphics, font, "Coming soon",
+                centeredLabel(graphics, font, "Planned",
                         getRight() - CARD_CONTENT_INSET - COMING_SOON_BADGE_WIDTH / 2,
                         getY() + (getHeight() - font.lineHeight) / 2, MUTED);
             }

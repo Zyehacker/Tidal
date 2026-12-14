@@ -7,6 +7,7 @@
     "TidalFrameGenGameRendererAccessor",
     "TidalFrameGenGameRendererMixin",
     "TidalFrameGenLevelRendererMixin",
+    "TidalFrameGenLevelExtractorMixin",
     "TidalFrameGenMinecraftMixin"
   ],
   "injectors": {

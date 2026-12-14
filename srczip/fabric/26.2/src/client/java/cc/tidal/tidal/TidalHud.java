@@ -13,6 +13,8 @@ package cc.tidal.tidal;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.Arrays;
 import java.util.List;
@@ -27,9 +29,19 @@ public final class TidalHud {
     private static final int HORIZONTAL_PADDING = 8;
     private static final int LABEL_GAP = 6;
     private static final int PANEL_HEIGHT = 22;
+    private static final int ARMOR_ROW_HEIGHT = 28;
+    private static final int ARMOR_CELL_WIDTH = 66;
+    private static final EquipmentSlot[] ARMOR_SLOTS = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+    };
+    private static final String[] ARMOR_SLOT_NAMES = {
+            "Helmet", "Chestplate", "Leggings", "Boots"
+    };
+    private static final String[] ARMOR_SHORT_NAMES = {"Helm", "Chest", "Legs", "Boots"};
     private static final int KEYSTROKES_WIDTH = 80;
     private static final int KEYSTROKES_HEIGHT = 102;
     private static final int[] SEEN_SURFACE_GROUPS = new int[MODULES.size()];
+    private static TidalModule previousPreview;
     private TidalHud() {}
 
     public static void render(GuiGraphicsExtractor graphics) {
@@ -47,6 +59,7 @@ public final class TidalHud {
             if (!module.enabled || !module.implemented || module.group != TidalModule.Group.HUD) {
                 continue;
             }
+            if (!shouldRenderArmorModule(module, null)) continue;
             String value = CURRENT_VALUES[i];
             if (value.isEmpty()) continue;
             renderModule(graphics, client, module, value, i, width, height,
@@ -66,6 +79,7 @@ public final class TidalHud {
                     || enabledModule.group != TidalModule.Group.HUD || enabledModule == module) {
                 continue;
             }
+            if (!shouldRenderArmorModule(enabledModule, module)) continue;
             String value = CURRENT_VALUES[i];
             if (!value.isEmpty()) renderModule(graphics, client, enabledModule, value, i,
                     width, height, enabledModule.surfaceGroupId == 0);
@@ -79,12 +93,17 @@ public final class TidalHud {
     }
 
     private static void updateFrameValues(TidalModule preview, Minecraft client) {
+        boolean refresh = preview != null || preview != previousPreview
+                || TidalPerformanceEngine.shouldRefreshHudValues();
+        previousPreview = preview;
+        if (!refresh) return;
         Arrays.fill(CURRENT_VALUES, "");
         for (int i = 0; i < MODULES.size(); i++) {
             TidalModule module = MODULES.get(i);
             if (!module.implemented || module.group != TidalModule.Group.HUD
                     || !module.enabled && module != preview) continue;
-            String value = preview != null && module.id.equals("fps")
+            String value = isArmorModule(module) ? armorHudValue(client)
+                    : preview != null && module.id.equals("fps")
                     ? Integer.toString(client.getFps()) : TidalData.value(module.id);
             if (value.isEmpty() && (preview != null && module.enabled || module == preview)) {
                 value = module.id.equals("cps") ? "L 0  ·  R 0" : "Preview";
@@ -102,6 +121,10 @@ public final class TidalHud {
                                      boolean drawSurface) {
         if (module.id.equals("keystrokes")) {
             renderKeystrokes(graphics, client, module, viewportWidth, viewportHeight);
+            return;
+        }
+        if (isArmorModule(module)) {
+            renderArmor(graphics, client, module, viewportWidth, viewportHeight, drawSurface);
             return;
         }
         measure(client, module, value, index);
@@ -151,10 +174,8 @@ public final class TidalHud {
                                 TidalModule module, String label, int x, int y,
                                 int width, int height, int key) {
         boolean pressed = TidalData.inputDown(key);
-        int color = pressed ? module.accentColor
-                : TidalUi.withOpacity(module.backgroundColor,
-                Math.max(0.35f, module.backgroundOpacity / 100.0f));
-        TidalUi.panel(graphics, x, y, width, height, color, 4);
+        drawStyledBackground(graphics, module, x, y, width, height,
+                pressed ? module.accentColor : module.backgroundColor, 4);
         TidalUi.centeredLabel(graphics, client.font, label, x + width / 2,
                 y + (height - client.font.lineHeight) / 2,
                 pressed ? TidalTheme.PRIMARY : module.textColor);
@@ -165,10 +186,8 @@ public final class TidalHud {
                                      int width, int height, int button) {
         int key = button == 0 ? TidalData.KEY_LMB : TidalData.KEY_RMB;
         boolean pressed = TidalData.inputDown(key);
-        int color = pressed ? module.accentColor
-                : TidalUi.withOpacity(module.backgroundColor,
-                Math.max(0.35f, module.backgroundOpacity / 100.0f));
-        TidalUi.panel(graphics, x, y, width, height, color, 4);
+        drawStyledBackground(graphics, module, x, y, width, height,
+                pressed ? module.accentColor : module.backgroundColor, 4);
         int textColor = pressed ? TidalTheme.PRIMARY : module.textColor;
         TidalUi.centeredLabel(graphics, client.font, label, x + width / 2, y + 2, textColor);
         TidalUi.centeredLabel(graphics, client.font,
@@ -200,7 +219,8 @@ public final class TidalHud {
             int bottom = Integer.MIN_VALUE;
             for (int memberIndex = 0; memberIndex < MODULES.size(); memberIndex++) {
                 TidalModule member = MODULES.get(memberIndex);
-                if (member.surfaceGroupId != groupId || !isSurfaceVisible(member, preview)) {
+                if (member.surfaceGroupId != groupId || !isSurfaceVisible(member, preview)
+                        || !shouldRenderArmorModule(member, preview)) {
                     continue;
                 }
                 String value = values[memberIndex];
@@ -227,17 +247,29 @@ public final class TidalHud {
 
     private static void drawBackground(GuiGraphicsExtractor graphics, TidalModule module,
                                        int width, int height) {
+        drawStyledBackground(graphics, module, 0, 0, width, height,
+                module.backgroundColor, 5);
+    }
+
+    private static void drawStyledBackground(GuiGraphicsExtractor graphics, TidalModule module,
+                                             int x, int y, int width, int height,
+                                             int color, int radius) {
+        if (!module.backgroundEnabled) return;
         float opacity = module.backgroundOpacity / 100.0f;
-        int background = TidalUi.withOpacity(module.backgroundColor, opacity);
+        int background = TidalUi.withOpacity(color, opacity);
         switch (module.hudStyle) {
             case MINIMAL, TRANSPARENT -> {
             }
-            case SUBTLE -> TidalUi.panel(graphics, 0, 0, width, height,
-                    TidalUi.withOpacity(module.backgroundColor, opacity * 0.55f), 4);
-            case ROUNDED -> TidalUi.panel(graphics, 0, 0, width, height, background, 5);
-            case SQUARE -> TidalUi.panel(graphics, 0, 0, width, height, background, 0);
-            case BORDERED -> TidalUi.borderedPanel(graphics, 0, 0, width, height,
-                    background, 5, false);
+            case SUBTLE -> TidalUi.roundedPanel(graphics, x, y, width, height,
+                    TidalUi.withOpacity(color, opacity * 0.55f), radius);
+            case ROUNDED -> TidalUi.roundedPanel(graphics, x, y, width, height,
+                    background, radius);
+            case SQUARE -> graphics.fill(x, y, x + width, y + height, background);
+            case BORDERED -> {
+                TidalUi.roundedPanel(graphics, x, y, width, height, background, radius);
+                TidalUi.outline(graphics, x, y, width, height,
+                        TidalUi.withOpacity(TidalTheme.BORDER_ELEVATED, opacity));
+            }
         }
     }
 
@@ -323,6 +355,9 @@ public final class TidalHud {
     }
 
     public static int width(TidalModule module) {
+        if (isArmorModule(module)) {
+            return (int) Math.ceil(armorWidth(Minecraft.getInstance()) * module.scale);
+        }
         if (module.id.equals("keystrokes")) {
             return (int) Math.ceil(KEYSTROKES_WIDTH * module.scale);
         }
@@ -337,6 +372,11 @@ public final class TidalHud {
     }
 
     public static int height(TidalModule module) {
+        if (isArmorModule(module)) {
+            int height = TidalConfig.armorHorizontalLayout ? 50
+                    : ARMOR_ROW_HEIGHT * ARMOR_SLOTS.length;
+            return (int) Math.ceil(height * module.scale);
+        }
         if (module.id.equals("keystrokes")) {
             return (int) Math.ceil(KEYSTROKES_HEIGHT * module.scale);
         }
@@ -391,5 +431,136 @@ public final class TidalHud {
         CACHED_VALUE_WIDTHS[index] = TidalUi.textWidth(client.font, value);
         CACHED_WIDTHS[index] = Math.max(74, HORIZONTAL_PADDING + CACHED_NAME_WIDTHS[index]
                 + LABEL_GAP + CACHED_VALUE_WIDTHS[index] + HORIZONTAL_PADDING);
+    }
+
+    private static boolean isArmorModule(TidalModule module) {
+        return module.id.equals("armor_status") || module.id.equals("armor_durability");
+    }
+
+    private static boolean shouldRenderArmorModule(TidalModule module, TidalModule preview) {
+        if (!isArmorModule(module)) return true;
+        if (preview != null && isArmorModule(preview)) return module == preview;
+        TidalModule status = TidalModules.byId("armor_status");
+        return module.id.equals("armor_status")
+                ? status != null && status.enabled
+                : status == null || !status.enabled;
+    }
+
+    private static String armorHudValue(Minecraft client) {
+        if (client.player == null) return "";
+        if (TidalConfig.armorShowEmptySlots) return "Armor";
+        for (EquipmentSlot slot : ARMOR_SLOTS) {
+            if (!client.player.getItemBySlot(slot).isEmpty()) return "Armor";
+        }
+        return "";
+    }
+
+    private static int armorWidth(Minecraft client) {
+        if (TidalConfig.armorHorizontalLayout) return ARMOR_CELL_WIDTH * ARMOR_SLOTS.length;
+        String example = TidalConfig.armorDurabilityPercent
+                ? "Chestplate 100%" : "Chestplate 9999";
+        int width = Math.max(72, 34 + TidalUi.textWidth(client.font, example));
+        if (client.player == null) return width;
+        for (int i = 0; i < ARMOR_SLOTS.length; i++) {
+            ItemStack stack = client.player.getItemBySlot(ARMOR_SLOTS[i]);
+            if (stack.isEmpty() && !TidalConfig.armorShowEmptySlots) continue;
+            width = Math.max(width, 34 + TidalUi.textWidth(client.font,
+                    armorRowText(i, stack)));
+        }
+        return width;
+    }
+
+    private static void renderArmor(GuiGraphicsExtractor graphics, Minecraft client,
+                                    TidalModule module, int viewportWidth, int viewportHeight,
+                                    boolean drawSurface) {
+        int baseWidth = armorWidth(client);
+        int baseHeight = TidalConfig.armorHorizontalLayout ? 50
+                : ARMOR_ROW_HEIGHT * ARMOR_SLOTS.length;
+        int scaledWidth = (int) Math.ceil(baseWidth * module.scale);
+        int scaledHeight = (int) Math.ceil(baseHeight * module.scale);
+        int x = Math.max(0, Math.min(x(module, viewportWidth), viewportWidth - scaledWidth));
+        int y = Math.max(0, Math.min(y(module, viewportHeight), viewportHeight - scaledHeight));
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        pose.translate(x, y);
+        pose.scale(module.scale, module.scale);
+        if (drawSurface) drawBackground(graphics, module, baseWidth, baseHeight);
+        if (client.player == null) {
+            pose.popMatrix();
+            return;
+        }
+        if (TidalConfig.armorHorizontalLayout) {
+            renderArmorHorizontal(graphics, client, module);
+        } else {
+            renderArmorVertical(graphics, client, module);
+        }
+        pose.popMatrix();
+    }
+
+    private static void renderArmorVertical(GuiGraphicsExtractor graphics, Minecraft client,
+                                            TidalModule module) {
+        int row = 0;
+        for (int i = 0; i < ARMOR_SLOTS.length; i++) {
+            ItemStack stack = client.player.getItemBySlot(ARMOR_SLOTS[i]);
+            if (stack.isEmpty() && !TidalConfig.armorShowEmptySlots) continue;
+            int y = row++ * ARMOR_ROW_HEIGHT;
+            if (!stack.isEmpty()) graphics.item(stack, 6, y + 3);
+            TidalUi.label(graphics, client.font, armorRowText(i, stack),
+                    29, y + 7, stack.isEmpty() ? TidalTheme.MUTED : module.textColor);
+            if (TidalConfig.armorShowBar && !stack.isEmpty() && stack.getMaxDamage() > 0) {
+                drawDurabilityBar(graphics, stack, 6, y + 22, 16);
+            }
+        }
+    }
+
+    private static void renderArmorHorizontal(GuiGraphicsExtractor graphics, Minecraft client,
+                                              TidalModule module) {
+        for (int i = 0; i < ARMOR_SLOTS.length; i++) {
+            ItemStack stack = client.player.getItemBySlot(ARMOR_SLOTS[i]);
+            if (stack.isEmpty() && !TidalConfig.armorShowEmptySlots) continue;
+            int x = i * ARMOR_CELL_WIDTH;
+            if (!stack.isEmpty()) graphics.item(stack, x + 5, 3);
+            TidalUi.label(graphics, client.font, durabilityText(stack),
+                    x + 24, 8, stack.isEmpty() ? TidalTheme.MUTED : module.textColor);
+            if (TidalConfig.armorShowBar && !stack.isEmpty() && stack.getMaxDamage() > 0) {
+                drawDurabilityBar(graphics, stack, x + 5, 22, 16);
+            }
+            TidalUi.label(graphics, client.font, ARMOR_SHORT_NAMES[i],
+                    x + 4, 34, stack.isEmpty() ? TidalTheme.MUTED : module.textColor);
+        }
+    }
+
+    private static String armorRowText(int index, ItemStack stack) {
+        return ARMOR_SLOT_NAMES[index] + "  " + durabilityText(stack);
+    }
+
+    private static String durabilityText(ItemStack stack) {
+        if (stack.isEmpty() || stack.getMaxDamage() <= 0) return "—";
+        int remaining = Math.max(0, stack.getMaxDamage() - stack.getDamageValue());
+        return TidalConfig.armorDurabilityPercent
+                ? Math.round(100.0f * remaining / stack.getMaxDamage()) + "%"
+                : Integer.toString(remaining);
+    }
+
+    private static void drawDurabilityBar(GuiGraphicsExtractor graphics, ItemStack stack,
+                                          int x, int y, int width) {
+        int maxDamage = stack.getMaxDamage();
+        if (maxDamage <= 0) return;
+        float remaining = Math.max(0.0f,
+                Math.min(1.0f, (maxDamage - stack.getDamageValue()) / (float) maxDamage));
+        graphics.fill(x, y, x + width, y + 2, TidalUi.withAlpha(TidalTheme.MUTED, 110));
+        int filled = Math.round(width * remaining);
+        if (filled > 0) {
+            graphics.fill(x, y, x + filled, y + 2, durabilityColor(remaining));
+        }
+    }
+
+    private static int durabilityColor(float remaining) {
+        int full = 0xFF42D17A;
+        int half = 0xFFFFC857;
+        int empty = 0xFFF05B64;
+        return remaining >= 0.5f
+                ? TidalUi.mix(half, full, (remaining - 0.5f) * 2.0f)
+                : TidalUi.mix(empty, half, remaining * 2.0f);
     }
 }

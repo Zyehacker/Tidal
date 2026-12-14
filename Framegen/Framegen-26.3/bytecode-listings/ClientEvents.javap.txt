@@ -1,0 +1,38 @@
+Compiled from "ClientEvents.java"
+public final class dev.screamix.framegen.client.ClientEvents {
+  private static final net.minecraft.client.KeyMapping$Category CATEGORY;
+
+  public static final net.minecraft.client.KeyMapping TOGGLE_KEY;
+
+  private dev.screamix.framegen.client.ClientEvents();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  public static void onClientTickEnd(net.minecraft.client.Minecraft);
+    Code:
+       0: getstatic     #7                  // Field TOGGLE_KEY:Lnet/minecraft/client/KeyMapping;
+       3: invokevirtual #13                 // Method net/minecraft/client/KeyMapping.consumeClick:()Z
+       6: ifeq          15
+       9: invokestatic  #19                 // Method dev/screamix/framegen/client/FrameGenRuntime.toggle:()V
+      12: goto          0
+      15: return
+
+  static {};
+    Code:
+       0: ldc           #24                 // String framegen
+       2: ldc           #26                 // String controls
+       4: invokestatic  #28                 // Method net/minecraft/resources/Identifier.fromNamespaceAndPath:(Ljava/lang/String;Ljava/lang/String;)Lnet/minecraft/resources/Identifier;
+       7: invokestatic  #34                 // Method net/minecraft/client/KeyMapping$Category.register:(Lnet/minecraft/resources/Identifier;)Lnet/minecraft/client/KeyMapping$Category;
+      10: putstatic     #40                 // Field CATEGORY:Lnet/minecraft/client/KeyMapping$Category;
+      13: new           #14                 // class net/minecraft/client/KeyMapping
+      16: dup
+      17: ldc           #44                 // String key.framegen.toggle
+      19: getstatic     #46                 // Field com/mojang/blaze3d/platform/InputConstants$Type.KEYBOARD:Lcom/mojang/blaze3d/platform/InputConstants$Type;
+      22: bipush        66
+      24: getstatic     #40                 // Field CATEGORY:Lnet/minecraft/client/KeyMapping$Category;
+      27: invokespecial #52                 // Method net/minecraft/client/KeyMapping."<init>":(Ljava/lang/String;Lcom/mojang/blaze3d/platform/InputConstants$Type;ILnet/minecraft/client/KeyMapping$Category;)V
+      30: putstatic     #7                  // Field TOGGLE_KEY:Lnet/minecraft/client/KeyMapping;
+      33: return
+}

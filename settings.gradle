@@ -19,4 +19,5 @@ pluginManagement {
 
 rootProject.name = 'Tidal'
 
-include 'fabric:26.2', 'fabric:1.21.11', 'Fgen'
+include 'fabric:26.2'
+include 'fabric:1.21.11'

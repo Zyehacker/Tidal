@@ -20,7 +20,7 @@
   },
   "filtering_policy": {
     "exclude_unimplemented": true,
-    "note": "44 unimplemented placeholder modules in TidalModules (implemented=false) are excluded from this asset pack and UI registry.",
+    "note": "Inactive module entries are excluded from the active UI registry.",
     "sample_excluded": [
       "Mouse Trail",
       "Combo Counter",

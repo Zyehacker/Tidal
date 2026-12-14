@@ -18,8 +18,8 @@
 // double-image the way they do with forward (source-anchored) vectors.
 //
 // depth(q) is the captured world depth resampled at q - the best available
-// approximation of the synthetic frame's depth (26.1.2 exposes no floating-point
-// renderable formats; motion is reconstructed from DEPTH32 by reprojection).
+// approximation of the synthetic frame's depth (motion is reconstructed from
+// the captured D32_FLOAT depth by reprojection).
 //
 // Encoding: 16-bit fixed point spread over RGBA8 (R,G = high bytes, B,A = low
 // bytes). Range: +-1.0 UV units (MV_RANGE) -> 16-bit step ~ 3e-5 UV
@@ -54,7 +54,7 @@ void main() {
     // (OpenGL NDC z: [-1, 1], depth buffer in [0, 1]).
     vec4 clipNext = vec4(texCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
 
-    // Same world point seen by the captured camera. Vanilla 26.1.2 uses an
+    // Same world point seen by the captured camera. Vanilla 26.2 uses an
     // INFINITE far plane (clip w = -z_view), so sky pixels (depth = 1.0)
     // unproject to a point with w = 0 exactly: dividing would produce NaN
     // vectors that poison the whole reprojection. The correct limit is a

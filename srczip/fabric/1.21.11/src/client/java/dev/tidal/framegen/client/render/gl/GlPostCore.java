@@ -3,6 +3,8 @@ package dev.tidal.framegen.client.render.gl;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.tidal.framegen.TidalFrameGen;
+import java.util.HashSet;
+import java.util.Set;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -72,12 +74,70 @@ public final class GlPostCore {
       }
    }
 
+   /** Depth format used when the source depth format is unknown (legacy default). */
+   public static final int DEFAULT_DEPTH_FORMAT = 33190;
+   private static final int DEPTH24_STENCIL8 = 35056;
+   private static final int DEPTH32F_STENCIL8 = 36013;
+   private static final boolean GL_CHECK = true;
+   private static final Set<String> REPORTED_GL_ERRORS = new HashSet<>();
+
+   public static boolean isStencilFormat(int internalFormat) {
+      return internalFormat == DEPTH24_STENCIL8 || internalFormat == DEPTH32F_STENCIL8;
+   }
+
+   public static int depthAttachmentPoint(int internalFormat) {
+      return isStencilFormat(internalFormat) ? 33306 : 36096;
+   }
+
+   /**
+    * Internal format of a texture's level 0. A depth blit needs identical source and
+    * destination depth formats, otherwise GL raises GL_INVALID_OPERATION.
+    */
+   public static int textureInternalFormat(int tex) {
+      int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+      try {
+         GlStateManager._bindTexture(tex);
+         int fmt = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, 4099);
+         return fmt == 0 ? DEFAULT_DEPTH_FORMAT : fmt;
+      } finally {
+         GlStateManager._bindTexture(previous);
+      }
+   }
+
+   /** Debug aid: -Dtidal.framegen.glcheck=true logs each distinct GL error once per call site. */
+   public static void drainGlErrors() {
+      if (GL_CHECK) {
+         while (GL11.glGetError() != 0) {
+         }
+      }
+   }
+
+   public static void checkGlError(String site) {
+      if (GL_CHECK) {
+         int error;
+         while ((error = GL11.glGetError()) != 0) {
+            if (REPORTED_GL_ERRORS.add(site + "/" + error)) {
+               TidalFrameGen.LOGGER.error("TidalFrameGen: GL error 0x{} at {}", Integer.toHexString(error), site);
+            }
+            throw new IllegalStateException("FrameGen GL error 0x"
+                  + Integer.toHexString(error) + " at " + site);
+         }
+      }
+   }
+
    public static int createDepthTexture(int w, int h) {
+      return createDepthTexture(w, h, DEFAULT_DEPTH_FORMAT);
+   }
+
+   public static int createDepthTexture(int w, int h, int internalFormat) {
       int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
       int tex = GL11.glGenTextures();
       try {
          GlStateManager._bindTexture(tex);
-         GL11.glTexImage2D(3553, 0, 33190, w, h, 0, 6402, 5126, (ByteBuffer)null);
+         boolean stencil = isStencilFormat(internalFormat);
+         int pixelFormat = stencil ? 34041 : 6402;
+         int pixelType = !stencil ? 5126 : (internalFormat == DEPTH32F_STENCIL8 ? 36269 : 34042);
+         GL11.glTexImage2D(3553, 0, internalFormat, w, h, 0, pixelFormat, pixelType, (ByteBuffer)null);
          GL11.glTexParameteri(3553, 10241, 9728);
          GL11.glTexParameteri(3553, 10240, 9728);
          GL11.glTexParameteri(3553, 10242, 33071);
@@ -283,6 +343,7 @@ public final class GlPostCore {
    }
 
    public void runPass(int program, int dstFbo, int w, int h, String[] samplers, int[] textures, boolean linear) {
+      drainGlErrors();
       GlState prev = captureState(samplers.length);
       Map<Integer, int[]> filterStates = new HashMap<>();
       try {
@@ -322,6 +383,7 @@ public final class GlPostCore {
 
          GL30.glBindVertexArray(this.vao);
          GL11.glDrawArrays(4, 0, 3);
+         checkGlError("runPass/" + program);
       } finally {
          GL13.glActiveTexture(GL13.GL_TEXTURE0);
          for (Map.Entry<Integer, int[]> entry : filterStates.entrySet()) {
@@ -332,6 +394,7 @@ public final class GlPostCore {
                   entry.getValue()[1]);
          }
          restoreState(prev);
+         checkGlError("runPass state restore");
       }
 
    }
@@ -376,7 +439,9 @@ public final class GlPostCore {
       try {
          GlStateManager._glBindFramebuffer(36008, srcFbo);
          GlStateManager._glBindFramebuffer(36009, dstFbo);
+         drainGlErrors();
          GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, 16384, 9728);
+         checkGlError("blitColor");
       } finally {
          restoreFramebufferBindings(previous);
       }
@@ -387,7 +452,9 @@ public final class GlPostCore {
       try {
          GlStateManager._glBindFramebuffer(36008, srcFbo);
          GlStateManager._glBindFramebuffer(36009, dstFbo);
+         drainGlErrors();
          GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, 256, 9728);
+         checkGlError("blitDepth");
       } finally {
          restoreFramebufferBindings(previous);
       }
@@ -446,6 +513,13 @@ public final class GlPostCore {
          this.vao = 0;
       }
 
+   }
+
+   public static void destroyInstance() {
+      if (instance != null) {
+         instance.destroy();
+         instance = null;
+      }
    }
 
    private static record GlState(int drawFbo, int readFbo, int vpX, int vpY, int vpW,

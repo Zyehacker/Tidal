@@ -2,7 +2,6 @@ package dev.tidal.framegen.mixin;
 
 import dev.tidal.framegen.client.render.TidalFrameGenRenderer;
 import net.minecraft.client.Minecraft;
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,7 +16,12 @@ public abstract class TidalFrameGenMinecraftMixin {
                     target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;blitToScreen()V"
             )
     )
-    private void tidal$prePresent(boolean renderLevel, CallbackInfo ci) {
+    private void tidal$beforeRealPresent(boolean renderLevel, CallbackInfo ci) {
         TidalFrameGenRenderer.INSTANCE.onPrePresent(Minecraft.getInstance());
+    }
+
+    @Inject(method = "close", at = @At("HEAD"))
+    private void tidal$releaseFrameGenResources(CallbackInfo ci) {
+        TidalFrameGenRenderer.INSTANCE.close();
     }
 }

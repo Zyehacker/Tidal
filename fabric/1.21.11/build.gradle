@@ -35,6 +35,10 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_1_21_11}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.6+1.21.11"
+    clientImplementation "com.github.hypfvieh:dbus-java-core:5.2.0"
+    clientImplementation "com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0"
+    include "com.github.hypfvieh:dbus-java-core:5.2.0"
+    include "com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0"
 }
 
 sourceSets {
@@ -55,4 +59,3 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
 }
 
-apply from: rootProject.file('gradle/obfuscation.gradle')

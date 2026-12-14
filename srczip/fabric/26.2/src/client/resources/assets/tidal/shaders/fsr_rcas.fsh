@@ -64,20 +64,26 @@ void main() {
     // Immediate constants for peak range.
     vec2 peakC = vec2(1.0, -1.0 * 4.0);
     // Limiters, these need to be high precision RCPs.
-    vec3 hitMin = min(mn1, e) / (4.0 * mx1);
-    vec3 hitMax = (peakC.x - max(mx1, e)) / (4.0 * mn1 + peakC.y);
+    vec3 hitMin = min(mn1, e) / max(4.0 * mx1, vec3(1.0e-6));
+    vec3 hitMaxDenominator = 4.0 * mn1 + peakC.y;
+    vec3 safeHitMaxDenominator = mix(vec3(-1.0e-6), hitMaxDenominator,
+            greaterThan(abs(hitMaxDenominator), vec3(1.0e-6)));
+    vec3 hitMax = (peakC.x - max(mx1, e)) / safeHitMaxDenominator;
     vec3 lobeL = max(-hitMin, hitMax);
     vec3 lobe = max(vec3(-kFsrRcasLimit), min(lobeL, vec3(0.0))) * exp2(-clamp(Sharpness, 0.0, 2.0));
 
     // Noise removal (lessens the sharpening on noisy areas).
     vec3 nz = 0.25 * b + 0.25 * d + 0.25 * f + 0.25 * h - e;
-    nz = clamp(abs(nz) * APrxMedRcpF1(AMax3F1(AMax3F1(b, d, e), f, h) - AMin3F1(AMin3F1(b, d, e), f, h)), 0.0, 1.0);
+    vec3 noiseRange = AMax3F1(AMax3F1(b, d, e), f, h)
+            - AMin3F1(AMin3F1(b, d, e), f, h);
+    nz = clamp(abs(nz) / max(noiseRange, vec3(1.0e-6)), 0.0, 1.0);
     nz = -0.5 * nz + 1.0;
     lobe *= nz;
 
     // Resolve, which needs the medium precision rcp approximation to avoid visible tonality changes.
     vec3 rcpL = APrxMedRcpF1(4.0 * lobe + 1.0);
     vec3 pix = (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcpL;
+    if (any(isnan(pix)) || any(isinf(pix))) pix = e;
 
     fragColor = vec4(clamp(pix, 0.0, 1.0), 1.0);
 }

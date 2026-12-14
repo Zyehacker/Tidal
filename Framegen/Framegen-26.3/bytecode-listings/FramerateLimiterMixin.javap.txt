@@ -1,0 +1,16 @@
+Compiled from "FramerateLimiterMixin.java"
+abstract class dev.screamix.framegen.mixin.FramerateLimiterMixin {
+  dev.screamix.framegen.mixin.FramerateLimiterMixin();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  private static void framegen$useFramePacer(org.spongepowered.asm.mixin.injection.callback.CallbackInfo);
+    Code:
+       0: invokestatic  #7                  // Method dev/screamix/framegen/client/FrameGenRuntime.isPacingFrames:()Z
+       3: ifeq          10
+       6: aload_0
+       7: invokevirtual #13                 // Method org/spongepowered/asm/mixin/injection/callback/CallbackInfo.cancel:()V
+      10: return
+}

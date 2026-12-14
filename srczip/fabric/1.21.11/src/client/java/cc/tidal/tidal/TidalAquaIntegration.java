@@ -26,28 +26,45 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryFlag;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class TidalAquaIntegration implements AutoCloseable {
     public static final int SCHEMA_VERSION = 1;
     public static final String PROFILE_FILE_NAME = "profile.json";
     public static final String NOTIFICATIONS_FILE_NAME = "notifications.jsonl";
     public static final String ACKNOWLEDGEMENTS_FILE_NAME = "notifications-ack.json";
+    public static final String SESSION_FILE_NAME = "session.json";
+    public static final String SESSION_REQUEST_FILE_NAME = "session-request.json";
     private static final System.Logger LOGGER =
             System.getLogger(TidalAquaIntegration.class.getName());
     private static final long MAX_PROFILE_BYTES = 64 * 1024;
     private static final long MAX_EVENTS_BYTES = 256 * 1024;
+    private static final long MAX_SESSION_BYTES = 16 * 1024;
+    private static final long SESSION_REFRESH_INTERVAL_MS = 60_000L;
     private static final Path DIRECTORY = applicationDataDirectory()
             .resolve("AquaClient").resolve("Tidal").resolve("bridge-v1");
     private static final Path PROFILE_FILE = DIRECTORY.resolve(PROFILE_FILE_NAME);
     private static final Path EVENTS_FILE = DIRECTORY.resolve(NOTIFICATIONS_FILE_NAME);
     private static final Path ACK_FILE = DIRECTORY.resolve(ACKNOWLEDGEMENTS_FILE_NAME);
+    private static final Path SESSION_FILE = DIRECTORY.resolve(SESSION_FILE_NAME);
+    private static final Path SESSION_REQUEST_FILE =
+            DIRECTORY.resolve(SESSION_REQUEST_FILE_NAME);
 
     public static Path contractDirectory() {
         return DIRECTORY;
@@ -60,6 +77,29 @@ public final class TidalAquaIntegration implements AutoCloseable {
                                CapeEntitlement entitlement) {}
     public record IdentityAssertion(UUID accountUuid, String status, String aquaUsername,
                                     long issuedAt, long expiresAt, String signature) {}
+    public static final class SupabaseSession {
+        private final String accessToken;
+        private final long expiresAt;
+
+        private SupabaseSession(String accessToken, long expiresAt) {
+            this.accessToken = accessToken;
+            this.expiresAt = expiresAt;
+        }
+
+        public String accessToken() {
+            return accessToken;
+        }
+
+        public long expiresAt() {
+            return expiresAt;
+        }
+
+        @Override
+        public String toString() {
+            return "SupabaseSession[redacted]";
+        }
+    }
+
     public record ProfileState(int schemaVersion, long updatedAt, UUID accountUuid,
                                String profileName, SkinMetadata skin, CapeMetadata cape,
                                IdentityAssertion identityAssertion) {}
@@ -89,6 +129,9 @@ public final class TidalAquaIntegration implements AutoCloseable {
     private final Set<UUID> queuedIds = new java.util.HashSet<>();
     private final Set<UUID> acknowledgedIds = new java.util.LinkedHashSet<>();
     private volatile ProfileState profile;
+    private volatile SupabaseSession supabaseSession;
+    private volatile Runnable sessionChangeListener = () -> {};
+    private final AtomicLong lastSessionRefreshRequest = new AtomicLong();
     private volatile boolean closed;
     private WatchService watchService;
     private Thread watcherThread;
@@ -98,9 +141,17 @@ public final class TidalAquaIntegration implements AutoCloseable {
     public static TidalAquaIntegration start() {
         TidalAquaIntegration integration = new TidalAquaIntegration();
         try {
+            if (Files.isSymbolicLink(DIRECTORY)) {
+                throw new IOException("Aqua bridge directory cannot be a symbolic link");
+            }
             Files.createDirectories(DIRECTORY);
+            if (!Files.isDirectory(DIRECTORY, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Aqua bridge path is not a directory");
+            }
+            securePrivatePermissions(DIRECTORY, true);
             integration.loadAcknowledgements();
             integration.reloadProfile();
+            integration.reloadSupabaseSession();
             integration.reloadNotifications();
             integration.watchService = FileSystems.getDefault().newWatchService();
             DIRECTORY.register(integration.watchService,
@@ -128,10 +179,39 @@ public final class TidalAquaIntegration implements AutoCloseable {
     public void refresh() {
         try {
             reloadProfile();
+            reloadSupabaseSession();
         } catch (IOException exception) {
             profile = null;
             LOGGER.log(System.Logger.Level.WARNING,
                     "Could not refresh Aqua cosmetic state", exception);
+        }
+    }
+
+    public SupabaseSession supabaseSession() {
+        SupabaseSession current = supabaseSession;
+        return current != null && current.expiresAt() > System.currentTimeMillis() + 15_000L
+                ? current : null;
+    }
+
+    public void setSessionChangeListener(Runnable listener) {
+        sessionChangeListener = listener == null ? () -> {} : listener;
+    }
+
+    public void requestSupabaseSessionRefresh() {
+        long now = System.currentTimeMillis();
+        long previous = lastSessionRefreshRequest.get();
+        if (now - previous < SESSION_REFRESH_INTERVAL_MS
+                || !lastSessionRefreshRequest.compareAndSet(previous, now)) return;
+        JsonObject request = new JsonObject();
+        request.addProperty("schemaVersion", 1);
+        request.addProperty("requestId", UUID.randomUUID().toString());
+        request.addProperty("requestedAt", now);
+        try {
+            writeAtomically(SESSION_REQUEST_FILE,
+                    request.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException exception) {
+            LOGGER.log(System.Logger.Level.WARNING,
+                    "Could not request an Aqua session refresh");
         }
     }
 
@@ -197,14 +277,17 @@ public final class TidalAquaIntegration implements AutoCloseable {
                 WatchKey key = watchService.take();
                 boolean profileChanged = false;
                 boolean eventsChanged = false;
+                boolean sessionChanged = false;
                 for (var event : key.pollEvents()) {
                     if (!(event.context() instanceof Path changed)) continue;
                     profileChanged |= changed.equals(PROFILE_FILE.getFileName());
                     eventsChanged |= changed.equals(EVENTS_FILE.getFileName());
+                    sessionChanged |= changed.equals(SESSION_FILE.getFileName());
                 }
                 if (!key.reset()) break;
                 if (profileChanged) reloadProfile();
                 if (eventsChanged) reloadNotifications();
+                if (sessionChanged) reloadSupabaseSession();
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 break;
@@ -221,6 +304,7 @@ public final class TidalAquaIntegration implements AutoCloseable {
             profile = null;
             return;
         }
+
         try {
             JsonObject root = JsonParser.parseString(Files.readString(PROFILE_FILE)).getAsJsonObject();
             if (integer(root, "schemaVersion") != SCHEMA_VERSION) {
@@ -246,6 +330,52 @@ public final class TidalAquaIntegration implements AutoCloseable {
         } catch (RuntimeException exception) {
             profile = null;
             LOGGER.log(System.Logger.Level.WARNING, "Invalid Aqua profile contract was rejected");
+        }
+    }
+
+    private void reloadSupabaseSession() {
+        try {
+            if (!Files.isRegularFile(SESSION_FILE, LinkOption.NOFOLLOW_LINKS)
+                    || Files.size(SESSION_FILE) > MAX_SESSION_BYTES) {
+                replaceSupabaseSession(null);
+                return;
+            }
+            securePrivatePermissions(SESSION_FILE, false);
+            JsonObject root =
+                    JsonParser.parseString(Files.readString(SESSION_FILE)).getAsJsonObject();
+            long now = System.currentTimeMillis();
+            if (integer(root, "schemaVersion") != 1) {
+                replaceSupabaseSession(null);
+                return;
+            }
+            String token = text(root, "accessToken", 8192);
+            long expiresAt = number(root, "expiresAt");
+            if (!token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
+                    || expiresAt <= now + 15_000L
+                    || expiresAt > now + 4_000_000L) {
+                replaceSupabaseSession(null);
+                return;
+            }
+            replaceSupabaseSession(new SupabaseSession(token, expiresAt));
+        } catch (IOException | RuntimeException exception) {
+            replaceSupabaseSession(null);
+            LOGGER.log(System.Logger.Level.WARNING,
+                    "Invalid Aqua session handoff was rejected");
+        }
+    }
+
+    private void replaceSupabaseSession(SupabaseSession replacement) {
+        SupabaseSession current = supabaseSession;
+        if (current != null && replacement != null
+                && Objects.equals(current.accessToken(), replacement.accessToken())
+                && current.expiresAt() == replacement.expiresAt()) return;
+        if (current == null && replacement == null) return;
+        supabaseSession = replacement;
+        try {
+            sessionChangeListener.run();
+        } catch (RuntimeException exception) {
+            LOGGER.log(System.Logger.Level.WARNING,
+                    "Aqua session change handler failed");
         }
     }
 
@@ -408,6 +538,7 @@ public final class TidalAquaIntegration implements AutoCloseable {
     private static void writeAtomically(Path target, byte[] bytes) throws IOException {
         Path temporary = Files.createTempFile(target.getParent(), "tidal-", ".tmp");
         try {
+            securePrivatePermissions(temporary, false);
             Files.write(temporary, bytes);
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
@@ -415,14 +546,46 @@ public final class TidalAquaIntegration implements AutoCloseable {
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             }
+            securePrivatePermissions(target, false);
         } finally {
             Files.deleteIfExists(temporary);
         }
     }
 
+    private static void securePrivatePermissions(Path path, boolean directory)
+            throws IOException {
+        AclFileAttributeView aclView = Files.getFileAttributeView(
+                path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (aclView != null) {
+            var owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
+            AclEntry.Builder ownerEntry = AclEntry.newBuilder()
+                    .setType(AclEntryType.ALLOW)
+                    .setPrincipal(owner)
+                    .setPermissions(EnumSet.allOf(AclEntryPermission.class));
+            if (directory) {
+                ownerEntry.setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
+            }
+            aclView.setAcl(List.of(ownerEntry.build()));
+            return;
+        }
+        PosixFileAttributeView posixView = Files.getFileAttributeView(
+                path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (posixView != null) {
+            Set<PosixFilePermission> permissions = directory
+                    ? EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE,
+                            PosixFilePermission.OWNER_EXECUTE)
+                    : EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
+            posixView.setPermissions(permissions);
+            return;
+        }
+        throw new IOException("Private bridge permissions are not supported");
+    }
+
     @Override
     public void close() {
         closed = true;
+        supabaseSession = null;
+        sessionChangeListener = () -> {};
         if (watchService != null) {
             try {
                 watchService.close();

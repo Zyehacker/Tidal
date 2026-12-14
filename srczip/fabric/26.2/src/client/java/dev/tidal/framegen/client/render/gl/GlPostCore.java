@@ -2,7 +2,10 @@ package dev.tidal.framegen.client.render.gl;
 
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.GpuFormat;
 import dev.tidal.framegen.TidalFrameGen;
+import java.util.HashSet;
+import java.util.Set;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -12,11 +15,13 @@ import java.util.HashMap;
 import java.util.Map;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL33;
 
 public final class GlPostCore {
    public static final int FSR_UBO_SIZE = 32;
@@ -29,9 +34,9 @@ public final class GlPostCore {
    private static final ByteBuffer COLOR_MASK_SCRATCH = BufferUtils.createByteBuffer(4);
    private int vao = GL30.glGenVertexArrays();
    private int ubo;
+   private int linearSampler;
+   private int nearestSampler;
    private final FloatBuffer uboScratch = BufferUtils.createFloatBuffer(32);
-   private static final String VS_SRC = "#version 330\nout vec2 texCoord;\nvoid main() {\n    vec2 pos = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;\n    texCoord = pos * 0.5 + 0.5;\n    gl_Position = vec4(pos, 0.0, 1.0);\n}\n";
-
    public static GlPostCore get() {
       if (instance == null) {
          instance = new GlPostCore();
@@ -42,52 +47,52 @@ public final class GlPostCore {
 
    private GlPostCore() {
       GL30.glBindVertexArray(this.vao);
-      int vbo = GL15.glGenBuffers();
-      GL15.glBindBuffer(34962, vbo);
-      GL15.glBufferData(34962, new float[]{0.0F, 0.0F, 0.0F}, 35044);
-      GL15.glBindBuffer(34962, 0);
       GL30.glBindVertexArray(0);
       this.ubo = GL15.glGenBuffers();
       GL15.glBindBuffer(35345, this.ubo);
       GL15.glBufferData(35345, 128L, 35048);
       GL15.glBindBuffer(35345, 0);
+      this.linearSampler = this.createSampler(GL11.GL_LINEAR);
+      this.nearestSampler = this.createSampler(GL11.GL_NEAREST);
    }
 
-   public static int createColorTexture(int w, int h, boolean linear) {
-      int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-      int tex = GL11.glGenTextures();
-      try {
-         GlStateManager._bindTexture(tex);
-         GL11.glTexImage2D(3553, 0, 32856, w, h, 0, 6408, 5121, (ByteBuffer)null);
-         GL11.glTexParameteri(3553, 10241, linear ? 9729 : 9728);
-         GL11.glTexParameteri(3553, 10240, linear ? 9729 : 9728);
-         GL11.glTexParameteri(3553, 10242, 33071);
-         GL11.glTexParameteri(3553, 10243, 33071);
-         return tex;
-      } catch (RuntimeException exception) {
-         GL11.glDeleteTextures(tex);
-         throw exception;
-      } finally {
-         GlStateManager._bindTexture(previous);
+   private int createSampler(int filter) {
+      int sampler = GL33.glGenSamplers();
+      GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MIN_FILTER, filter);
+      GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_MAG_FILTER, filter);
+      GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+      GL33.glSamplerParameteri(sampler, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+      return sampler;
+   }
+
+   public static final GpuFormat DEFAULT_DEPTH_FORMAT = GpuFormat.D32_FLOAT;
+   private static final boolean GL_CHECK = Boolean.getBoolean("tidal.framegen.glcheck");
+   private static final Set<String> REPORTED_GL_ERRORS = new HashSet<>();
+
+   public static boolean isStencilFormat(GpuFormat format) {
+      return format.hasStencilAspect();
+   }
+
+   public static int depthAttachmentPoint(GpuFormat format) {
+      return isStencilFormat(format) ? GL30.GL_DEPTH_STENCIL_ATTACHMENT : GL30.GL_DEPTH_ATTACHMENT;
+   }
+
+   /** Debug aid: -Dtidal.framegen.glcheck=true logs each distinct GL error once per call site. */
+   public static void drainGlErrors() {
+      if (GL_CHECK) {
+         while (GL11.glGetError() != 0) {
+         }
       }
    }
 
-   public static int createDepthTexture(int w, int h) {
-      int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-      int tex = GL11.glGenTextures();
-      try {
-         GlStateManager._bindTexture(tex);
-         GL11.glTexImage2D(3553, 0, 33190, w, h, 0, 6402, 5126, (ByteBuffer)null);
-         GL11.glTexParameteri(3553, 10241, 9728);
-         GL11.glTexParameteri(3553, 10240, 9728);
-         GL11.glTexParameteri(3553, 10242, 33071);
-         GL11.glTexParameteri(3553, 10243, 33071);
-         return tex;
-      } catch (RuntimeException exception) {
-         GL11.glDeleteTextures(tex);
-         throw exception;
-      } finally {
-         GlStateManager._bindTexture(previous);
+   public static void checkGlError(String site) {
+      if (GL_CHECK) {
+         int error;
+         while ((error = GL11.glGetError()) != 0) {
+            if (REPORTED_GL_ERRORS.add(site + "/" + error)) {
+               TidalFrameGen.LOGGER.error("TidalFrameGen: GL error 0x{} at {}", Integer.toHexString(error), site);
+            }
+         }
       }
    }
 
@@ -222,11 +227,13 @@ public final class GlPostCore {
       int uniformBuffer = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
       int indexedUniformBuffer = GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, UBO_BINDING);
       int[] textureBindings = new int[textureUnits];
+      int[] samplerBindings = new int[textureUnits];
       for (int i = 0; i < textureUnits; i++) {
-         GL13.glActiveTexture(GL13.GL_TEXTURE0 + i);
+         GlStateManager._activeTexture(GL13.GL_TEXTURE0 + i);
          textureBindings[i] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+         samplerBindings[i] = GL30.glGetIntegeri(GL33.GL_SAMPLER_BINDING, i);
       }
-      GL13.glActiveTexture(activeTexture);
+      GlStateManager._activeTexture(activeTexture);
       return new GlState(
             GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING),
             GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING),
@@ -234,7 +241,7 @@ public final class GlPostCore {
             VIEWPORT_SCRATCH.get(2), VIEWPORT_SCRATCH.get(3),
             GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM),
             GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING),
-            activeTexture, textureBindings,
+            activeTexture, textureBindings, samplerBindings,
             GL11.glIsEnabled(3042), GL11.glIsEnabled(2929),
             GL11.glGetBoolean(2930), GL11.glIsEnabled(2884),
             GL11.glIsEnabled(GL11.GL_SCISSOR_TEST),
@@ -274,17 +281,17 @@ public final class GlPostCore {
       GL30.glBindVertexArray(s.vao());
       GlStateManager._glUseProgram(s.program());
       for (int i = 0; i < s.textureBindings().length; i++) {
-         GL13.glActiveTexture(GL13.GL_TEXTURE0 + i);
+         GlStateManager._activeTexture(GL13.GL_TEXTURE0 + i);
          GlStateManager._bindTexture(s.textureBindings()[i]);
+         GL33.glBindSampler(i, s.samplerBindings()[i]);
       }
-      GL13.glActiveTexture(s.activeTexture());
+      GlStateManager._activeTexture(s.activeTexture());
       GL31.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING, s.indexedUniformBuffer());
       GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, s.uniformBuffer());
    }
 
    public void runPass(int program, int dstFbo, int w, int h, String[] samplers, int[] textures, boolean linear) {
       GlState prev = captureState(samplers.length);
-      Map<Integer, int[]> filterStates = new HashMap<>();
       try {
          GlStateManager._glBindFramebuffer(36160, dstFbo);
          if (dstFbo != 0) {
@@ -304,18 +311,9 @@ public final class GlPostCore {
          for(int i = 0; i < samplers.length; ++i) {
             int loc = GL20.glGetUniformLocation(program, samplers[i]);
             if (loc >= 0) {
-               GL13.glActiveTexture(GL13.GL_TEXTURE0 + i);
+               GlStateManager._activeTexture(GL13.GL_TEXTURE0 + i);
+               GL33.glBindSampler(i, linear ? this.linearSampler : this.nearestSampler);
                GlStateManager._bindTexture(textures[i]);
-               if (!filterStates.containsKey(textures[i])) {
-                  filterStates.put(textures[i], new int[]{
-                        GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D,
-                              GL11.GL_TEXTURE_MIN_FILTER),
-                        GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D,
-                              GL11.GL_TEXTURE_MAG_FILTER)});
-               }
-               int filter = linear ? 9729 : 9728;
-               GL11.glTexParameteri(3553, 10241, filter);
-               GL11.glTexParameteri(3553, 10240, filter);
                GL20.glUniform1i(loc, i);
             }
          }
@@ -323,14 +321,6 @@ public final class GlPostCore {
          GL30.glBindVertexArray(this.vao);
          GL11.glDrawArrays(4, 0, 3);
       } finally {
-         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-         for (Map.Entry<Integer, int[]> entry : filterStates.entrySet()) {
-            GlStateManager._bindTexture(entry.getKey());
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER,
-                  entry.getValue()[0]);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER,
-                  entry.getValue()[1]);
-         }
          restoreState(prev);
       }
 
@@ -376,7 +366,9 @@ public final class GlPostCore {
       try {
          GlStateManager._glBindFramebuffer(36008, srcFbo);
          GlStateManager._glBindFramebuffer(36009, dstFbo);
+         drainGlErrors();
          GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, 16384, 9728);
+         checkGlError("blitColor");
       } finally {
          restoreFramebufferBindings(previous);
       }
@@ -387,7 +379,9 @@ public final class GlPostCore {
       try {
          GlStateManager._glBindFramebuffer(36008, srcFbo);
          GlStateManager._glBindFramebuffer(36009, dstFbo);
+         drainGlErrors();
          GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, 256, 9728);
+         checkGlError("blitDepth");
       } finally {
          restoreFramebufferBindings(previous);
       }
@@ -445,12 +439,27 @@ public final class GlPostCore {
          GL30.glDeleteVertexArrays(this.vao);
          this.vao = 0;
       }
+      if (this.linearSampler != 0) {
+         GL33.glDeleteSamplers(this.linearSampler);
+         this.linearSampler = 0;
+      }
+      if (this.nearestSampler != 0) {
+         GL33.glDeleteSamplers(this.nearestSampler);
+         this.nearestSampler = 0;
+      }
 
+   }
+
+   public static void destroyInstance() {
+      if (instance != null) {
+         instance.destroy();
+         instance = null;
+      }
    }
 
    private static record GlState(int drawFbo, int readFbo, int vpX, int vpY, int vpW,
                                  int vpH, int program, int vao, int activeTexture,
-                                 int[] textureBindings,
+                                 int[] textureBindings, int[] samplerBindings,
                                  boolean blend, boolean depthTest, boolean depthMask,
                                  boolean cull, boolean scissor, boolean colorRed,
                                  boolean colorGreen, boolean colorBlue, boolean colorAlpha,

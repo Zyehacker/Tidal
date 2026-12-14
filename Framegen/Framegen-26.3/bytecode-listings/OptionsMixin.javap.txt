@@ -1,0 +1,41 @@
+Compiled from "OptionsMixin.java"
+abstract class dev.screamix.framegen.mixin.OptionsMixin {
+  public net.minecraft.client.KeyMapping[] keyMappings;
+
+  private boolean framegen$keysRegistered;
+
+  dev.screamix.framegen.mixin.OptionsMixin();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  private void framegen$registerKeys(org.spongepowered.asm.mixin.injection.callback.CallbackInfo);
+    Code:
+       0: aload_0
+       1: getfield      #7                  // Field framegen$keysRegistered:Z
+       4: ifeq          8
+       7: return
+       8: aload_0
+       9: getfield      #13                 // Field keyMappings:[Lnet/minecraft/client/KeyMapping;
+      12: arraylength
+      13: istore_2
+      14: aload_0
+      15: aload_0
+      16: getfield      #13                 // Field keyMappings:[Lnet/minecraft/client/KeyMapping;
+      19: iload_2
+      20: iconst_1
+      21: iadd
+      22: invokestatic  #17                 // Method java/util/Arrays.copyOf:([Ljava/lang/Object;I)[Ljava/lang/Object;
+      25: checkcast     #23                 // class "[Lnet/minecraft/client/KeyMapping;"
+      28: putfield      #13                 // Field keyMappings:[Lnet/minecraft/client/KeyMapping;
+      31: aload_0
+      32: getfield      #13                 // Field keyMappings:[Lnet/minecraft/client/KeyMapping;
+      35: iload_2
+      36: getstatic     #24                 // Field dev/screamix/framegen/client/ClientEvents.TOGGLE_KEY:Lnet/minecraft/client/KeyMapping;
+      39: aastore
+      40: aload_0
+      41: iconst_1
+      42: putfield      #7                  // Field framegen$keysRegistered:Z
+      45: return
+}

@@ -37,6 +37,7 @@ final class TidalTextRenderer {
     private static final int FIRST = 32;
     private static final int LAST = 255;
     private static final int ATLAS_SIZE = 1024;
+    private static final int BASE_TEXT_SIZE = 10;
     private static final int PADDING = 2;
     private static final int MAX_CACHED_LAYOUT_TEXT_LENGTH = 2048;
     private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
@@ -141,7 +142,7 @@ final class TidalTextRenderer {
                 throw new IllegalStateException("Could not initialize bundled Noto Sans with stb_truetype");
             }
         }
-        int textPixelHeight = 9 * deviceScale;
+        int textPixelHeight = BASE_TEXT_SIZE * deviceScale;
         float textScale = STBTruetype.stbtt_ScaleForPixelHeight(fontInfo, textPixelHeight);
         int[] ascentUnits = new int[1];
         STBTruetype.stbtt_GetFontVMetrics(fontInfo, ascentUnits, new int[1], new int[1]);
@@ -247,7 +248,8 @@ final class TidalTextRenderer {
         if (textureId != null) Minecraft.getInstance().getTextureManager().release(textureId);
         bakedScaleX = scaleX;
         bakedScaleY = scaleY;
-        pixelHeight = Math.max(1, (int) Math.ceil(9 * Math.max(scaleX, scaleY)));
+        pixelHeight = Math.max(1,
+                (int) Math.ceil(BASE_TEXT_SIZE * Math.max(scaleX, scaleY)));
         bakeAtlas();
         LAYOUTS.clear();
     }

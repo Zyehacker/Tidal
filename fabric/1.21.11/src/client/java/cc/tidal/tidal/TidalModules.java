@@ -26,7 +26,8 @@ public final class TidalModules {
         add(TidalModule.Group.HUD, true,
                 "CPS", "Keystrokes", "Mouse Buttons",
                 "Mouse Trail", "Combo Counter", "Last-hit Reach", "Block Placement Counter",
-                "Jump Reset Indicator", "Armor Status", "Armor Durability", "Held Item",
+                "Jump Reset Indicator", "Armor Status", "Armor Durability",
+                "Armor Durability Warning", "Held Item",
                 "Item Durability", "Potion Effects", "Potion Timers", "Health", "Hunger",
                 "Saturation", "Combined Hunger", "Absorption", "Compass",
                 "Resource Pack Display", "Totem Counter", "Arrow Counter", "Inventory Preview",
@@ -37,6 +38,10 @@ public final class TidalModules {
                 "FPS Graph",
                 "Ping", "Memory Usage", "Session Timer");
 
+        if (NowPlayingPlatform.supported()) {
+            add(TidalModule.Group.HUD, true, "Now Playing", "Lyrics");
+        }
+
         add(TidalModule.Group.MOVEMENT, false,
                 "Toggle Sprint", "Toggle Sneak", "Zoom", "Custom Zoom", "FOV Adjustment",
                 "Freelook", "Perspective Toggle", "Auto-jump Toggle",
@@ -44,7 +49,7 @@ public final class TidalModules {
         add(TidalModule.Group.VISUAL, false,
                 "Drop Beam", "Fullbright", "Custom Crosshair", "Crosshair Color", "Crosshair Size",
                 "Crosshair Gap/Thickness", "View Bobbing", "Camera Shake", "Hand Animations",
-                "Weather Visibility", "Particle Density");
+                "Weather Visibility", "Particle Density", "Username Effects");
         add(TidalModule.Group.INVENTORY, false,
                 "Inventory Sorting", "Item Reference", "Recipe Lookup", "Item Usage Lookup",
                 "Shulker Preview", "Container Search", "Durability Warnings", "Potion Reminder",
@@ -66,17 +71,17 @@ public final class TidalModules {
             boolean implemented = hud && switch (id) {
                 case "cps", "keystrokes",
                         "fps", "frame_time", "coordinates", "direction", "armor_status",
-                        "armor_durability",
+                        "armor_durability", "armor_durability_warning",
                         "potion_effects", "potion_timers", "in_game_clock", "real_world_clock", "health",
                         "hunger", "saturation", "xp_level", "held_item", "item_durability",
                         "totem_counter", "arrow_counter", "day_counter", "ping", "memory_usage",
                         "server_address", "player_count", "movement_speed", "session_timer",
                         "yaw_pitch", "biome", "dimension", "combined_hunger", "absorption",
-                        "compass", "resource_pack_display" -> true;
+                        "compass", "resource_pack_display", "now_playing", "lyrics" -> true;
                 default -> false;
             } || switch (id) {
                 case "fullbright", "view_bobbing", "zoom", "custom_crosshair", "toggle_sprint",
-                        "toggle_sneak", "ddrop_beam" -> true;
+                        "toggle_sneak", "ddrop_beam", "username_effects" -> true;
                 default -> false;
             };
             TidalModule module = new TidalModule(id, name, group, implemented);
@@ -85,6 +90,7 @@ public final class TidalModules {
                 module.keyCode = GLFW.GLFW_KEY_C;
                 module.enabled = true;
             }
+            if (id.equals("armor_durability_warning")) module.intensity = 20;
             if (id.equals("fullbright")) fullbright = module;
             if (implemented) {
                 module.x = 12;

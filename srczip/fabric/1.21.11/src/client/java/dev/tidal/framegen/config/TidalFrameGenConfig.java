@@ -7,8 +7,9 @@ public final class TidalFrameGenConfig {
 
     private TidalFrameGenConfig() {}
 
-    public static boolean enabled() { return TidalConfig.fsrEnabled; }
-    public static boolean frameGeneration() { return TidalConfig.frameGenerationEnabled; }
+    // Keep the persisted fsrEnabled key for compatibility; runtime FSR is disabled.
+    public static boolean enabled() { return false; }
+    public static boolean frameGeneration() { return false; }
     public static FrameGenMode frameGenMode() {
         return "MOTION_VECTORS".equals(TidalConfig.frameGenMode)
                 ? FrameGenMode.MOTION_VECTORS : FrameGenMode.DEPTH_REPROJECT;

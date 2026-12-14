@@ -1,0 +1,156 @@
+Compiled from "FrameTimeline.java"
+public final class dev.screamix.framegen.client.FrameTimeline {
+  public static final int CAPACITY = 256;
+
+  private static final long BREAK_NANOS = 2000000000l;
+
+  private static final float[] intervals;
+
+  private static final boolean[] generated;
+
+  private static final float[] scratch;
+
+  private static int newest;
+
+  private static int size;
+
+  private static long lastPresent;
+
+  private dev.screamix.framegen.client.FrameTimeline();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  static void record(long, boolean);
+    Code:
+       0: getstatic     #7                  // Field lastPresent:J
+       3: lstore_3
+       4: lload_0
+       5: putstatic     #7                  // Field lastPresent:J
+       8: lload_3
+       9: lconst_0
+      10: lcmp
+      11: ifne          15
+      14: return
+      15: lload_0
+      16: lload_3
+      17: lsub
+      18: lstore        5
+      20: lload         5
+      22: ldc2_w        #13                 // long 2000000000l
+      25: lcmp
+      26: ifle          34
+      29: iconst_0
+      30: putstatic     #15                 // Field size:I
+      33: return
+      34: getstatic     #19                 // Field newest:I
+      37: iconst_1
+      38: iadd
+      39: sipush        256
+      42: irem
+      43: putstatic     #19                 // Field newest:I
+      46: getstatic     #22                 // Field intervals:[F
+      49: getstatic     #19                 // Field newest:I
+      52: lload         5
+      54: l2f
+      55: ldc           #26                 // float 1000000.0f
+      57: fdiv
+      58: fastore
+      59: getstatic     #27                 // Field generated:[Z
+      62: getstatic     #19                 // Field newest:I
+      65: iload_2
+      66: bastore
+      67: getstatic     #15                 // Field size:I
+      70: sipush        256
+      73: if_icmpge     84
+      76: getstatic     #15                 // Field size:I
+      79: iconst_1
+      80: iadd
+      81: putstatic     #15                 // Field size:I
+      84: return
+
+  public static int size();
+    Code:
+       0: getstatic     #15                 // Field size:I
+       3: ireturn
+
+  public static float intervalMillis(int);
+    Code:
+       0: getstatic     #22                 // Field intervals:[F
+       3: getstatic     #19                 // Field newest:I
+       6: iload_0
+       7: isub
+       8: sipush        256
+      11: invokestatic  #31                 // Method java/lang/Math.floorMod:(II)I
+      14: faload
+      15: freturn
+
+  public static boolean isGenerated(int);
+    Code:
+       0: getstatic     #27                 // Field generated:[Z
+       3: getstatic     #19                 // Field newest:I
+       6: iload_0
+       7: isub
+       8: sipush        256
+      11: invokestatic  #31                 // Method java/lang/Math.floorMod:(II)I
+      14: baload
+      15: ireturn
+
+  public static float percentileMillis(double);
+    Code:
+       0: getstatic     #15                 // Field size:I
+       3: ifne          8
+       6: fconst_0
+       7: freturn
+       8: iconst_0
+       9: istore_2
+      10: iload_2
+      11: getstatic     #15                 // Field size:I
+      14: if_icmpge     32
+      17: getstatic     #37                 // Field scratch:[F
+      20: iload_2
+      21: iload_2
+      22: invokestatic  #40                 // Method intervalMillis:(I)F
+      25: fastore
+      26: iinc          2, 1
+      29: goto          10
+      32: getstatic     #37                 // Field scratch:[F
+      35: iconst_0
+      36: getstatic     #15                 // Field size:I
+      39: invokestatic  #44                 // Method java/util/Arrays.sort:([FII)V
+      42: dload_0
+      43: getstatic     #15                 // Field size:I
+      46: i2d
+      47: dmul
+      48: invokestatic  #50                 // Method java/lang/Math.ceil:(D)D
+      51: d2i
+      52: iconst_1
+      53: isub
+      54: istore_2
+      55: getstatic     #37                 // Field scratch:[F
+      58: iconst_0
+      59: getstatic     #15                 // Field size:I
+      62: iconst_1
+      63: isub
+      64: iload_2
+      65: invokestatic  #54                 // Method java/lang/Math.min:(II)I
+      68: invokestatic  #57                 // Method java/lang/Math.max:(II)I
+      71: faload
+      72: freturn
+
+  static {};
+    Code:
+       0: sipush        256
+       3: newarray       float
+       5: putstatic     #22                 // Field intervals:[F
+       8: sipush        256
+      11: newarray       boolean
+      13: putstatic     #27                 // Field generated:[Z
+      16: sipush        256
+      19: newarray       float
+      21: putstatic     #37                 // Field scratch:[F
+      24: iconst_m1
+      25: putstatic     #19                 // Field newest:I
+      28: return
+}

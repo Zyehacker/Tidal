@@ -11,12 +11,29 @@ public final class GlTarget {
    private int depthTex;
    private int width;
    private int height;
+   private final boolean hasColor;
    private final boolean hasDepth;
+   private final int depthFormat;
    private final String label;
 
    public GlTarget(String label, int width, int height, boolean hasDepth) {
+      this(label, width, height, true, hasDepth, GlPostCore.DEFAULT_DEPTH_FORMAT);
+   }
+
+   public GlTarget(String label, int width, int height, boolean hasDepth, int depthFormat) {
+      this(label, width, height, true, hasDepth, depthFormat);
+   }
+
+   public static GlTarget depthOnly(String label, int width, int height, int depthFormat) {
+      return new GlTarget(label, width, height, false, true, depthFormat);
+   }
+
+   private GlTarget(String label, int width, int height, boolean hasColor,
+                    boolean hasDepth, int depthFormat) {
       this.label = label;
+      this.hasColor = hasColor;
       this.hasDepth = hasDepth;
+      this.depthFormat = depthFormat;
       this.width = Math.max(1, width);
       this.height = Math.max(1, height);
       this.create();
@@ -27,15 +44,22 @@ public final class GlTarget {
       int previousRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
       this.fbo = GL30.glGenFramebuffers();
       try {
-         this.colorTex = GlPostCore.createColorTexture(this.width, this.height, true);
+         if (this.hasColor) {
+            this.colorTex = GlPostCore.createColorTexture(this.width, this.height, true);
+         }
          GlStateManager._glBindFramebuffer(36160, this.fbo);
-         GL30.glFramebufferTexture2D(36160, 36064, 3553, this.colorTex, 0);
+         if (this.hasColor) {
+            GL30.glFramebufferTexture2D(36160, 36064, 3553, this.colorTex, 0);
+         } else {
+            GL11.glDrawBuffer(GL11.GL_NONE);
+            GL11.glReadBuffer(GL11.GL_NONE);
+         }
          if (this.hasDepth) {
-            this.depthTex = GlPostCore.createDepthTexture(this.width, this.height);
-            GL30.glFramebufferTexture2D(36160, 36096, 3553, this.depthTex, 0);
+            this.depthTex = GlPostCore.createDepthTexture(this.width, this.height, this.depthFormat);
+            GL30.glFramebufferTexture2D(36160, GlPostCore.depthAttachmentPoint(this.depthFormat), 3553, this.depthTex, 0);
          }
 
-         if (GL30.glCheckFramebufferStatus(36160) != 36053) {
+         if (GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) {
             throw new IllegalStateException("TidalFrameGen: " + this.label
                   + " framebuffer incomplete (" + this.width + "x" + this.height + ")");
          }
@@ -81,6 +105,10 @@ public final class GlTarget {
 
    public int height() {
       return this.height;
+   }
+
+   public int depthFormat() {
+      return this.depthFormat;
    }
 
    public boolean hasDepth() {

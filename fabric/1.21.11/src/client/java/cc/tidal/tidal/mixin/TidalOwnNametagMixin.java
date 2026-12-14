@@ -31,7 +31,7 @@ public abstract class TidalOwnNametagMixin {
         Minecraft minecraft = Minecraft.getInstance();
         Component original = callback.getReturnValue();
         if (!(entity instanceof Player player) || original == null) return;
-        Component name = original;
+        Component name = TidalNametags.withNameEffect(original, player.getUUID());
         if (TidalConfig.showTidalRankNametags) {
             name = TidalNametags.withRankBadge(name, player.getUUID());
         }

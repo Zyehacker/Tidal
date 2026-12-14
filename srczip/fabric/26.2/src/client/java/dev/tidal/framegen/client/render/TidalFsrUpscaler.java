@@ -129,7 +129,7 @@ public final class TidalFsrUpscaler {
    }
 
    public boolean fsrFrameActive() {
-      return this.swapActive || this.compositeDone;
+      return TidalFrameGenConfig.enabled() && (this.swapActive || this.compositeDone);
    }
 
    public boolean isActive() {
@@ -163,6 +163,20 @@ public final class TidalFsrUpscaler {
 
    public boolean isDisabledForSession() {
       return this.disabledForSession;
+   }
+
+   public void close() {
+      if (this.sceneTarget != null) {
+         this.sceneTarget.destroyBuffers();
+         this.sceneTarget = null;
+      }
+      if (this.easuTarget != null) {
+         this.easuTarget.destroyBuffers();
+         this.easuTarget = null;
+      }
+      this.realMainTarget = null;
+      this.swapActive = false;
+      this.compositeDone = false;
    }
 
    public String gpuDescription() {

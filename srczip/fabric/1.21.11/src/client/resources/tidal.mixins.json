@@ -5,8 +5,16 @@
   "client": [
     "LightTextureMixin",
     "TidalFontTextureMixin",
+    "TidalOwnNametagMixin",
+    "TidalOwnLivingNametagMixin",
+    "TidalNametagIconMixin",
+    "TidalWindowTitleMixin",
+    "TidalDropBeamMixin",
+    "TidalDropBeamRenderStateMixin",
+    "TidalRankTabMixin",
     "TidalMouseInputMixin",
     "TidalCameraZoomMixin",
+    "TidalZoomSensitivityMixin",
     "KeyMappingAccessor",
     "TidalTextureSamplerAccessor",
     "TidalLevelLoadingScreenAccessor"

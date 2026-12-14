@@ -114,9 +114,9 @@ final class TidalTitleScreen extends Screen {
                 () -> Minecraft.getInstance().gui.setScreen(new TidalScreen(this))));
         cosmeticsButton = addRenderableWidget(new TitleButton(
                 layout.navStart + layout.navStep, layout.bottomY, layout.navWidth,
-                layout.iconButtonSize, "Coming soon", "icon_cosmetics", () -> {}));
+                layout.iconButtonSize, "Unavailable", "icon_cosmetics", () -> {}));
         cosmeticsButton.active = false;
-        cosmeticsButton.setTooltip(Tooltip.create(Component.literal("Coming soon")));
+        cosmeticsButton.setTooltip(Tooltip.create(Component.literal("Unavailable")));
         optionsButton = addRenderableWidget(new TitleButton(
                 layout.navStart + layout.navStep * 2, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Options", "icon_options",

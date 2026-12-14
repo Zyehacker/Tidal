@@ -86,18 +86,12 @@ final class TidalTitleScreen extends Screen {
                 layout.primaryY, layout.primaryWidth, layout.primaryHeight, "SINGLEPLAYER",
                 null, () -> pressVanilla(singleplayer, "singleplayer")));
         singleplayerButton.active = singleplayer != null && singleplayer.isActive();
-        if (!singleplayerButton.active) {
-            singleplayerButton.setTooltip(Tooltip.create(
-                    Component.literal("Singleplayer is unavailable")));
-        }
+        singleplayerButton.visible = singleplayerButton.active;
         multiplayerButton = addRenderableWidget(new TitleButton(layout.primaryX,
                 layout.secondaryY, layout.primaryWidth, layout.primaryHeight, "MULTIPLAYER",
                 null, () -> pressVanilla(multiplayer, "multiplayer")));
         multiplayerButton.active = multiplayer != null && multiplayer.isActive();
-        if (!multiplayerButton.active) {
-            multiplayerButton.setTooltip(Tooltip.create(
-                    Component.literal("Multiplayer is unavailable")));
-        }
+        multiplayerButton.visible = multiplayerButton.active;
 
         TitleButton featuresButton = addRenderableWidget(new TitleButton(
                 layout.navStart, layout.bottomY, layout.navWidth, layout.iconButtonSize,
@@ -105,9 +99,8 @@ final class TidalTitleScreen extends Screen {
                 () -> Minecraft.getInstance().setScreen(new TidalScreen(this))));
         TitleButton cosmeticsButton = addRenderableWidget(new TitleButton(
                 layout.navStart + layout.navStep, layout.bottomY, layout.navWidth,
-                layout.iconButtonSize, "Unavailable", "icon_cosmetics", () -> {}));
-        cosmeticsButton.active = false;
-        cosmeticsButton.setTooltip(Tooltip.create(Component.literal("Unavailable")));
+                layout.iconButtonSize, "Cosmetics", "icon_cosmetics",
+                () -> Minecraft.getInstance().setScreen(TidalScreen.cosmeticsScreen(this))));
         TitleButton optionsButton = addRenderableWidget(new TitleButton(
                 layout.navStart + layout.navStep * 2, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Options", "icon_options",
@@ -199,6 +192,8 @@ final class TidalTitleScreen extends Screen {
 
         try {
             super.render(graphics, mouseX, mouseY, delta);
+            TidalNowPlayingHud.renderTitleCard(graphics, Minecraft.getInstance(), width, height);
+            TidalLyricsHud.renderTitleOverlay(graphics, Minecraft.getInstance());
         } finally {
             TidalUi.setFrameAlpha(1.0f);
         }

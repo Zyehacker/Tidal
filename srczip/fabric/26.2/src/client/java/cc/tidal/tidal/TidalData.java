@@ -13,7 +13,6 @@ package cc.tidal.tidal;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -25,10 +24,12 @@ import java.util.Locale;
 public final class TidalData {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     private static final Runtime RUNTIME = Runtime.getRuntime();
+    private static final String[] COMPASS_HEADINGS = {
+            "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+            "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
+    };
     private static String coordinates = "";
     private static String direction = "";
-    private static String armor = "";
-    private static String armorDurability = "";
     private static String potions = "";
     private static String inGameClock = "";
     private static String realWorldClock = "";
@@ -108,7 +109,7 @@ public final class TidalData {
         if (player == null) {
             LEFT_CLICKS.clear();
             RIGHT_CLICKS.clear();
-            coordinates = direction = armor = armorDurability = potions = "";
+            coordinates = direction = potions = "";
             ping = serverAddress = playerCount = health = hunger = saturation = "";
             xpLevel = heldItem = itemDurability = totems = arrows = pearls = "";
             goldenApples = movementSpeed = "";
@@ -142,7 +143,6 @@ public final class TidalData {
         coordinates = String.format(java.util.Locale.ROOT, "%.1f, %.1f, %.1f",
                 player.getX(), player.getY(), player.getZ());
         direction = player.getDirection().getName();
-        armor = Integer.toString(player.getArmorValue());
         potions = Integer.toString(player.getActiveEffects().size());
         potionTimers = player.getActiveEffects().stream()
                 .limit(4)
@@ -156,7 +156,6 @@ public final class TidalData {
                     return name + " " + duration;
                 })
                 .collect(java.util.stream.Collectors.joining(" · "));
-        armorDurability = armorDurability(player);
         health = String.format(Locale.ROOT, "%.1f / %.1f",
                 player.getHealth(), player.getMaxHealth());
         hunger = Integer.toString(player.getFoodData().getFoodLevel());
@@ -252,8 +251,7 @@ public final class TidalData {
             case "player_count" -> playerCount;
             case "coordinates" -> coordinates;
             case "direction" -> direction;
-            case "armor_status" -> armor;
-            case "armor_durability" -> armorDurability;
+            case "armor_status", "armor_durability" -> "";
             case "potion_effects" -> potions + " active";
             case "potion_timers" -> potionTimers;
             case "health" -> health;
@@ -320,21 +318,6 @@ public final class TidalData {
                 && now - clicks.peekFirst() >= 1_000_000_000L) clicks.removeFirst();
     }
 
-    private static String armorDurability(LocalPlayer player) {
-        int lowestPercent = 100;
-        boolean found = false;
-        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST,
-                EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            ItemStack stack = player.getItemBySlot(slot);
-            if (stack.isEmpty() || stack.getMaxDamage() <= 0) continue;
-            found = true;
-            int remaining = Math.round(100.0f
-                    * (stack.getMaxDamage() - stack.getDamageValue()) / stack.getMaxDamage());
-            lowestPercent = Math.min(lowestPercent, remaining);
-        }
-        return found ? lowestPercent + "%" : "";
-    }
-
     private static int countItem(LocalPlayer player,
                                  net.minecraft.world.item.Item item) {
         int count = 0;
@@ -355,11 +338,9 @@ public final class TidalData {
     }
 
     private static String compassHeading(float yaw) {
-        String[] headings = {"N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-                "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"};
         float degrees = (yaw + 180.0f) % 360.0f;
         if (degrees < 0) degrees += 360.0f;
         int index = Math.round(degrees / 22.5f) & 15;
-        return String.format(Locale.ROOT, "%s %.0f°", headings[index], degrees);
+        return String.format(Locale.ROOT, "%s %.0f°", COMPASS_HEADINGS[index], degrees);
     }
 }

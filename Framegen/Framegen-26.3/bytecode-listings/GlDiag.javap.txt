@@ -1,0 +1,462 @@
+Compiled from "GlDiag.java"
+public final class dev.screamix.framegen.client.GlDiag {
+  private static final int FRAMES_TO_LOG = 5;
+
+  private static int remaining;
+
+  private static boolean printedStatic;
+
+  private dev.screamix.framegen.client.GlDiag();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  public static void rearm();
+    Code:
+       0: iconst_5
+       1: putstatic     #9                  // Field remaining:I
+       4: iconst_0
+       5: putstatic     #13                 // Field printedStatic:Z
+       8: return
+
+  private static boolean active();
+    Code:
+       0: getstatic     #9                  // Field remaining:I
+       3: ifle          16
+       6: invokestatic  #17                 // Method dev/screamix/framegen/FrameGenConfig.diagnostics:()Z
+       9: ifeq          16
+      12: iconst_1
+      13: goto          17
+      16: iconst_0
+      17: ireturn
+
+  public static void endFrame();
+    Code:
+       0: invokestatic  #23                 // Method active:()Z
+       3: ifne          7
+       6: return
+       7: getstatic     #9                  // Field remaining:I
+      10: iconst_1
+      11: isub
+      12: putstatic     #9                  // Field remaining:I
+      15: getstatic     #9                  // Field remaining:I
+      18: ifne          31
+      21: getstatic     #26                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+      24: ldc           #32                 // String [FrameGen diag] recording finished -- toggle the setting off and on to record again
+      26: invokeinterface #34,  2           // InterfaceMethod org/slf4j/Logger.info:(Ljava/lang/String;)V
+      31: return
+
+  public static void staticInfo(int, int, int, int, int);
+    Code:
+       0: invokestatic  #23                 // Method active:()Z
+       3: ifeq          12
+       6: getstatic     #13                 // Field printedStatic:Z
+       9: ifeq          13
+      12: return
+      13: iconst_1
+      14: putstatic     #13                 // Field printedStatic:Z
+      17: getstatic     #26                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+      20: ldc           #40                 // String [FrameGen diag] GL_VENDOR={} GL_RENDERER={} GL_VERSION={}
+      22: iconst_3
+      23: anewarray     #2                  // class java/lang/Object
+      26: dup
+      27: iconst_0
+      28: sipush        7936
+      31: invokestatic  #44                 // Method org/lwjgl/opengl/GL11.glGetString:(I)Ljava/lang/String;
+      34: aastore
+      35: dup
+      36: iconst_1
+      37: sipush        7937
+      40: invokestatic  #44                 // Method org/lwjgl/opengl/GL11.glGetString:(I)Ljava/lang/String;
+      43: aastore
+      44: dup
+      45: iconst_2
+      46: sipush        7938
+      49: invokestatic  #44                 // Method org/lwjgl/opengl/GL11.glGetString:(I)Ljava/lang/String;
+      52: aastore
+      53: invokeinterface #48,  3           // InterfaceMethod org/slf4j/Logger.info:(Ljava/lang/String;[Ljava/lang/Object;)V
+      58: getstatic     #26                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+      61: ldc           #51                 // String [FrameGen diag] history {}x{} colorTex={} depthTex={} fbo={}
+      63: iconst_5
+      64: anewarray     #2                  // class java/lang/Object
+      67: dup
+      68: iconst_0
+      69: iload_0
+      70: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+      73: aastore
+      74: dup
+      75: iconst_1
+      76: iload_1
+      77: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+      80: aastore
+      81: dup
+      82: iconst_2
+      83: iload_2
+      84: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+      87: aastore
+      88: dup
+      89: iconst_3
+      90: iload_3
+      91: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+      94: aastore
+      95: dup
+      96: iconst_4
+      97: iload         4
+      99: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     102: aastore
+     103: invokeinterface #48,  3           // InterfaceMethod org/slf4j/Logger.info:(Ljava/lang/String;[Ljava/lang/Object;)V
+     108: return
+
+  public static void state(java.lang.String);
+    Code:
+       0: invokestatic  #23                 // Method active:()Z
+       3: ifne          7
+       6: return
+       7: ldc           #61                 // int 36006
+       9: invokestatic  #62                 // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      12: istore_1
+      13: ldc           #66                 // int 36160
+      15: invokestatic  #67                 // Method org/lwjgl/opengl/GL30.glCheckFramebufferStatus:(I)I
+      18: istore_2
+      19: ldc           #72                 // int 35725
+      21: invokestatic  #62                 // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      24: istore_3
+      25: ldc           #73                 // int 34229
+      27: invokestatic  #62                 // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      30: istore        4
+      32: iconst_4
+      33: newarray       int
+      35: astore        5
+      37: iconst_4
+      38: newarray       int
+      40: astore        6
+      42: invokestatic  #74                 // Method org/lwjgl/system/MemoryStack.stackPush:()Lorg/lwjgl/system/MemoryStack;
+      45: astore        7
+      47: aload         7
+      49: iconst_4
+      50: invokevirtual #80                 // Method org/lwjgl/system/MemoryStack.mallocInt:(I)Ljava/nio/IntBuffer;
+      53: astore        8
+      55: sipush        2978
+      58: aload         8
+      60: invokestatic  #84                 // Method org/lwjgl/opengl/GL11.glGetIntegerv:(ILjava/nio/IntBuffer;)V
+      63: iconst_0
+      64: istore        9
+      66: iload         9
+      68: iconst_4
+      69: if_icmpge     90
+      72: aload         5
+      74: iload         9
+      76: aload         8
+      78: iload         9
+      80: invokevirtual #88                 // Method java/nio/IntBuffer.get:(I)I
+      83: iastore
+      84: iinc          9, 1
+      87: goto          66
+      90: sipush        3088
+      93: aload         8
+      95: invokestatic  #84                 // Method org/lwjgl/opengl/GL11.glGetIntegerv:(ILjava/nio/IntBuffer;)V
+      98: iconst_0
+      99: istore        9
+     101: iload         9
+     103: iconst_4
+     104: if_icmpge     125
+     107: aload         6
+     109: iload         9
+     111: aload         8
+     113: iload         9
+     115: invokevirtual #88                 // Method java/nio/IntBuffer.get:(I)I
+     118: iastore
+     119: iinc          9, 1
+     122: goto          101
+     125: aload         7
+     127: ifnull        165
+     130: aload         7
+     132: invokevirtual #93                 // Method org/lwjgl/system/MemoryStack.close:()V
+     135: goto          165
+     138: astore        8
+     140: aload         7
+     142: ifnull        162
+     145: aload         7
+     147: invokevirtual #93                 // Method org/lwjgl/system/MemoryStack.close:()V
+     150: goto          162
+     153: astore        9
+     155: aload         8
+     157: aload         9
+     159: invokevirtual #98                 // Method java/lang/Throwable.addSuppressed:(Ljava/lang/Throwable;)V
+     162: aload         8
+     164: athrow
+     165: getstatic     #26                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+     168: ldc           #102                // String [FrameGen diag] {}: fbo={} status={} program={} vao={} viewport=[{},{},{},{}] scissor={} box=[{},{},{},{}] depthTest={} blend={} cull={}
+     170: bipush        17
+     172: anewarray     #2                  // class java/lang/Object
+     175: dup
+     176: iconst_0
+     177: aload_0
+     178: aastore
+     179: dup
+     180: iconst_1
+     181: iload_1
+     182: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     185: aastore
+     186: dup
+     187: iconst_2
+     188: iload_2
+     189: invokestatic  #104                // Method statusName:(I)Ljava/lang/String;
+     192: aastore
+     193: dup
+     194: iconst_3
+     195: iload_3
+     196: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     199: aastore
+     200: dup
+     201: iconst_4
+     202: iload         4
+     204: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     207: aastore
+     208: dup
+     209: iconst_5
+     210: aload         5
+     212: iconst_0
+     213: iaload
+     214: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     217: aastore
+     218: dup
+     219: bipush        6
+     221: aload         5
+     223: iconst_1
+     224: iaload
+     225: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     228: aastore
+     229: dup
+     230: bipush        7
+     232: aload         5
+     234: iconst_2
+     235: iaload
+     236: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     239: aastore
+     240: dup
+     241: bipush        8
+     243: aload         5
+     245: iconst_3
+     246: iaload
+     247: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     250: aastore
+     251: dup
+     252: bipush        9
+     254: sipush        3089
+     257: invokestatic  #107                // Method org/lwjgl/opengl/GL11.glIsEnabled:(I)Z
+     260: invokestatic  #111                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     263: aastore
+     264: dup
+     265: bipush        10
+     267: aload         6
+     269: iconst_0
+     270: iaload
+     271: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     274: aastore
+     275: dup
+     276: bipush        11
+     278: aload         6
+     280: iconst_1
+     281: iaload
+     282: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     285: aastore
+     286: dup
+     287: bipush        12
+     289: aload         6
+     291: iconst_2
+     292: iaload
+     293: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     296: aastore
+     297: dup
+     298: bipush        13
+     300: aload         6
+     302: iconst_3
+     303: iaload
+     304: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     307: aastore
+     308: dup
+     309: bipush        14
+     311: sipush        2929
+     314: invokestatic  #107                // Method org/lwjgl/opengl/GL11.glIsEnabled:(I)Z
+     317: invokestatic  #111                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     320: aastore
+     321: dup
+     322: bipush        15
+     324: sipush        3042
+     327: invokestatic  #107                // Method org/lwjgl/opengl/GL11.glIsEnabled:(I)Z
+     330: invokestatic  #111                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     333: aastore
+     334: dup
+     335: bipush        16
+     337: sipush        2884
+     340: invokestatic  #107                // Method org/lwjgl/opengl/GL11.glIsEnabled:(I)Z
+     343: invokestatic  #111                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+     346: aastore
+     347: invokeinterface #48,  3           // InterfaceMethod org/slf4j/Logger.info:(Ljava/lang/String;[Ljava/lang/Object;)V
+     352: return
+    Exception table:
+       from    to  target type
+          47   125   138   Class java/lang/Throwable
+         145   150   153   Class java/lang/Throwable
+
+  public static void errors(java.lang.String);
+    Code:
+       0: invokestatic  #23                 // Method active:()Z
+       3: ifne          7
+       6: return
+       7: iconst_0
+       8: istore_2
+       9: invokestatic  #116                // Method org/lwjgl/opengl/GL11.glGetError:()I
+      12: dup
+      13: istore_1
+      14: ifeq          44
+      17: iload_2
+      18: iinc          2, 1
+      21: bipush        8
+      23: if_icmpge     44
+      26: getstatic     #26                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+      29: ldc           #120                // String [FrameGen diag] {}: glGetError = {}
+      31: aload_0
+      32: iload_1
+      33: invokestatic  #122                // Method errorName:(I)Ljava/lang/String;
+      36: invokeinterface #125,  4          // InterfaceMethod org/slf4j/Logger.error:(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V
+      41: goto          9
+      44: return
+
+  public static void frameInfo(int, int, float, float, float, float, float, boolean, boolean);
+    Code:
+       0: invokestatic  #23                 // Method active:()Z
+       3: ifne          7
+       6: return
+       7: invokestatic  #129                // Method net/minecraft/client/Minecraft.getInstance:()Lnet/minecraft/client/Minecraft;
+      10: astore        9
+      12: getstatic     #26                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+      15: ldc           #135                // String [FrameGen diag] grid={}x{} near={} far={} delta=({},{},{}) passthrough={} depthView={} mainTarget={}x{}
+      17: bipush        11
+      19: anewarray     #2                  // class java/lang/Object
+      22: dup
+      23: iconst_0
+      24: iload_0
+      25: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+      28: aastore
+      29: dup
+      30: iconst_1
+      31: iload_1
+      32: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+      35: aastore
+      36: dup
+      37: iconst_2
+      38: fload_2
+      39: invokestatic  #137                // Method java/lang/Float.valueOf:(F)Ljava/lang/Float;
+      42: aastore
+      43: dup
+      44: iconst_3
+      45: fload_3
+      46: invokestatic  #137                // Method java/lang/Float.valueOf:(F)Ljava/lang/Float;
+      49: aastore
+      50: dup
+      51: iconst_4
+      52: fload         4
+      54: invokestatic  #137                // Method java/lang/Float.valueOf:(F)Ljava/lang/Float;
+      57: aastore
+      58: dup
+      59: iconst_5
+      60: fload         5
+      62: invokestatic  #137                // Method java/lang/Float.valueOf:(F)Ljava/lang/Float;
+      65: aastore
+      66: dup
+      67: bipush        6
+      69: fload         6
+      71: invokestatic  #137                // Method java/lang/Float.valueOf:(F)Ljava/lang/Float;
+      74: aastore
+      75: dup
+      76: bipush        7
+      78: iload         7
+      80: invokestatic  #111                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+      83: aastore
+      84: dup
+      85: bipush        8
+      87: iload         8
+      89: invokestatic  #111                // Method java/lang/Boolean.valueOf:(Z)Ljava/lang/Boolean;
+      92: aastore
+      93: dup
+      94: bipush        9
+      96: aload         9
+      98: getfield      #142                // Field net/minecraft/client/Minecraft.gameRenderer:Lnet/minecraft/client/renderer/GameRenderer;
+     101: invokevirtual #146                // Method net/minecraft/client/renderer/GameRenderer.mainRenderTarget:()Lcom/mojang/blaze3d/pipeline/RenderTarget;
+     104: getfield      #152                // Field com/mojang/blaze3d/pipeline/RenderTarget.width:I
+     107: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     110: aastore
+     111: dup
+     112: bipush        10
+     114: aload         9
+     116: getfield      #142                // Field net/minecraft/client/Minecraft.gameRenderer:Lnet/minecraft/client/renderer/GameRenderer;
+     119: invokevirtual #146                // Method net/minecraft/client/renderer/GameRenderer.mainRenderTarget:()Lcom/mojang/blaze3d/pipeline/RenderTarget;
+     122: getfield      #157                // Field com/mojang/blaze3d/pipeline/RenderTarget.height:I
+     125: invokestatic  #53                 // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+     128: aastore
+     129: invokeinterface #48,  3           // InterfaceMethod org/slf4j/Logger.info:(Ljava/lang/String;[Ljava/lang/Object;)V
+     134: return
+
+  private static java.lang.String statusName(int);
+    Code:
+       0: iload_0
+       1: lookupswitch  { // 7
+                 36053: 68
+                 36054: 73
+                 36055: 78
+                 36059: 83
+                 36060: 88
+                 36061: 93
+                 36182: 98
+               default: 103
+          }
+      68: ldc           #160                // String COMPLETE
+      70: goto          112
+      73: ldc           #162                // String INCOMPLETE_ATTACHMENT
+      75: goto          112
+      78: ldc           #164                // String INCOMPLETE_MISSING_ATTACHMENT
+      80: goto          112
+      83: ldc           #166                // String INCOMPLETE_DRAW_BUFFER
+      85: goto          112
+      88: ldc           #168                // String INCOMPLETE_READ_BUFFER
+      90: goto          112
+      93: ldc           #170                // String UNSUPPORTED
+      95: goto          112
+      98: ldc           #172                // String INCOMPLETE_MULTISAMPLE
+     100: goto          112
+     103: iload_0
+     104: invokestatic  #174                // Method java/lang/Integer.toHexString:(I)Ljava/lang/String;
+     107: invokedynamic #177,  0            // InvokeDynamic #0:makeConcatWithConstants:(Ljava/lang/String;)Ljava/lang/String;
+     112: areturn
+
+  private static java.lang.String errorName(int);
+    Code:
+       0: iload_0
+       1: tableswitch   { // 1280 to 1286
+                  1280: 44
+                  1281: 49
+                  1282: 54
+                  1283: 69
+                  1284: 69
+                  1285: 59
+                  1286: 64
+               default: 69
+          }
+      44: ldc           #181                // String GL_INVALID_ENUM
+      46: goto          78
+      49: ldc           #183                // String GL_INVALID_VALUE
+      51: goto          78
+      54: ldc           #185                // String GL_INVALID_OPERATION
+      56: goto          78
+      59: ldc           #187                // String GL_OUT_OF_MEMORY
+      61: goto          78
+      64: ldc           #189                // String GL_INVALID_FRAMEBUFFER_OPERATION
+      66: goto          78
+      69: iload_0
+      70: invokestatic  #174                // Method java/lang/Integer.toHexString:(I)Ljava/lang/String;
+      73: invokedynamic #177,  0            // InvokeDynamic #0:makeConcatWithConstants:(Ljava/lang/String;)Ljava/lang/String;
+      78: areturn
+}

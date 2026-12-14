@@ -38,8 +38,15 @@ final class TidalTextRenderer {
     private static final int LAST = 255;
     private static final int ATLAS_SIZE = 1024;
     private static final int PADDING = 2;
+    private static final int MAX_CACHED_LAYOUT_TEXT_LENGTH = 2048;
     private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
-    private static final Map<Integer, String> MISSING_GLYPHS = new HashMap<>();
+    private static final Map<Integer, String> MISSING_GLYPHS =
+            new LinkedHashMap<>(128, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Integer, String> eldest) {
+                    return size() > 128;
+                }
+            };
     private static final LinkedHashMap<String, Layout> LAYOUTS = new LinkedHashMap<>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Layout> eldest) {
             return size() > 512;
@@ -200,29 +207,34 @@ final class TidalTextRenderer {
     }
 
     private static Layout layout(String text) {
-        return LAYOUTS.computeIfAbsent(text, value -> {
-            float advance = 0;
-            int previous = -1;
-            int[] codePoints = value.codePoints().toArray();
-            float[] advances = new float[codePoints.length];
-            for (int index = 0; index < codePoints.length; index++) {
-                int codePoint = codePoints[index];
-                Glyph glyph = GLYPHS.get(codePoint);
-                if (glyph == null) {
-                    advances[index] = Minecraft.getInstance().font.width(
-                            new String(Character.toChars(codePoint))) * (float) deviceScaleX();
-                    advance += advances[index];
-                    previous = -1;
-                    continue;
-                }
-                float kern = previous >= 0 ? STBTruetype.stbtt_GetCodepointKernAdvance(
-                        fontInfo, previous, codePoint) * fontScale : 0;
-                advances[index] = kern + glyph.advance;
+        if (text.length() <= MAX_CACHED_LAYOUT_TEXT_LENGTH) {
+            return LAYOUTS.computeIfAbsent(text, TidalTextRenderer::createLayout);
+        }
+        return createLayout(text);
+    }
+
+    private static Layout createLayout(String text) {
+        float advance = 0;
+        int previous = -1;
+        int[] codePoints = text.codePoints().toArray();
+        float[] advances = new float[codePoints.length];
+        for (int index = 0; index < codePoints.length; index++) {
+            int codePoint = codePoints[index];
+            Glyph glyph = GLYPHS.get(codePoint);
+            if (glyph == null) {
+                advances[index] = Minecraft.getInstance().font.width(
+                        new String(Character.toChars(codePoint))) * (float) deviceScaleX();
                 advance += advances[index];
-                previous = codePoint;
+                previous = -1;
+                continue;
             }
-            return new Layout(codePoints, advances, advance);
-        });
+            float kern = previous >= 0 ? STBTruetype.stbtt_GetCodepointKernAdvance(
+                    fontInfo, previous, codePoint) * fontScale : 0;
+            advances[index] = kern + glyph.advance;
+            advance += advances[index];
+            previous = codePoint;
+        }
+        return new Layout(codePoints, advances, advance);
     }
 
     private static void ensureBaked() {

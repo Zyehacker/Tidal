@@ -11,6 +11,7 @@
     "TidalWindowTitleMixin",
     "TidalDropBeamMixin",
     "TidalDropBeamRenderStateMixin",
+    "TidalCapeLayerMixin",
     "TidalRankTabMixin",
     "TidalMouseInputMixin",
     "TidalCameraZoomMixin",

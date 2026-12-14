@@ -1,0 +1,299 @@
+Compiled from "GlProgram.java"
+public final class dev.screamix.framegen.client.GlProgram implements java.lang.AutoCloseable {
+  private final java.lang.String name;
+
+  private final int id;
+
+  private final java.util.Map<java.lang.String, java.lang.Integer> uniformCache;
+
+  private dev.screamix.framegen.client.GlProgram(java.lang.String, int);
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: aload_0
+       5: new           #7                  // class java/util/HashMap
+       8: dup
+       9: invokespecial #9                  // Method java/util/HashMap."<init>":()V
+      12: putfield      #10                 // Field uniformCache:Ljava/util/Map;
+      15: aload_0
+      16: aload_1
+      17: putfield      #16                 // Field name:Ljava/lang/String;
+      20: aload_0
+      21: iload_2
+      22: putfield      #20                 // Field id:I
+      25: return
+
+  public static dev.screamix.framegen.client.GlProgram compile(java.lang.String, java.lang.String, java.lang.String, java.lang.String...);
+    Code:
+       0: ldc           #26                 // int 35633
+       2: aload_1
+       3: aload_0
+       4: invokedynamic #27,  0             // InvokeDynamic #0:makeConcatWithConstants:(Ljava/lang/String;)Ljava/lang/String;
+       9: invokestatic  #31                 // Method compileStage:(ILjava/lang/String;Ljava/lang/String;)I
+      12: istore        4
+      14: ldc           #35                 // int 35632
+      16: aload_2
+      17: aload_0
+      18: invokedynamic #36,  0             // InvokeDynamic #1:makeConcatWithConstants:(Ljava/lang/String;)Ljava/lang/String;
+      23: invokestatic  #31                 // Method compileStage:(ILjava/lang/String;Ljava/lang/String;)I
+      26: istore        5
+      28: goto          41
+      31: astore        6
+      33: iload         4
+      35: invokestatic  #39                 // Method org/lwjgl/opengl/GL20.glDeleteShader:(I)V
+      38: aload         6
+      40: athrow
+      41: invokestatic  #43                 // Method org/lwjgl/opengl/GL20.glCreateProgram:()I
+      44: istore        6
+      46: iload         6
+      48: iload         4
+      50: invokestatic  #47                 // Method org/lwjgl/opengl/GL20.glAttachShader:(II)V
+      53: iload         6
+      55: iload         5
+      57: invokestatic  #47                 // Method org/lwjgl/opengl/GL20.glAttachShader:(II)V
+      60: iconst_0
+      61: istore        7
+      63: iload         7
+      65: aload_3
+      66: arraylength
+      67: if_icmpge     87
+      70: iload         6
+      72: iload         7
+      74: aload_3
+      75: iload         7
+      77: aaload
+      78: invokestatic  #51                 // Method org/lwjgl/opengl/GL30.glBindFragDataLocation:(IILjava/lang/CharSequence;)V
+      81: iinc          7, 1
+      84: goto          63
+      87: iload         6
+      89: invokestatic  #57                 // Method org/lwjgl/opengl/GL20.glLinkProgram:(I)V
+      92: iload         6
+      94: ldc           #60                 // int 35714
+      96: invokestatic  #61                 // Method org/lwjgl/opengl/GL20.glGetProgrami:(II)I
+      99: ifeq          106
+     102: iconst_1
+     103: goto          107
+     106: iconst_0
+     107: istore        7
+     109: iload         6
+     111: invokestatic  #65                 // Method org/lwjgl/opengl/GL20.glGetProgramInfoLog:(I)Ljava/lang/String;
+     114: astore        8
+     116: iload         6
+     118: iload         4
+     120: invokestatic  #69                 // Method org/lwjgl/opengl/GL20.glDetachShader:(II)V
+     123: iload         6
+     125: iload         5
+     127: invokestatic  #69                 // Method org/lwjgl/opengl/GL20.glDetachShader:(II)V
+     130: iload         4
+     132: invokestatic  #39                 // Method org/lwjgl/opengl/GL20.glDeleteShader:(I)V
+     135: iload         5
+     137: invokestatic  #39                 // Method org/lwjgl/opengl/GL20.glDeleteShader:(I)V
+     140: iload         7
+     142: ifne          166
+     145: iload         6
+     147: invokestatic  #72                 // Method org/lwjgl/opengl/GL20.glDeleteProgram:(I)V
+     150: new           #75                 // class java/lang/IllegalStateException
+     153: dup
+     154: aload_0
+     155: aload         8
+     157: invokedynamic #77,  0             // InvokeDynamic #2:makeConcatWithConstants:(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+     162: invokespecial #80                 // Method java/lang/IllegalStateException."<init>":(Ljava/lang/String;)V
+     165: athrow
+     166: new           #11                 // class dev/screamix/framegen/client/GlProgram
+     169: dup
+     170: aload_0
+     171: iload         6
+     173: invokespecial #83                 // Method "<init>":(Ljava/lang/String;I)V
+     176: areturn
+    Exception table:
+       from    to  target type
+          14    28    31   Class java/lang/RuntimeException
+
+  private static int compileStage(int, java.lang.String, java.lang.String);
+    Code:
+       0: iload_0
+       1: invokestatic  #86                 // Method org/lwjgl/opengl/GL20.glCreateShader:(I)I
+       4: istore_3
+       5: iload_3
+       6: aload_1
+       7: invokestatic  #90                 // Method org/lwjgl/opengl/GL20.glShaderSource:(ILjava/lang/CharSequence;)V
+      10: iload_3
+      11: invokestatic  #94                 // Method org/lwjgl/opengl/GL20.glCompileShader:(I)V
+      14: iload_3
+      15: ldc           #97                 // int 35713
+      17: invokestatic  #98                 // Method org/lwjgl/opengl/GL20.glGetShaderi:(II)I
+      20: ifne          49
+      23: iload_3
+      24: invokestatic  #101                // Method org/lwjgl/opengl/GL20.glGetShaderInfoLog:(I)Ljava/lang/String;
+      27: astore        4
+      29: iload_3
+      30: invokestatic  #39                 // Method org/lwjgl/opengl/GL20.glDeleteShader:(I)V
+      33: new           #75                 // class java/lang/IllegalStateException
+      36: dup
+      37: aload_2
+      38: aload         4
+      40: invokedynamic #104,  0            // InvokeDynamic #3:makeConcatWithConstants:(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+      45: invokespecial #80                 // Method java/lang/IllegalStateException."<init>":(Ljava/lang/String;)V
+      48: athrow
+      49: iload_3
+      50: ireturn
+
+  public void use();
+    Code:
+       0: aload_0
+       1: getfield      #20                 // Field id:I
+       4: invokestatic  #105                // Method org/lwjgl/opengl/GL20.glUseProgram:(I)V
+       7: return
+
+  private int uniform(java.lang.String);
+    Code:
+       0: aload_0
+       1: getfield      #10                 // Field uniformCache:Ljava/util/Map;
+       4: aload_1
+       5: aload_0
+       6: invokedynamic #108,  0            // InvokeDynamic #4:apply:(Ldev/screamix/framegen/client/GlProgram;)Ljava/util/function/Function;
+      11: invokeinterface #112,  3          // InterfaceMethod java/util/Map.computeIfAbsent:(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;
+      16: checkcast     #118                // class java/lang/Integer
+      19: invokevirtual #120                // Method java/lang/Integer.intValue:()I
+      22: ireturn
+
+  public void setInt(java.lang.String, int);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: invokevirtual #123                // Method uniform:(Ljava/lang/String;)I
+       5: istore_3
+       6: iload_3
+       7: iflt          15
+      10: iload_3
+      11: iload_2
+      12: invokestatic  #127                // Method org/lwjgl/opengl/GL20.glUniform1i:(II)V
+      15: return
+
+  public void setFloat(java.lang.String, float);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: invokevirtual #123                // Method uniform:(Ljava/lang/String;)I
+       5: istore_3
+       6: iload_3
+       7: iflt          15
+      10: iload_3
+      11: fload_2
+      12: invokestatic  #130                // Method org/lwjgl/opengl/GL20.glUniform1f:(IF)V
+      15: return
+
+  public void setVec2(java.lang.String, float, float);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: invokevirtual #123                // Method uniform:(Ljava/lang/String;)I
+       5: istore        4
+       7: iload         4
+       9: iflt          19
+      12: iload         4
+      14: fload_2
+      15: fload_3
+      16: invokestatic  #134                // Method org/lwjgl/opengl/GL20.glUniform2f:(IFF)V
+      19: return
+
+  public void setVec3(java.lang.String, float, float, float);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: invokevirtual #123                // Method uniform:(Ljava/lang/String;)I
+       5: istore        5
+       7: iload         5
+       9: iflt          21
+      12: iload         5
+      14: fload_2
+      15: fload_3
+      16: fload         4
+      18: invokestatic  #138                // Method org/lwjgl/opengl/GL20.glUniform3f:(IFFF)V
+      21: return
+
+  public void setIVec2(java.lang.String, int, int);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: invokevirtual #123                // Method uniform:(Ljava/lang/String;)I
+       5: istore        4
+       7: iload         4
+       9: iflt          19
+      12: iload         4
+      14: iload_2
+      15: iload_3
+      16: invokestatic  #142                // Method org/lwjgl/opengl/GL20.glUniform2i:(III)V
+      19: return
+
+  public void setMatrix(java.lang.String, org.joml.Matrix4f);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: invokevirtual #123                // Method uniform:(Ljava/lang/String;)I
+       5: istore_3
+       6: iload_3
+       7: ifge          11
+      10: return
+      11: invokestatic  #146                // Method org/lwjgl/system/MemoryStack.stackPush:()Lorg/lwjgl/system/MemoryStack;
+      14: astore        4
+      16: aload         4
+      18: bipush        16
+      20: invokevirtual #152                // Method org/lwjgl/system/MemoryStack.mallocFloat:(I)Ljava/nio/FloatBuffer;
+      23: astore        5
+      25: aload_2
+      26: aload         5
+      28: invokevirtual #156                // Method org/joml/Matrix4f.get:(Ljava/nio/FloatBuffer;)Ljava/nio/FloatBuffer;
+      31: pop
+      32: iload_3
+      33: iconst_0
+      34: aload         5
+      36: invokestatic  #162                // Method org/lwjgl/opengl/GL20.glUniformMatrix4fv:(IZLjava/nio/FloatBuffer;)V
+      39: aload         4
+      41: ifnull        79
+      44: aload         4
+      46: invokevirtual #166                // Method org/lwjgl/system/MemoryStack.close:()V
+      49: goto          79
+      52: astore        5
+      54: aload         4
+      56: ifnull        76
+      59: aload         4
+      61: invokevirtual #166                // Method org/lwjgl/system/MemoryStack.close:()V
+      64: goto          76
+      67: astore        6
+      69: aload         5
+      71: aload         6
+      73: invokevirtual #171                // Method java/lang/Throwable.addSuppressed:(Ljava/lang/Throwable;)V
+      76: aload         5
+      78: athrow
+      79: return
+    Exception table:
+       from    to  target type
+          16    39    52   Class java/lang/Throwable
+          59    64    67   Class java/lang/Throwable
+
+  public java.lang.String getName();
+    Code:
+       0: aload_0
+       1: getfield      #16                 // Field name:Ljava/lang/String;
+       4: areturn
+
+  public void close();
+    Code:
+       0: aload_0
+       1: getfield      #20                 // Field id:I
+       4: invokestatic  #72                 // Method org/lwjgl/opengl/GL20.glDeleteProgram:(I)V
+       7: aload_0
+       8: getfield      #10                 // Field uniformCache:Ljava/util/Map;
+      11: invokeinterface #175,  1          // InterfaceMethod java/util/Map.clear:()V
+      16: return
+
+  private java.lang.Integer lambda$uniform$0(java.lang.String);
+    Code:
+       0: aload_0
+       1: getfield      #20                 // Field id:I
+       4: aload_1
+       5: invokestatic  #178                // Method org/lwjgl/opengl/GL20.glGetUniformLocation:(ILjava/lang/CharSequence;)I
+       8: invokestatic  #182                // Method java/lang/Integer.valueOf:(I)Ljava/lang/Integer;
+      11: areturn
+}

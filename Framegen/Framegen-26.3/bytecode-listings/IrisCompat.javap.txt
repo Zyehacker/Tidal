@@ -1,0 +1,141 @@
+Compiled from "IrisCompat.java"
+public final class dev.screamix.framegen.client.IrisCompat {
+  private static final java.lang.String[] API_CLASSES;
+
+  private static boolean resolved;
+
+  private static java.lang.Object apiInstance;
+
+  private static java.lang.reflect.Method isShaderPackInUse;
+
+  private static boolean loggedFailure;
+
+  private dev.screamix.framegen.client.IrisCompat();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  private static void resolve();
+    Code:
+       0: getstatic     #7                  // Field resolved:Z
+       3: ifeq          7
+       6: return
+       7: iconst_1
+       8: putstatic     #7                  // Field resolved:Z
+      11: getstatic     #13                 // Field API_CLASSES:[Ljava/lang/String;
+      14: astore_0
+      15: aload_0
+      16: arraylength
+      17: istore_1
+      18: iconst_0
+      19: istore_2
+      20: iload_2
+      21: iload_1
+      22: if_icmpge     125
+      25: aload_0
+      26: iload_2
+      27: aaload
+      28: astore_3
+      29: aload_3
+      30: invokestatic  #17                 // Method java/lang/Class.forName:(Ljava/lang/String;)Ljava/lang/Class;
+      33: astore        4
+      35: aload         4
+      37: ldc           #23                 // String getInstance
+      39: iconst_0
+      40: anewarray     #18                 // class java/lang/Class
+      43: invokevirtual #25                 // Method java/lang/Class.getMethod:(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+      46: aconst_null
+      47: iconst_0
+      48: anewarray     #2                  // class java/lang/Object
+      51: invokevirtual #29                 // Method java/lang/reflect/Method.invoke:(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+      54: astore        5
+      56: aload         4
+      58: ldc           #35                 // String isShaderPackInUse
+      60: iconst_0
+      61: anewarray     #18                 // class java/lang/Class
+      64: invokevirtual #25                 // Method java/lang/Class.getMethod:(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;
+      67: astore        6
+      69: aload         5
+      71: ifnull        96
+      74: aload         5
+      76: putstatic     #37                 // Field apiInstance:Ljava/lang/Object;
+      79: aload         6
+      81: putstatic     #41                 // Field isShaderPackInUse:Ljava/lang/reflect/Method;
+      84: getstatic     #44                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+      87: ldc           #50                 // String FrameGen: shader mod detected via {}
+      89: aload_3
+      90: invokeinterface #52,  3           // InterfaceMethod org/slf4j/Logger.info:(Ljava/lang/String;Ljava/lang/Object;)V
+      95: return
+      96: goto          119
+      99: astore        4
+     101: goto          119
+     104: astore        4
+     106: getstatic     #44                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+     109: ldc           #62                 // String FrameGen: found {} but could not use it
+     111: aload_3
+     112: aload         4
+     114: invokeinterface #64,  4           // InterfaceMethod org/slf4j/Logger.warn:(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V
+     119: iinc          2, 1
+     122: goto          20
+     125: return
+    Exception table:
+       from    to  target type
+          29    95    99   Class java/lang/ClassNotFoundException
+          29    95   104   Class java/lang/Throwable
+
+  public static boolean isShaderModPresent();
+    Code:
+       0: invokestatic  #68                 // Method resolve:()V
+       3: getstatic     #41                 // Field isShaderPackInUse:Ljava/lang/reflect/Method;
+       6: ifnull        13
+       9: iconst_1
+      10: goto          14
+      13: iconst_0
+      14: ireturn
+
+  public static boolean isShaderPackActive();
+    Code:
+       0: invokestatic  #68                 // Method resolve:()V
+       3: getstatic     #41                 // Field isShaderPackInUse:Ljava/lang/reflect/Method;
+       6: ifnonnull     11
+       9: iconst_0
+      10: ireturn
+      11: getstatic     #41                 // Field isShaderPackInUse:Ljava/lang/reflect/Method;
+      14: getstatic     #37                 // Field apiInstance:Ljava/lang/Object;
+      17: iconst_0
+      18: anewarray     #2                  // class java/lang/Object
+      21: invokevirtual #29                 // Method java/lang/reflect/Method.invoke:(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+      24: checkcast     #71                 // class java/lang/Boolean
+      27: invokevirtual #73                 // Method java/lang/Boolean.booleanValue:()Z
+      30: ireturn
+      31: astore_0
+      32: getstatic     #77                 // Field loggedFailure:Z
+      35: ifne          53
+      38: iconst_1
+      39: putstatic     #77                 // Field loggedFailure:Z
+      42: getstatic     #44                 // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+      45: ldc           #80                 // String FrameGen: shader API call failed, assuming no shader pack
+      47: aload_0
+      48: invokeinterface #82,  3           // InterfaceMethod org/slf4j/Logger.warn:(Ljava/lang/String;Ljava/lang/Throwable;)V
+      53: iconst_0
+      54: ireturn
+    Exception table:
+       from    to  target type
+          11    30    31   Class java/lang/Throwable
+
+  static {};
+    Code:
+       0: iconst_2
+       1: anewarray     #85                 // class java/lang/String
+       4: dup
+       5: iconst_0
+       6: ldc           #87                 // String net.irisshaders.iris.api.v0.IrisApi
+       8: aastore
+       9: dup
+      10: iconst_1
+      11: ldc           #89                 // String net.coderbot.iris.api.v0.IrisApi
+      13: aastore
+      14: putstatic     #13                 // Field API_CLASSES:[Ljava/lang/String;
+      17: return
+}

@@ -1,0 +1,962 @@
+Compiled from "FrameGenRuntime.java"
+public final class dev.screamix.framegen.client.FrameGenRuntime {
+  private static final dev.screamix.framegen.client.FrameGenRenderer RENDERER;
+
+  private static final int MAX_GENERATED_IN_A_ROW = 15;
+
+  private static final org.joml.Matrix4f prevViewProjection;
+
+  private static final org.joml.Matrix4f prevInvViewProjection;
+
+  private static final org.joml.Matrix4f scratchViewProjection;
+
+  private static final org.joml.Matrix4f scratchInvViewProjection;
+
+  private static final float[] matrixA;
+
+  private static final float[] matrixB;
+
+  private static boolean historyValid;
+
+  private static boolean currentFrameGenerated;
+
+  private static int consecutiveGenerated;
+
+  private static double prevCamX;
+
+  private static double prevCamY;
+
+  private static double prevCamZ;
+
+  private static long prevCaptureNanos;
+
+  private static float prevNear;
+
+  private static float prevFar;
+
+  private static boolean prevZeroToOne;
+
+  private static float prevYaw;
+
+  private static float prevPitch;
+
+  private static float prevRideX;
+
+  private static float prevRideY;
+
+  private static float prevRideZ;
+
+  private static float prevRideRadius;
+
+  private static java.lang.Object historyLevel;
+
+  private static long statWindowStart;
+
+  private static int realFramesInWindow;
+
+  private static int generatedFramesInWindow;
+
+  private static int realFps;
+
+  private static int generatedFps;
+
+  private static int stillInWindow;
+
+  private static int outOfReachInWindow;
+
+  private static int turningInWindow;
+
+  private static dev.screamix.framegen.client.FrameGenRuntime$Shortfall shortfall;
+
+  private static boolean worldDrawnThisFrame;
+
+  private static int pacedTarget;
+
+  private static boolean targetCappedByVsync;
+
+  private static int cachedRefreshRate;
+
+  private static long refreshRateCheckedAt;
+
+  private dev.screamix.framegen.client.FrameGenRuntime();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  public static boolean tryGenerateFrame(net.minecraft.client.renderer.state.level.CameraRenderState, org.joml.Matrix4fc, org.joml.Matrix4f, net.minecraft.client.renderer.state.level.LevelRenderState, boolean);
+    Code:
+       0: iconst_0
+       1: putstatic     #7                  // Field currentFrameGenerated:Z
+       4: iconst_1
+       5: putstatic     #13                 // Field worldDrawnThisFrame:Z
+       8: invokestatic  #16                 // Method dev/screamix/framegen/client/FramePacer.frameStarted:()V
+      11: invokestatic  #21                 // Method isEnabled:()Z
+      14: ifeq          23
+      17: invokestatic  #25                 // Method isSuppressedByShaders:()Z
+      20: ifeq          29
+      23: iconst_0
+      24: putstatic     #28                 // Field historyValid:Z
+      27: iconst_0
+      28: ireturn
+      29: invokestatic  #31                 // Method net/minecraft/client/Minecraft.getInstance:()Lnet/minecraft/client/Minecraft;
+      32: astore        5
+      34: getstatic     #28                 // Field historyValid:Z
+      37: ifeq          52
+      40: aload_0
+      41: getfield      #37                 // Field net/minecraft/client/renderer/state/level/CameraRenderState.isPanoramicMode:Z
+      44: ifne          52
+      47: iload         4
+      49: ifeq          54
+      52: iconst_0
+      53: ireturn
+      54: getstatic     #42                 // Field historyLevel:Ljava/lang/Object;
+      57: aload         5
+      59: getfield      #46                 // Field net/minecraft/client/Minecraft.level:Lnet/minecraft/client/multiplayer/ClientLevel;
+      62: if_acmpeq     71
+      65: iconst_0
+      66: putstatic     #28                 // Field historyValid:Z
+      69: iconst_0
+      70: ireturn
+      71: invokestatic  #50                 // Method dev/screamix/framegen/FrameGenConfig.pauseWithScreen:()Z
+      74: ifeq          90
+      77: aload         5
+      79: getfield      #55                 // Field net/minecraft/client/Minecraft.gui:Lnet/minecraft/client/gui/Gui;
+      82: invokevirtual #59                 // Method net/minecraft/client/gui/Gui.screen:()Lnet/minecraft/client/gui/screens/Screen;
+      85: ifnull        90
+      88: iconst_0
+      89: ireturn
+      90: invokestatic  #65                 // Method dev/screamix/framegen/client/FramePacer.isBehind:()Z
+      93: ifne          98
+      96: iconst_0
+      97: ireturn
+      98: aload_3
+      99: getfield      #68                 // Field net/minecraft/client/renderer/state/level/LevelRenderState.chunkLoadingRenderState:Lnet/minecraft/client/renderer/state/level/ChunkLoadingRenderState;
+     102: astore        6
+     104: aload_3
+     105: getfield      #74                 // Field net/minecraft/client/renderer/state/level/LevelRenderState.sectionUpdateRenderStates:Ljava/util/List;
+     108: invokeinterface #78,  1           // InterfaceMethod java/util/List.isEmpty:()Z
+     113: ifeq          203
+     116: aload         6
+     118: getfield      #83                 // Field net/minecraft/client/renderer/state/level/ChunkLoadingRenderState.addedLoadedChunks:Lit/unimi/dsi/fastutil/longs/LongOpenHashSet;
+     121: invokevirtual #89                 // Method it/unimi/dsi/fastutil/longs/LongOpenHashSet.isEmpty:()Z
+     124: ifeq          203
+     127: aload         6
+     129: getfield      #92                 // Field net/minecraft/client/renderer/state/level/ChunkLoadingRenderState.removedLoadedChunks:Lit/unimi/dsi/fastutil/longs/LongOpenHashSet;
+     132: invokevirtual #89                 // Method it/unimi/dsi/fastutil/longs/LongOpenHashSet.isEmpty:()Z
+     135: ifeq          203
+     138: aload         6
+     140: getfield      #95                 // Field net/minecraft/client/renderer/state/level/ChunkLoadingRenderState.addedEmptySections:Lit/unimi/dsi/fastutil/longs/LongOpenHashSet;
+     143: invokevirtual #89                 // Method it/unimi/dsi/fastutil/longs/LongOpenHashSet.isEmpty:()Z
+     146: ifeq          203
+     149: aload         6
+     151: getfield      #98                 // Field net/minecraft/client/renderer/state/level/ChunkLoadingRenderState.removedEmptySections:Lit/unimi/dsi/fastutil/longs/LongOpenHashSet;
+     154: invokevirtual #89                 // Method it/unimi/dsi/fastutil/longs/LongOpenHashSet.isEmpty:()Z
+     157: ifeq          203
+     160: aload_3
+     161: getfield      #101                // Field net/minecraft/client/renderer/state/level/LevelRenderState.shouldResetChunkLayerSampler:Z
+     164: ifne          203
+     167: aload_3
+     168: getfield      #104                // Field net/minecraft/client/renderer/state/level/LevelRenderState.shouldResetSkyRenderer:Z
+     171: ifne          203
+     174: aload_3
+     175: getfield      #107                // Field net/minecraft/client/renderer/state/level/LevelRenderState.playerCompiledSectionCallback:Ljava/lang/Runnable;
+     178: ifnonnull     203
+     181: aload_3
+     182: getfield      #111                // Field net/minecraft/client/renderer/state/level/LevelRenderState.entityRenderStates:Ljava/util/List;
+     185: invokeinterface #114,  1          // InterfaceMethod java/util/List.stream:()Ljava/util/stream/Stream;
+     190: invokedynamic #118,  0            // InvokeDynamic #0:test:()Ljava/util/function/Predicate;
+     195: invokeinterface #122,  2          // InterfaceMethod java/util/stream/Stream.anyMatch:(Ljava/util/function/Predicate;)Z
+     200: ifeq          205
+     203: iconst_0
+     204: ireturn
+     205: invokestatic  #128                // Method dev/screamix/framegen/FrameGenConfig.minRealFps:()I
+     208: invokestatic  #132                // Method dev/screamix/framegen/client/FramePacer.isRealFrameDue:(I)Z
+     211: ifne          222
+     214: getstatic     #136                // Field consecutiveGenerated:I
+     217: bipush        15
+     219: if_icmplt     232
+     222: getstatic     #140                // Field outOfReachInWindow:I
+     225: iconst_1
+     226: iadd
+     227: putstatic     #140                // Field outOfReachInWindow:I
+     230: iconst_0
+     231: ireturn
+     232: aload         5
+     234: getfield      #143                // Field net/minecraft/client/Minecraft.gameRenderer:Lnet/minecraft/client/renderer/GameRenderer;
+     237: invokevirtual #147                // Method net/minecraft/client/renderer/GameRenderer.mainRenderTarget:()Lcom/mojang/blaze3d/pipeline/RenderTarget;
+     240: astore        7
+     242: aload         7
+     244: invokestatic  #153                // Method dev/screamix/framegen/client/FrameGenRenderer.supports:(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Z
+     247: ifne          252
+     250: iconst_0
+     251: ireturn
+     252: aload         7
+     254: getfield      #159                // Field com/mojang/blaze3d/pipeline/RenderTarget.width:I
+     257: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+     260: invokevirtual #168                // Method dev/screamix/framegen/client/FrameGenRenderer.getWidth:()I
+     263: if_icmpne     280
+     266: aload         7
+     268: getfield      #171                // Field com/mojang/blaze3d/pipeline/RenderTarget.height:I
+     271: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+     274: invokevirtual #174                // Method dev/screamix/framegen/client/FrameGenRenderer.getHeight:()I
+     277: if_icmpeq     303
+     280: iconst_0
+     281: putstatic     #28                 // Field historyValid:Z
+     284: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+     287: aload         7
+     289: getfield      #159                // Field com/mojang/blaze3d/pipeline/RenderTarget.width:I
+     292: aload         7
+     294: getfield      #171                // Field com/mojang/blaze3d/pipeline/RenderTarget.height:I
+     297: invokevirtual #177                // Method dev/screamix/framegen/client/FrameGenRenderer.ensureReady:(II)Z
+     300: pop
+     301: iconst_0
+     302: ireturn
+     303: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+     306: aload         7
+     308: getfield      #159                // Field com/mojang/blaze3d/pipeline/RenderTarget.width:I
+     311: aload         7
+     313: getfield      #171                // Field com/mojang/blaze3d/pipeline/RenderTarget.height:I
+     316: invokevirtual #177                // Method dev/screamix/framegen/client/FrameGenRenderer.ensureReady:(II)Z
+     319: ifne          324
+     322: iconst_0
+     323: ireturn
+     324: aload_0
+     325: getfield      #181                // Field net/minecraft/client/renderer/state/level/CameraRenderState.pos:Lnet/minecraft/world/phys/Vec3;
+     328: astore        8
+     330: getstatic     #185                // Field prevCamX:D
+     333: aload         8
+     335: getfield      #189                // Field net/minecraft/world/phys/Vec3.x:D
+     338: dsub
+     339: dstore        9
+     341: getstatic     #194                // Field prevCamY:D
+     344: aload         8
+     346: getfield      #197                // Field net/minecraft/world/phys/Vec3.y:D
+     349: dsub
+     350: dstore        11
+     352: getstatic     #200                // Field prevCamZ:D
+     355: aload         8
+     357: getfield      #203                // Field net/minecraft/world/phys/Vec3.z:D
+     360: dsub
+     361: dstore        13
+     363: dload         9
+     365: dload         9
+     367: dmul
+     368: dload         11
+     370: dload         11
+     372: dmul
+     373: dadd
+     374: dload         13
+     376: dload         13
+     378: dmul
+     379: dadd
+     380: invokestatic  #206                // Method java/lang/Math.sqrt:(D)D
+     383: dstore        15
+     385: dload         15
+     387: invokestatic  #212                // Method dev/screamix/framegen/FrameGenConfig.maxCameraJump:()D
+     390: dcmpl
+     391: ifle          400
+     394: iconst_0
+     395: putstatic     #28                 // Field historyValid:Z
+     398: iconst_0
+     399: ireturn
+     400: invokestatic  #216                // Method dev/screamix/framegen/FrameGenConfig.pauseAboveSpeed:()D
+     403: dstore        17
+     405: dload         17
+     407: dconst_0
+     408: dcmpl
+     409: ifle          456
+     412: getstatic     #219                // Field prevCaptureNanos:J
+     415: lconst_0
+     416: lcmp
+     417: ifeq          456
+     420: invokestatic  #223                // Method java/lang/System.nanoTime:()J
+     423: getstatic     #219                // Field prevCaptureNanos:J
+     426: lsub
+     427: l2d
+     428: ldc2_w        #229                // double 1.0E9d
+     431: ddiv
+     432: dstore        19
+     434: dload         19
+     436: ldc2_w        #231                // double 1.0E-6d
+     439: dcmpl
+     440: ifle          456
+     443: dload         15
+     445: dload         19
+     447: ddiv
+     448: dload         17
+     450: dcmpl
+     451: ifle          456
+     454: iconst_0
+     455: ireturn
+     456: invokestatic  #233                // Method dev/screamix/framegen/FrameGenConfig.maxCameraTurn:()D
+     459: dstore        19
+     461: dload         19
+     463: dconst_0
+     464: dcmpl
+     465: ifle          521
+     468: aload_0
+     469: getfield      #236                // Field net/minecraft/client/renderer/state/level/CameraRenderState.yRot:F
+     472: getstatic     #240                // Field prevYaw:F
+     475: fsub
+     476: invokestatic  #243                // Method net/minecraft/util/Mth.wrapDegrees:(F)F
+     479: invokestatic  #249                // Method java/lang/Math.abs:(F)F
+     482: fstore        21
+     484: aload_0
+     485: getfield      #252                // Field net/minecraft/client/renderer/state/level/CameraRenderState.xRot:F
+     488: getstatic     #255                // Field prevPitch:F
+     491: fsub
+     492: invokestatic  #249                // Method java/lang/Math.abs:(F)F
+     495: fstore        22
+     497: fload         21
+     499: fload         22
+     501: invokestatic  #258                // Method java/lang/Math.max:(FF)F
+     504: f2d
+     505: dload         19
+     507: dcmpl
+     508: ifle          521
+     511: getstatic     #262                // Field turningInWindow:I
+     514: iconst_1
+     515: iadd
+     516: putstatic     #262                // Field turningInWindow:I
+     519: iconst_0
+     520: ireturn
+     521: getstatic     #265                // Field scratchViewProjection:Lorg/joml/Matrix4f;
+     524: aload_2
+     525: invokevirtual #269                // Method org/joml/Matrix4f.set:(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;
+     528: aload_1
+     529: invokevirtual #275                // Method org/joml/Matrix4f.mul:(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;
+     532: pop
+     533: getstatic     #278                // Field scratchInvViewProjection:Lorg/joml/Matrix4f;
+     536: getstatic     #265                // Field scratchViewProjection:Lorg/joml/Matrix4f;
+     539: invokevirtual #269                // Method org/joml/Matrix4f.set:(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;
+     542: invokevirtual #281                // Method org/joml/Matrix4f.invert:()Lorg/joml/Matrix4f;
+     545: pop
+     546: dload         15
+     548: dconst_0
+     549: dcmpl
+     550: ifne          569
+     553: getstatic     #285                // Field prevViewProjection:Lorg/joml/Matrix4f;
+     556: getstatic     #265                // Field scratchViewProjection:Lorg/joml/Matrix4f;
+     559: invokestatic  #288                // Method sameTransform:(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;)Z
+     562: ifeq          569
+     565: iconst_1
+     566: goto          570
+     569: iconst_0
+     570: istore        21
+     572: iload         21
+     574: ifeq          593
+     577: invokestatic  #292                // Method dev/screamix/framegen/FrameGenConfig.skipWhenCameraStill:()Z
+     580: ifeq          593
+     583: getstatic     #295                // Field stillInWindow:I
+     586: iconst_1
+     587: iadd
+     588: putstatic     #295                // Field stillInWindow:I
+     591: iconst_0
+     592: ireturn
+     593: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+     596: aload         7
+     598: getstatic     #285                // Field prevViewProjection:Lorg/joml/Matrix4f;
+     601: getstatic     #298                // Field prevInvViewProjection:Lorg/joml/Matrix4f;
+     604: getstatic     #265                // Field scratchViewProjection:Lorg/joml/Matrix4f;
+     607: getstatic     #278                // Field scratchInvViewProjection:Lorg/joml/Matrix4f;
+     610: dload         9
+     612: d2f
+     613: dload         11
+     615: d2f
+     616: dload         13
+     618: d2f
+     619: invokestatic  #301                // Method dev/screamix/framegen/FrameGenConfig.gridStep:()I
+     622: invokestatic  #304                // Method dev/screamix/framegen/FrameGenConfig.edgeThreshold:()D
+     625: d2f
+     626: invokestatic  #307                // Method dev/screamix/framegen/client/IrisCompat.isShaderPackActive:()Z
+     629: ifeq          639
+     632: invokestatic  #312                // Method dev/screamix/framegen/FrameGenConfig.screenLockDistance:()D
+     635: d2f
+     636: goto          640
+     639: fconst_0
+     640: getstatic     #315                // Field prevRideX:F
+     643: getstatic     #318                // Field prevRideY:F
+     646: getstatic     #321                // Field prevRideZ:F
+     649: getstatic     #324                // Field prevRideRadius:F
+     652: getstatic     #327                // Field prevNear:F
+     655: getstatic     #330                // Field prevFar:F
+     658: getstatic     #333                // Field prevZeroToOne:Z
+     661: invokestatic  #336                // Method dev/screamix/framegen/FrameGenConfig.sharpness:()D
+     664: d2f
+     665: iload         21
+     667: invokestatic  #339                // Method dev/screamix/framegen/FrameGenConfig.debugTint:()Z
+     670: invokestatic  #342                // Method dev/screamix/framegen/FrameGenConfig.debugDepth:()Z
+     673: invokevirtual #345                // Method dev/screamix/framegen/client/FrameGenRenderer.warp:(Lcom/mojang/blaze3d/pipeline/RenderTarget;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;FFFIFFFFFFFFZFZZZ)Z
+     676: ifne          681
+     679: iconst_0
+     680: ireturn
+     681: aload         5
+     683: getfield      #143                // Field net/minecraft/client/Minecraft.gameRenderer:Lnet/minecraft/client/renderer/GameRenderer;
+     686: invokevirtual #349                // Method net/minecraft/client/renderer/GameRenderer.lighting:()Lcom/mojang/blaze3d/platform/Lighting;
+     689: getstatic     #353                // Field com/mojang/blaze3d/platform/Lighting$Entry.LEVEL:Lcom/mojang/blaze3d/platform/Lighting$Entry;
+     692: invokevirtual #359                // Method com/mojang/blaze3d/platform/Lighting.setupFor:(Lcom/mojang/blaze3d/platform/Lighting$Entry;)V
+     695: iconst_1
+     696: putstatic     #7                  // Field currentFrameGenerated:Z
+     699: getstatic     #136                // Field consecutiveGenerated:I
+     702: iconst_1
+     703: iadd
+     704: putstatic     #136                // Field consecutiveGenerated:I
+     707: getstatic     #365                // Field generatedFramesInWindow:I
+     710: iconst_1
+     711: iadd
+     712: putstatic     #365                // Field generatedFramesInWindow:I
+     715: invokestatic  #368                // Method tickStats:()V
+     718: iconst_1
+     719: ireturn
+
+  public static void captureFrame(net.minecraft.client.renderer.state.level.CameraRenderState, org.joml.Matrix4fc, org.joml.Matrix4f);
+    Code:
+       0: getstatic     #371                // Field realFramesInWindow:I
+       3: iconst_1
+       4: iadd
+       5: putstatic     #371                // Field realFramesInWindow:I
+       8: invokestatic  #368                // Method tickStats:()V
+      11: invokestatic  #21                 // Method isEnabled:()Z
+      14: ifeq          23
+      17: invokestatic  #25                 // Method isSuppressedByShaders:()Z
+      20: ifeq          28
+      23: iconst_0
+      24: putstatic     #28                 // Field historyValid:Z
+      27: return
+      28: invokestatic  #31                 // Method net/minecraft/client/Minecraft.getInstance:()Lnet/minecraft/client/Minecraft;
+      31: astore_3
+      32: aload_3
+      33: getfield      #143                // Field net/minecraft/client/Minecraft.gameRenderer:Lnet/minecraft/client/renderer/GameRenderer;
+      36: invokevirtual #147                // Method net/minecraft/client/renderer/GameRenderer.mainRenderTarget:()Lcom/mojang/blaze3d/pipeline/RenderTarget;
+      39: astore        4
+      41: aload         4
+      43: invokestatic  #153                // Method dev/screamix/framegen/client/FrameGenRenderer.supports:(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Z
+      46: ifeq          68
+      49: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+      52: aload         4
+      54: getfield      #159                // Field com/mojang/blaze3d/pipeline/RenderTarget.width:I
+      57: aload         4
+      59: getfield      #171                // Field com/mojang/blaze3d/pipeline/RenderTarget.height:I
+      62: invokevirtual #177                // Method dev/screamix/framegen/client/FrameGenRenderer.ensureReady:(II)Z
+      65: ifne          73
+      68: iconst_0
+      69: putstatic     #28                 // Field historyValid:Z
+      72: return
+      73: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+      76: aload         4
+      78: invokevirtual #374                // Method dev/screamix/framegen/client/FrameGenRenderer.capture:(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Z
+      81: ifne          89
+      84: iconst_0
+      85: putstatic     #28                 // Field historyValid:Z
+      88: return
+      89: invokestatic  #377                // Method com/mojang/blaze3d/systems/RenderSystem.getDevice:()Lcom/mojang/renderpearl/api/device/GpuDevice;
+      92: invokeinterface #383,  1          // InterfaceMethod com/mojang/renderpearl/api/device/GpuDevice.getDeviceInfo:()Lcom/mojang/renderpearl/api/device/DeviceInfo;
+      97: invokevirtual #389                // Method com/mojang/renderpearl/api/device/DeviceInfo.isZZeroToOne:()Z
+     100: putstatic     #333                // Field prevZeroToOne:Z
+     103: aload_0
+     104: getfield      #394                // Field net/minecraft/client/renderer/state/level/CameraRenderState.projectionMatrix:Lorg/joml/Matrix4f;
+     107: astore        5
+     109: aload         5
+     111: invokevirtual #397                // Method org/joml/Matrix4f.m32:()F
+     114: aload         5
+     116: invokevirtual #401                // Method org/joml/Matrix4f.m22:()F
+     119: fconst_1
+     120: fadd
+     121: fdiv
+     122: putstatic     #327                // Field prevNear:F
+     125: aload_0
+     126: getfield      #404                // Field net/minecraft/client/renderer/state/level/CameraRenderState.depthFar:F
+     129: putstatic     #330                // Field prevFar:F
+     132: getstatic     #285                // Field prevViewProjection:Lorg/joml/Matrix4f;
+     135: aload_2
+     136: invokevirtual #269                // Method org/joml/Matrix4f.set:(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;
+     139: aload_1
+     140: invokevirtual #275                // Method org/joml/Matrix4f.mul:(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;
+     143: pop
+     144: getstatic     #298                // Field prevInvViewProjection:Lorg/joml/Matrix4f;
+     147: getstatic     #285                // Field prevViewProjection:Lorg/joml/Matrix4f;
+     150: invokevirtual #269                // Method org/joml/Matrix4f.set:(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;
+     153: invokevirtual #281                // Method org/joml/Matrix4f.invert:()Lorg/joml/Matrix4f;
+     156: pop
+     157: aload_0
+     158: getfield      #181                // Field net/minecraft/client/renderer/state/level/CameraRenderState.pos:Lnet/minecraft/world/phys/Vec3;
+     161: astore        6
+     163: aload         6
+     165: getfield      #189                // Field net/minecraft/world/phys/Vec3.x:D
+     168: putstatic     #185                // Field prevCamX:D
+     171: aload         6
+     173: getfield      #197                // Field net/minecraft/world/phys/Vec3.y:D
+     176: putstatic     #194                // Field prevCamY:D
+     179: aload         6
+     181: getfield      #203                // Field net/minecraft/world/phys/Vec3.z:D
+     184: putstatic     #200                // Field prevCamZ:D
+     187: invokestatic  #223                // Method java/lang/System.nanoTime:()J
+     190: putstatic     #219                // Field prevCaptureNanos:J
+     193: aload_0
+     194: getfield      #236                // Field net/minecraft/client/renderer/state/level/CameraRenderState.yRot:F
+     197: putstatic     #240                // Field prevYaw:F
+     200: aload_0
+     201: getfield      #252                // Field net/minecraft/client/renderer/state/level/CameraRenderState.xRot:F
+     204: putstatic     #255                // Field prevPitch:F
+     207: aload_3
+     208: aload         6
+     210: invokestatic  #407                // Method captureRideVolume:(Lnet/minecraft/client/Minecraft;Lnet/minecraft/world/phys/Vec3;)V
+     213: aload_3
+     214: getfield      #46                 // Field net/minecraft/client/Minecraft.level:Lnet/minecraft/client/multiplayer/ClientLevel;
+     217: putstatic     #42                 // Field historyLevel:Ljava/lang/Object;
+     220: iconst_1
+     221: putstatic     #28                 // Field historyValid:Z
+     224: iconst_0
+     225: putstatic     #136                // Field consecutiveGenerated:I
+     228: return
+
+  private static void captureRideVolume(net.minecraft.client.Minecraft, net.minecraft.world.phys.Vec3);
+    Code:
+       0: fconst_0
+       1: putstatic     #324                // Field prevRideRadius:F
+       4: invokestatic  #411                // Method dev/screamix/framegen/FrameGenConfig.lockRiddenEntity:()Z
+       7: ifeq          17
+      10: aload_0
+      11: getfield      #414                // Field net/minecraft/client/Minecraft.player:Lnet/minecraft/client/player/LocalPlayer;
+      14: ifnonnull     18
+      17: return
+      18: aload_0
+      19: getfield      #414                // Field net/minecraft/client/Minecraft.player:Lnet/minecraft/client/player/LocalPlayer;
+      22: invokevirtual #418                // Method net/minecraft/client/player/LocalPlayer.getVehicle:()Lnet/minecraft/world/entity/Entity;
+      25: astore_2
+      26: aload_2
+      27: ifnonnull     31
+      30: return
+      31: aload_2
+      32: invokevirtual #424                // Method net/minecraft/world/entity/Entity.getBoundingBox:()Lnet/minecraft/world/phys/AABB;
+      35: aload_0
+      36: getfield      #414                // Field net/minecraft/client/Minecraft.player:Lnet/minecraft/client/player/LocalPlayer;
+      39: invokevirtual #430                // Method net/minecraft/client/player/LocalPlayer.getBoundingBox:()Lnet/minecraft/world/phys/AABB;
+      42: invokevirtual #431                // Method net/minecraft/world/phys/AABB.minmax:(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/AABB;
+      45: astore_3
+      46: aload_3
+      47: invokevirtual #437                // Method net/minecraft/world/phys/AABB.getCenter:()Lnet/minecraft/world/phys/Vec3;
+      50: astore        4
+      52: aload_3
+      53: invokevirtual #441                // Method net/minecraft/world/phys/AABB.getXsize:()D
+      56: aload_3
+      57: invokevirtual #444                // Method net/minecraft/world/phys/AABB.getYsize:()D
+      60: invokestatic  #447                // Method java/lang/Math.max:(DD)D
+      63: aload_3
+      64: invokevirtual #450                // Method net/minecraft/world/phys/AABB.getZsize:()D
+      67: invokestatic  #447                // Method java/lang/Math.max:(DD)D
+      70: ldc2_w        #453                // double 0.5d
+      73: dmul
+      74: dstore        5
+      76: aload         4
+      78: getfield      #189                // Field net/minecraft/world/phys/Vec3.x:D
+      81: aload_1
+      82: getfield      #189                // Field net/minecraft/world/phys/Vec3.x:D
+      85: dsub
+      86: d2f
+      87: putstatic     #315                // Field prevRideX:F
+      90: aload         4
+      92: getfield      #197                // Field net/minecraft/world/phys/Vec3.y:D
+      95: aload_1
+      96: getfield      #197                // Field net/minecraft/world/phys/Vec3.y:D
+      99: dsub
+     100: d2f
+     101: putstatic     #318                // Field prevRideY:F
+     104: aload         4
+     106: getfield      #203                // Field net/minecraft/world/phys/Vec3.z:D
+     109: aload_1
+     110: getfield      #203                // Field net/minecraft/world/phys/Vec3.z:D
+     113: dsub
+     114: d2f
+     115: putstatic     #321                // Field prevRideZ:F
+     118: dload         5
+     120: invokestatic  #455                // Method dev/screamix/framegen/FrameGenConfig.rideLockMargin:()D
+     123: dadd
+     124: d2f
+     125: putstatic     #324                // Field prevRideRadius:F
+     128: return
+
+  private static boolean sameTransform(org.joml.Matrix4f, org.joml.Matrix4f);
+    Code:
+       0: aload_0
+       1: getstatic     #458                // Field matrixA:[F
+       4: invokevirtual #462                // Method org/joml/Matrix4f.get:([F)[F
+       7: pop
+       8: aload_1
+       9: getstatic     #466                // Field matrixB:[F
+      12: invokevirtual #462                // Method org/joml/Matrix4f.get:([F)[F
+      15: pop
+      16: iconst_0
+      17: istore_2
+      18: iload_2
+      19: bipush        16
+      21: if_icmpge     53
+      24: getstatic     #458                // Field matrixA:[F
+      27: iload_2
+      28: faload
+      29: getstatic     #466                // Field matrixB:[F
+      32: iload_2
+      33: faload
+      34: fsub
+      35: invokestatic  #249                // Method java/lang/Math.abs:(F)F
+      38: ldc_w         #469                // float 1.0E-6f
+      41: fcmpl
+      42: ifle          47
+      45: iconst_0
+      46: ireturn
+      47: iinc          2, 1
+      50: goto          18
+      53: iconst_1
+      54: ireturn
+
+  public static void beforePresent();
+    Code:
+       0: getstatic     #13                 // Field worldDrawnThisFrame:Z
+       3: ifeq          16
+       6: getstatic     #7                  // Field currentFrameGenerated:Z
+       9: ifeq          16
+      12: iconst_1
+      13: goto          17
+      16: iconst_0
+      17: istore_0
+      18: iconst_0
+      19: putstatic     #13                 // Field worldDrawnThisFrame:Z
+      22: iconst_0
+      23: istore_1
+      24: iconst_1
+      25: istore_2
+      26: iconst_0
+      27: istore_3
+      28: invokestatic  #21                 // Method isEnabled:()Z
+      31: ifeq          149
+      34: invokestatic  #25                 // Method isSuppressedByShaders:()Z
+      37: ifne          149
+      40: invokestatic  #31                 // Method net/minecraft/client/Minecraft.getInstance:()Lnet/minecraft/client/Minecraft;
+      43: astore        4
+      45: aload         4
+      47: getfield      #46                 // Field net/minecraft/client/Minecraft.level:Lnet/minecraft/client/multiplayer/ClientLevel;
+      50: ifnull        149
+      53: aload         4
+      55: getfield      #143                // Field net/minecraft/client/Minecraft.gameRenderer:Lnet/minecraft/client/renderer/GameRenderer;
+      58: invokevirtual #147                // Method net/minecraft/client/renderer/GameRenderer.mainRenderTarget:()Lcom/mojang/blaze3d/pipeline/RenderTarget;
+      61: invokestatic  #153                // Method dev/screamix/framegen/client/FrameGenRenderer.supports:(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Z
+      64: ifeq          149
+      67: invokestatic  #470                // Method dev/screamix/framegen/FrameGenConfig.targetFps:()I
+      70: istore        5
+      72: aload         4
+      74: invokestatic  #473                // Method refreshRate:(Lnet/minecraft/client/Minecraft;)I
+      77: istore        6
+      79: iload         6
+      81: ifle          89
+      84: iload         6
+      86: goto          91
+      89: bipush        60
+      91: istore        7
+      93: iload         5
+      95: ifne          103
+      98: iload         7
+     100: goto          105
+     103: iload         5
+     105: istore_1
+     106: aload         4
+     108: getfield      #477                // Field net/minecraft/client/Minecraft.options:Lnet/minecraft/client/Options;
+     111: invokevirtual #481                // Method net/minecraft/client/Options.enableVsync:()Lnet/minecraft/client/OptionInstance;
+     114: invokevirtual #487                // Method net/minecraft/client/OptionInstance.get:()Ljava/lang/Object;
+     117: checkcast     #492                // class java/lang/Boolean
+     120: invokevirtual #494                // Method java/lang/Boolean.booleanValue:()Z
+     123: ifeq          149
+     126: iload_1
+     127: iload         7
+     129: if_icmplt     149
+     132: iload_1
+     133: iload         7
+     135: if_icmple     142
+     138: iconst_1
+     139: goto          143
+     142: iconst_0
+     143: istore_3
+     144: iload         7
+     146: istore_1
+     147: iconst_0
+     148: istore_2
+     149: iload_1
+     150: putstatic     #497                // Field pacedTarget:I
+     153: iload_3
+     154: putstatic     #500                // Field targetCappedByVsync:Z
+     157: iload_1
+     158: iload_2
+     159: iload_0
+     160: invokestatic  #503                // Method dev/screamix/framegen/client/FramePacer.beforePresent:(IZZ)V
+     163: invokestatic  #223                // Method java/lang/System.nanoTime:()J
+     166: iload_0
+     167: invokestatic  #507                // Method dev/screamix/framegen/client/FrameTimeline.record:(JZ)V
+     170: return
+
+  public static boolean isPacingFrames();
+    Code:
+       0: invokestatic  #513                // Method dev/screamix/framegen/client/FramePacer.isPacing:()Z
+       3: ireturn
+
+  public static int getPacedTarget();
+    Code:
+       0: invokestatic  #513                // Method dev/screamix/framegen/client/FramePacer.isPacing:()Z
+       3: ifeq          12
+       6: getstatic     #497                // Field pacedTarget:I
+       9: goto          13
+      12: iconst_0
+      13: ireturn
+
+  public static boolean isTargetCappedByVsync();
+    Code:
+       0: getstatic     #500                // Field targetCappedByVsync:Z
+       3: ireturn
+
+  public static dev.screamix.framegen.client.FrameGenRuntime$Shortfall getShortfall();
+    Code:
+       0: getstatic     #516                // Field shortfall:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+       3: areturn
+
+  public static int monitorRefreshRate();
+    Code:
+       0: invokestatic  #31                 // Method net/minecraft/client/Minecraft.getInstance:()Lnet/minecraft/client/Minecraft;
+       3: invokestatic  #473                // Method refreshRate:(Lnet/minecraft/client/Minecraft;)I
+       6: ireturn
+
+  private static int refreshRate(net.minecraft.client.Minecraft);
+    Code:
+       0: invokestatic  #223                // Method java/lang/System.nanoTime:()J
+       3: lstore_1
+       4: getstatic     #520                // Field refreshRateCheckedAt:J
+       7: lconst_0
+       8: lcmp
+       9: ifeq          28
+      12: lload_1
+      13: getstatic     #520                // Field refreshRateCheckedAt:J
+      16: lsub
+      17: ldc2_w        #523                // long 1000000000l
+      20: lcmp
+      21: ifge          28
+      24: getstatic     #525                // Field cachedRefreshRate:I
+      27: ireturn
+      28: lload_1
+      29: putstatic     #520                // Field refreshRateCheckedAt:J
+      32: aload_0
+      33: invokevirtual #528                // Method net/minecraft/client/Minecraft.getWindow:()Lcom/mojang/blaze3d/platform/Window;
+      36: invokevirtual #532                // Method com/mojang/blaze3d/platform/Window.getActiveVideoMode:()Lcom/mojang/blaze3d/platform/VideoMode;
+      39: astore_3
+      40: aload_3
+      41: ifnonnull     48
+      44: iconst_0
+      45: goto          55
+      48: aload_3
+      49: invokevirtual #538                // Method com/mojang/blaze3d/platform/VideoMode.getRefreshRate:()F
+      52: invokestatic  #543                // Method java/lang/Math.round:(F)I
+      55: putstatic     #525                // Field cachedRefreshRate:I
+      58: getstatic     #525                // Field cachedRefreshRate:I
+      61: ireturn
+
+  public static boolean isEnabled();
+    Code:
+       0: invokestatic  #547                // Method dev/screamix/framegen/FrameGenConfig.enabled:()Z
+       3: ireturn
+
+  public static boolean isSuppressedByShaders();
+    Code:
+       0: invokestatic  #550                // Method dev/screamix/framegen/FrameGenConfig.shaderMode:()Ldev/screamix/framegen/FrameGenConfig$ShaderMode;
+       3: getstatic     #554                // Field dev/screamix/framegen/FrameGenConfig$ShaderMode.DISABLE:Ldev/screamix/framegen/FrameGenConfig$ShaderMode;
+       6: if_acmpne     19
+       9: invokestatic  #307                // Method dev/screamix/framegen/client/IrisCompat.isShaderPackActive:()Z
+      12: ifeq          19
+      15: iconst_1
+      16: goto          20
+      19: iconst_0
+      20: ireturn
+
+  public static void setEnabled(boolean);
+    Code:
+       0: invokestatic  #547                // Method dev/screamix/framegen/FrameGenConfig.enabled:()Z
+       3: iload_0
+       4: if_icmpne     8
+       7: return
+       8: iload_0
+       9: invokestatic  #560                // Method dev/screamix/framegen/FrameGenConfig.setEnabled:(Z)V
+      12: invokestatic  #564                // Method invalidate:()V
+      15: invokestatic  #567                // Method dev/screamix/framegen/FrameGenConfig.flush:()V
+      18: return
+
+  public static void toggle();
+    Code:
+       0: invokestatic  #547                // Method dev/screamix/framegen/FrameGenConfig.enabled:()Z
+       3: ifne          10
+       6: iconst_1
+       7: goto          11
+      10: iconst_0
+      11: invokestatic  #570                // Method setEnabled:(Z)V
+      14: return
+
+  public static void invalidate();
+    Code:
+       0: iconst_0
+       1: putstatic     #28                 // Field historyValid:Z
+       4: iconst_0
+       5: putstatic     #136                // Field consecutiveGenerated:I
+       8: aconst_null
+       9: putstatic     #42                 // Field historyLevel:Ljava/lang/Object;
+      12: lconst_0
+      13: putstatic     #219                // Field prevCaptureNanos:J
+      16: return
+
+  public static void shutdown();
+    Code:
+       0: iconst_0
+       1: putstatic     #28                 // Field historyValid:Z
+       4: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+       7: invokevirtual #571                // Method dev/screamix/framegen/client/FrameGenRenderer.dispose:()V
+      10: return
+
+  private static void tickStats();
+    Code:
+       0: invokestatic  #574                // Method java/lang/System.currentTimeMillis:()J
+       3: lstore_0
+       4: getstatic     #577                // Field statWindowStart:J
+       7: lconst_0
+       8: lcmp
+       9: ifne          17
+      12: lload_0
+      13: putstatic     #577                // Field statWindowStart:J
+      16: return
+      17: lload_0
+      18: getstatic     #577                // Field statWindowStart:J
+      21: lsub
+      22: ldc2_w        #580                // long 1000l
+      25: lcmp
+      26: iflt          78
+      29: getstatic     #371                // Field realFramesInWindow:I
+      32: putstatic     #582                // Field realFps:I
+      35: getstatic     #365                // Field generatedFramesInWindow:I
+      38: putstatic     #585                // Field generatedFps:I
+      41: getstatic     #582                // Field realFps:I
+      44: getstatic     #585                // Field generatedFps:I
+      47: iadd
+      48: invokestatic  #588                // Method shortfall:(I)Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      51: putstatic     #516                // Field shortfall:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      54: iconst_0
+      55: putstatic     #295                // Field stillInWindow:I
+      58: iconst_0
+      59: putstatic     #140                // Field outOfReachInWindow:I
+      62: iconst_0
+      63: putstatic     #262                // Field turningInWindow:I
+      66: iconst_0
+      67: putstatic     #371                // Field realFramesInWindow:I
+      70: iconst_0
+      71: putstatic     #365                // Field generatedFramesInWindow:I
+      74: lload_0
+      75: putstatic     #577                // Field statWindowStart:J
+      78: return
+
+  private static dev.screamix.framegen.client.FrameGenRuntime$Shortfall shortfall(int);
+    Code:
+       0: invokestatic  #591                // Method getPacedTarget:()I
+       3: istore_1
+       4: iload_1
+       5: ifle          22
+       8: iload_0
+       9: iload_1
+      10: iconst_2
+      11: iload_1
+      12: bipush        50
+      14: idiv
+      15: invokestatic  #594                // Method java/lang/Math.max:(II)I
+      18: isub
+      19: if_icmplt     26
+      22: getstatic     #597                // Field dev/screamix/framegen/client/FrameGenRuntime$Shortfall.NONE:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      25: areturn
+      26: getstatic     #295                // Field stillInWindow:I
+      29: getstatic     #140                // Field outOfReachInWindow:I
+      32: getstatic     #262                // Field turningInWindow:I
+      35: invokestatic  #594                // Method java/lang/Math.max:(II)I
+      38: invokestatic  #594                // Method java/lang/Math.max:(II)I
+      41: istore_2
+      42: iload_2
+      43: ifne          50
+      46: getstatic     #597                // Field dev/screamix/framegen/client/FrameGenRuntime$Shortfall.NONE:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      49: areturn
+      50: iload_2
+      51: getstatic     #295                // Field stillInWindow:I
+      54: if_icmpne     61
+      57: getstatic     #602                // Field dev/screamix/framegen/client/FrameGenRuntime$Shortfall.CAMERA_STILL:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      60: areturn
+      61: iload_2
+      62: getstatic     #140                // Field outOfReachInWindow:I
+      65: if_icmpne     72
+      68: getstatic     #605                // Field dev/screamix/framegen/client/FrameGenRuntime$Shortfall.OUT_OF_REACH:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      71: areturn
+      72: getstatic     #608                // Field dev/screamix/framegen/client/FrameGenRuntime$Shortfall.FAST_TURN:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      75: areturn
+
+  public static boolean isSynthesisedFrame();
+    Code:
+       0: getstatic     #7                  // Field currentFrameGenerated:Z
+       3: ifeq          16
+       6: invokestatic  #21                 // Method isEnabled:()Z
+       9: ifeq          16
+      12: iconst_1
+      13: goto          17
+      16: iconst_0
+      17: ireturn
+
+  public static double getWarpMillis();
+    Code:
+       0: getstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+       3: invokevirtual #611                // Method dev/screamix/framegen/client/FrameGenRenderer.getLastWarpMillis:()D
+       6: dreturn
+
+  public static int getRealFps();
+    Code:
+       0: getstatic     #582                // Field realFps:I
+       3: ireturn
+
+  public static int getGeneratedFps();
+    Code:
+       0: getstatic     #585                // Field generatedFps:I
+       3: ireturn
+
+  static {};
+    Code:
+       0: new           #154                // class dev/screamix/framegen/client/FrameGenRenderer
+       3: dup
+       4: invokespecial #614                // Method dev/screamix/framegen/client/FrameGenRenderer."<init>":()V
+       7: putstatic     #164                // Field RENDERER:Ldev/screamix/framegen/client/FrameGenRenderer;
+      10: new           #270                // class org/joml/Matrix4f
+      13: dup
+      14: invokespecial #615                // Method org/joml/Matrix4f."<init>":()V
+      17: putstatic     #285                // Field prevViewProjection:Lorg/joml/Matrix4f;
+      20: new           #270                // class org/joml/Matrix4f
+      23: dup
+      24: invokespecial #615                // Method org/joml/Matrix4f."<init>":()V
+      27: putstatic     #298                // Field prevInvViewProjection:Lorg/joml/Matrix4f;
+      30: new           #270                // class org/joml/Matrix4f
+      33: dup
+      34: invokespecial #615                // Method org/joml/Matrix4f."<init>":()V
+      37: putstatic     #265                // Field scratchViewProjection:Lorg/joml/Matrix4f;
+      40: new           #270                // class org/joml/Matrix4f
+      43: dup
+      44: invokespecial #615                // Method org/joml/Matrix4f."<init>":()V
+      47: putstatic     #278                // Field scratchInvViewProjection:Lorg/joml/Matrix4f;
+      50: bipush        16
+      52: newarray       float
+      54: putstatic     #458                // Field matrixA:[F
+      57: bipush        16
+      59: newarray       float
+      61: putstatic     #466                // Field matrixB:[F
+      64: iconst_0
+      65: putstatic     #28                 // Field historyValid:Z
+      68: iconst_0
+      69: putstatic     #7                  // Field currentFrameGenerated:Z
+      72: iconst_0
+      73: putstatic     #136                // Field consecutiveGenerated:I
+      76: getstatic     #597                // Field dev/screamix/framegen/client/FrameGenRuntime$Shortfall.NONE:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      79: putstatic     #516                // Field shortfall:Ldev/screamix/framegen/client/FrameGenRuntime$Shortfall;
+      82: return
+}

@@ -12,6 +12,30 @@
 			"isBackground": true,
 			"problemMatcher": [],
 			"group": "build"
+		},
+		{
+			"label": "Run Tidal Minecraft 26.2",
+			"type": "shell",
+			"command": ".\\gradlew.bat",
+			"args": [
+				":fabric:26.2:runClient",
+				"--no-daemon"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Run Tidal Minecraft 1.21.11",
+			"type": "shell",
+			"command": ".\\gradlew.bat",
+			"args": [
+				":fabric:1.21.11:runClient",
+				"--no-daemon"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
 		}
 	]
 }

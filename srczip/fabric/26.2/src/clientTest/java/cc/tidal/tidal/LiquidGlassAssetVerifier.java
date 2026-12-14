@@ -32,13 +32,15 @@ public final class LiquidGlassAssetVerifier {
 
     public static void main(String[] args) throws Exception {
         List<LiquidGlassAssets.Asset> assets = LiquidGlassAssets.all();
-        require(assets.size() == 178, "Expected 178 registered assets; found " + assets.size());
+        require(assets.size() == 177, "Expected 177 registered assets; found " + assets.size());
         long iconCount = assets.stream().filter(asset -> asset.path().startsWith("icons/")).count();
-        require(iconCount == 72, "Expected 72 legacy icons; found " + iconCount);
+        require(iconCount == 71, "Expected 71 legacy icons; found " + iconCount);
         require(assets.stream().filter(asset -> asset.path().startsWith("tidal/")).count()
                         == 83,
                 "Expected 83 Tidal assets");
+        verifyFpsBoostRefreshCadence();
         verifyTidalRegistry(assets);
+        verifyLegacyCrosshairConfigIgnored();
         verifyUiAssetAliases();
         verifyTitleScreenAssets();
 
@@ -66,11 +68,26 @@ public final class LiquidGlassAssetVerifier {
         verifyNineSlice("components/card_default", 420, 80);
         TidalModManagerVerifier.verify();
 
-        System.out.println("Verified 178 SVG assets, 72 legacy icons, 40 Tidal module icons, "
+        System.out.println("Verified 177 SVG assets, 71 legacy icons, 40 Tidal module icons, "
                 + "edge coverage at device scales 1-4, "
                 + "device-pixel snapping, premultiplied pixel packing, nine-slice output, "
                 + "STB text metrics/edge coverage/layout at scales 1-4, and cooperative mod "
                 + "toggle/search/path handling.");
+    }
+
+    private static void verifyFpsBoostRefreshCadence() {
+        require(TidalPerformanceEngine.shouldRefreshHudValues(
+                        false, 1_000_000_000L, 1_000_000_000L, true),
+                "FPS Boost off must keep HUD values updating without throttling");
+        require(TidalPerformanceEngine.shouldRefreshHudValues(
+                        true, 1_000_000_000L, 0, false),
+                "FPS Boost must refresh HUD values immediately when first enabled");
+        require(!TidalPerformanceEngine.shouldRefreshHudValues(
+                        true, 1_099_999_999L, 1_000_000_000L, true),
+                "FPS Boost must avoid refreshing values before 100 ms elapses");
+        require(TidalPerformanceEngine.shouldRefreshHudValues(
+                        true, 1_100_000_000L, 1_000_000_000L, true),
+                "FPS Boost must refresh HUD values after 100 ms");
     }
 
     private static void verifyUiAssetAliases() {
@@ -162,6 +179,7 @@ public final class LiquidGlassAssetVerifier {
             manifest = JsonParser.parseString(new String(stream.readAllBytes(),
                     StandardCharsets.UTF_8)).getAsJsonObject();
         }
+
         Set<String> packIds = new HashSet<>();
         for (var element : manifest.getAsJsonArray("modules")) {
             JsonObject entry = element.getAsJsonObject();
@@ -192,8 +210,8 @@ public final class LiquidGlassAssetVerifier {
         }
         require(packIds.size() == 40 && packIds.equals(registryIds),
                 "Implemented module registry does not match the 40 Tidal IDs");
-        require(placeholderCount == 44,
-                "Expected 44 hidden placeholder modules; found " + placeholderCount);
+        require(placeholderCount == 41,
+                "Expected 41 hidden placeholder modules; found " + placeholderCount);
         require(manifest.getAsJsonObject("counts").get("total_implemented_modules").getAsInt()
                         == packIds.size(),
                 "Tidal manifest implemented-module count is inconsistent");
@@ -244,6 +262,45 @@ public final class LiquidGlassAssetVerifier {
         require(TidalTheme.Radius.WINDOW == 14 && TidalTheme.Radius.CARD == 8
                         && TidalTheme.Radius.PILL == 6 && TidalTheme.Radius.TOGGLE == 999,
                 "PolyGlass Dark radii are not applied");
+    }
+
+    private static void verifyLegacyCrosshairConfigIgnored() {
+        JsonObject legacy = new JsonObject();
+        legacy.addProperty("crosshairSize", 8);
+        legacy.addProperty("frameGenerationEnabled", true);
+        JsonObject modules = new JsonObject();
+        modules.add("custom_crosshair", new JsonObject());
+        modules.add("fps", new JsonObject());
+        legacy.add("modules", modules);
+        JsonObject layout = new JsonObject();
+        JsonObject layoutModules = new JsonObject();
+        layoutModules.add("custom_crosshair", new JsonObject());
+        layout.add("modules", layoutModules);
+        JsonObject layouts = new JsonObject();
+        layouts.add("PvP", layout);
+        legacy.add("hudLayouts", layouts);
+        JsonObject profile = new JsonObject();
+        profile.addProperty("dynamicCrosshair", true);
+        JsonObject profileModules = new JsonObject();
+        profileModules.add("custom_crosshair", new JsonObject());
+        profile.add("modules", profileModules);
+        JsonObject profiles = new JsonObject();
+        profiles.add("Default", profile);
+        legacy.add("configProfiles", profiles);
+
+        TidalConfigMigration.removeLegacyCrosshairState(legacy);
+
+        require(!legacy.has("crosshairSize")
+                        && legacy.has("frameGenerationEnabled")
+                        && !legacy.getAsJsonObject("modules").has("custom_crosshair")
+                        && legacy.getAsJsonObject("modules").has("fps")
+                        && !legacy.getAsJsonObject("hudLayouts").getAsJsonObject("PvP")
+                        .getAsJsonObject("modules").has("custom_crosshair")
+                        && !legacy.getAsJsonObject("configProfiles").getAsJsonObject("Default")
+                        .has("dynamicCrosshair")
+                        && !legacy.getAsJsonObject("configProfiles").getAsJsonObject("Default")
+                        .getAsJsonObject("modules").has("custom_crosshair"),
+                "Legacy crosshair config state was not discarded cleanly");
     }
 
     private static boolean hasAccent(BufferedImage image, int channel) {

@@ -12,6 +12,7 @@
 package cc.tidal.tidal.mixin;
 
 import cc.tidal.tidal.TidalData;
+import cc.tidal.tidal.TidalZoom;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.input.MouseButtonInfo;
@@ -29,5 +30,11 @@ public abstract class TidalMouseInputMixin {
         if (action == 1 && client.player != null && client.screen == null) {
             TidalData.recordMouseClick(button.button());
         }
+    }
+
+    @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
+    private void tidal$adjustHeldZoom(long window, double horizontalAmount,
+                                      double verticalAmount, CallbackInfo callback) {
+        if (TidalZoom.interceptMouseScroll(verticalAmount)) callback.cancel();
     }
 }

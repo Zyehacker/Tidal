@@ -25,6 +25,13 @@ import java.util.Locale;
 public final class TidalData {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     private static final Runtime RUNTIME = Runtime.getRuntime();
+    private static final EquipmentSlot[] ARMOR_SLOTS = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+    };
+    private static final String[] COMPASS_HEADINGS = {
+            "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+            "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
+    };
     private static String coordinates = "";
     private static String direction = "";
     private static String armor = "";
@@ -327,8 +334,7 @@ public final class TidalData {
     private static String armorDurability(LocalPlayer player) {
         int lowestPercent = 100;
         boolean found = false;
-        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST,
-                EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+        for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack stack = player.getItemBySlot(slot);
             if (stack.isEmpty() || stack.getMaxDamage() <= 0) continue;
             found = true;
@@ -359,11 +365,9 @@ public final class TidalData {
     }
 
     private static String compassHeading(float yaw) {
-        String[] headings = {"N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-                "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"};
         float degrees = (yaw + 180.0f) % 360.0f;
         if (degrees < 0) degrees += 360.0f;
         int index = Math.round(degrees / 22.5f) & 15;
-        return String.format(Locale.ROOT, "%s %.0f°", headings[index], degrees);
+        return String.format(Locale.ROOT, "%s %.0f°", COMPASS_HEADINGS[index], degrees);
     }
 }

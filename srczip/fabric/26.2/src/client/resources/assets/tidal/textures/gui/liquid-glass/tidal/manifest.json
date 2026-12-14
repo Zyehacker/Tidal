@@ -8,7 +8,7 @@
     "hud_elements": 34,
     "gameplay_modules": 6,
     "ui_assets": 43,
-    "filtered_unimplemented_count": 44
+    "filtered_unimplemented_count": 41
   },
   "hud_editor_capabilities": {
     "toggle_key": "H",
@@ -421,6 +421,15 @@
       "icon": "modules/gameplay/fullbright.svg"
     },
     {
+      "id": "ddrop_beam",
+      "name": "Drop Beam",
+      "type": "gameplay",
+      "category": "Visual",
+      "description": "Configurable rarity-colored beams above dropped items.",
+      "implemented": true,
+      "icon": "modules/gameplay/ddrop_beam.svg"
+    },
+    {
       "id": "view_bobbing",
       "name": "View Bobbing",
       "type": "gameplay",
@@ -428,15 +437,6 @@
       "description": "Disables camera view bobbing while enabled.",
       "implemented": true,
       "icon": "modules/gameplay/view_bobbing.svg"
-    },
-    {
-      "id": "custom_crosshair",
-      "name": "Custom Crosshair",
-      "type": "gameplay",
-      "category": "Visual",
-      "description": "Replaces the vanilla crosshair with customizable geometry.",
-      "implemented": true,
-      "icon": "modules/gameplay/custom_crosshair.svg"
     }
   ]
 }

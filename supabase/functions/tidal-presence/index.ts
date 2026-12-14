@@ -1,18 +1,57 @@
-import { withSupabase } from "npm:@supabase/server@^1";
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIVE_WINDOW_MS = 90_000;
 const MAX_BATCH = 100;
+const NAME_EFFECT_CATEGORIES = new Set(["name_effect", "username_effect"]);
+const NAME_EFFECT_SLUGS = new Set([
+  "animated_gradient",
+  "rainbow",
+  "shimmer",
+  "glow",
+  "pulse",
+]);
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
+  "access-control-allow-methods": "POST, OPTIONS",
+  "content-type": "application/json",
+  "cache-control": "no-store",
+};
+
+function configuredKey(directName: string, keySetName: string): string | null {
+  const direct = Deno.env.get(directName);
+  if (direct) return direct;
+  const raw = Deno.env.get(keySetName);
+  if (!raw) return null;
+  try {
+    const keySet = JSON.parse(raw);
+    return typeof keySet.default === "string" ? keySet.default : null;
+  } catch {
+    return raw;
+  }
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
+    headers: CORS_HEADERS,
   });
 
-export default {
-  fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
+function equippedNameEffect(item: unknown): string | null {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+  const record = item as Record<string, unknown>;
+  if (record.active !== true || typeof record.category !== "string"
+    || !NAME_EFFECT_CATEGORIES.has(record.category)
+    || typeof record.slug !== "string") return null;
+  const slug = record.slug.toLowerCase().trim()
+    .replace(/^(?:username|name)[_-]?effect[_-]/, "")
+    .replaceAll("-", "_");
+  return NAME_EFFECT_SLUGS.has(slug) ? slug : null;
+}
+
+Deno.serve(async (req: Request) => {
+    if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
     if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
     let payload: unknown;
@@ -27,43 +66,57 @@ export default {
     const body = payload as Record<string, unknown>;
 
     const serviceUrl = Deno.env.get("SUPABASE_URL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!serviceUrl || !serviceKey) {
+    const anonKey = configuredKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS");
+    const serviceKey = configuredKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
+    if (!serviceUrl || !anonKey || !serviceKey) {
       console.error("Tidal presence service configuration is missing");
       return json({ error: "service_unavailable" }, 503);
     }
 
+    const authorization = req.headers.get("authorization") ?? "";
+    const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (!token) return json({ error: "auth_required" }, 401);
+
+    const userClient = createClient(serviceUrl, anonKey, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await userClient.auth.getUser(token);
+    if (authError || !authData.user) return json({ error: "auth_required" }, 401);
+
     const admin = createClient(serviceUrl, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const userId = ctx.user.id;
+    const userId = authData.user.id;
 
     if (body.action === "heartbeat") {
-      const clientVersion =
-        typeof body.client_version === "string"
-          ? body.client_version.trim().slice(0, 32)
-          : "unknown";
+      const clientVersion = typeof body.client_version === "string"
+        ? body.client_version.trim().slice(0, 32)
+        : "unknown";
       if (!clientVersion) return json({ error: "invalid_client_version" }, 400);
 
-      const { data: link, error: linkError } = await admin
+      const { data: link, error } = await admin
         .from("minecraft_links")
         .select("minecraft_uuid")
         .eq("user_id", userId)
         .limit(1)
         .maybeSingle();
-
-      if (linkError) {
-        console.error("Tidal presence link lookup failed", linkError.message);
+      if (error) {
+        console.error("Tidal presence link lookup failed");
         return json({ error: "service_unavailable" }, 503);
       }
       if (!link) return json({ error: "minecraft_account_not_linked" }, 409);
 
-      const { error } = await admin.from("tidal_presence").upsert(
-        { user_id: userId, client_version: clientVersion, last_seen_at: new Date().toISOString() },
+      const { error: heartbeatError } = await admin.from("tidal_presence").upsert(
+        {
+          user_id: userId,
+          client_version: clientVersion,
+          last_seen_at: new Date().toISOString(),
+        },
         { onConflict: "user_id" },
       );
-      if (error) {
-        console.error("Tidal presence heartbeat failed", error.message);
+      if (heartbeatError) {
+        console.error("Tidal presence heartbeat failed");
         return json({ error: "service_unavailable" }, 503);
       }
       return json({ ok: true });
@@ -72,7 +125,7 @@ export default {
     if (body.action === "leave") {
       const { error } = await admin.from("tidal_presence").delete().eq("user_id", userId);
       if (error) {
-        console.error("Tidal presence cleanup failed", error.message);
+        console.error("Tidal presence cleanup failed");
         return json({ error: "service_unavailable" }, 503);
       }
       return json({ ok: true });
@@ -89,95 +142,159 @@ export default {
       const uuids = [...new Set(body.minecraft_uuids.map((value) =>
         typeof value === "string" ? value.toLowerCase() : ""
       ))];
+      const includeNameEffects = body.include_name_effects === true;
       if (uuids.some((uuid) => !UUID_RE.test(uuid))) {
         return json({ error: "invalid_minecraft_uuid" }, 400);
       }
       if (uuids.length === 0) return json({ players: [] });
+
+      const { data: ownLink, error: ownLinkError } = await admin
+        .from("minecraft_links")
+        .select("user_id")
+        .eq("user_id", userId)
+        .limit(1)
+        .maybeSingle();
+      if (ownLinkError) {
+        console.error("Tidal presence account verification failed");
+        return json({ error: "service_unavailable" }, 503);
+      }
+      if (!ownLink) return json({ error: "minecraft_account_not_linked" }, 409);
 
       const { data: links, error: linksError } = await admin
         .from("minecraft_links")
         .select("minecraft_uuid,user_id,minecraft_name")
         .in("minecraft_uuid", uuids);
       if (linksError) {
-        console.error("Tidal badge link lookup failed", linksError.message);
+        console.error("Tidal presence player lookup failed");
         return json({ error: "service_unavailable" }, 503);
       }
       if (!links?.length) return json({ players: [] });
 
-      const userIds = [...new Set(links.map((link) => link.user_id))];
-      const cutoff = new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString();
-      const { data: presences, error: presenceError } = await admin
-        .from("tidal_presence")
-        .select("user_id")
-        .in("user_id", userIds)
-        .gt("last_seen_at", cutoff);
-      if (presenceError) {
-        console.error("Tidal active-presence lookup failed", presenceError.message);
-        return json({ error: "service_unavailable" }, 503);
+      const ownLinks = links.filter((link) => link.user_id === userId);
+
+      const candidateUserIds = [...new Set(links.map((link) => link.user_id))]
+        .filter((id) => id !== userId);
+
+      const relationshipChecks: {
+        friendId: string;
+        data: unknown;
+        error: unknown;
+      }[] = [];
+      for (let offset = 0; offset < candidateUserIds.length; offset += 20) {
+        const batch = candidateUserIds.slice(offset, offset + 20);
+        const checks = await Promise.all(batch.map(async (friendId) => {
+          const { data, error } = await userClient.rpc("are_users_friends", {
+            p_user_a: userId,
+            p_user_b: friendId,
+          });
+          return { friendId, data, error };
+        }));
+        relationshipChecks.push(...checks);
       }
-
-      const activeUserIds = new Set((presences ?? []).map((row) => row.user_id));
-      const activeLinks = links.filter((link) => activeUserIds.has(link.user_id));
-      if (activeLinks.length === 0) return json({ players: [] });
-
-      const { data: rankData, error: rankError } = await ctx.supabase.rpc(
-        "get_ranks_by_minecraft_uuid",
-        { p_uuids: activeLinks.map((link) => link.minecraft_uuid) },
+      if (relationshipChecks.some((check) => check.error)) {
+        console.error("Tidal friendship relationship lookup failed");
+        return json({ error: "relationship_lookup_unavailable" }, 503);
+      }
+      if (relationshipChecks.some((check) => typeof check.data !== "boolean")) {
+        console.error("Tidal friendship relationship lookup returned malformed data");
+        return json({ error: "relationship_lookup_unavailable" }, 503);
+      }
+      const mutualFriendIds = new Set(
+        relationshipChecks.filter((check) => check.data === true)
+          .map((check) => check.friendId),
       );
-      if (rankError) {
-        console.error("Tidal rank lookup failed", rankError.message);
-        return json({ error: "rank_lookup_unavailable" }, 503);
+
+      const friendLinks = links.filter((link) => mutualFriendIds.has(link.user_id));
+      let activeLinks: typeof friendLinks = [];
+      if (mutualFriendIds.size > 0) {
+        const cutoff = new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString();
+        const { data: presences, error: presenceError } = await admin
+          .from("tidal_presence")
+          .select("user_id")
+          .in("user_id", [...mutualFriendIds])
+          .gt("last_seen_at", cutoff);
+        if (presenceError) {
+          console.error("Tidal active-presence lookup failed");
+          return json({ error: "service_unavailable" }, 503);
+        }
+
+        const activeUserIds = new Set((presences ?? []).map((row) => row.user_id));
+        activeLinks = friendLinks.filter((link) => activeUserIds.has(link.user_id));
       }
 
-      if (!Array.isArray(rankData)) {
-        console.error("Tidal rank RPC returned a non-array response");
-        return json({ error: "rank_backend_configuration_error" }, 503);
+      const effectByUserId = new Map<string, string>();
+      const effectLinks = includeNameEffects ? [...ownLinks, ...activeLinks] : [];
+      const effectUserIds = [...new Set(effectLinks.map((link) => link.user_id))];
+      if (effectUserIds.length > 0) {
+        const { data: equipped, error: equippedError } = await admin
+          .from("marketplace_equipped")
+          .select("user_id,category,equipped_at,item:marketplace_items!marketplace_equipped_item_id_fkey(slug,category,active)")
+          .in("user_id", effectUserIds)
+          .in("category", [...NAME_EFFECT_CATEGORIES])
+          .order("equipped_at", { ascending: false });
+        if (equippedError) {
+          console.error("Tidal equipped name-effect lookup failed");
+          return json({ error: "name_effect_lookup_unavailable" }, 503);
+        }
+        for (const row of equipped ?? []) {
+          if (!row || typeof row.user_id !== "string"
+            || typeof row.category !== "string"
+            || !NAME_EFFECT_CATEGORIES.has(row.category)
+            || effectByUserId.has(row.user_id)) continue;
+          const effect = equippedNameEffect(row.item);
+          if (effect) effectByUserId.set(row.user_id, effect);
+        }
       }
 
       const rankByUuid = new Map<string, Record<string, unknown>>();
-      for (const row of rankData) {
-        if (!row || typeof row !== "object" || Array.isArray(row)) {
-          console.error("Tidal rank RPC returned a malformed row");
-          return json({ error: "rank_backend_configuration_error" }, 503);
+      if (activeLinks.length > 0) {
+        const { data: rankData, error: rankError } = await userClient.rpc(
+          "get_ranks_by_minecraft_uuid",
+          { p_uuids: activeLinks.map((link) => link.minecraft_uuid) },
+        );
+        if (rankError || !Array.isArray(rankData)) {
+          console.error("Tidal rank lookup failed");
+          return json({ error: "rank_lookup_unavailable" }, 503);
         }
-        const rank = row as Record<string, unknown>;
-        if (typeof rank.minecraft_uuid !== "string"
-          || !UUID_RE.test(rank.minecraft_uuid)) {
-          console.error("Tidal rank RPC returned a row without a valid Minecraft UUID");
-          return json({ error: "rank_backend_configuration_error" }, 503);
+
+        for (const row of rankData) {
+          if (!row || typeof row !== "object" || Array.isArray(row)) {
+            console.error("Tidal rank lookup returned malformed data");
+            return json({ error: "rank_backend_configuration_error" }, 503);
+          }
+          const rank = row as Record<string, unknown>;
+          if (typeof rank.minecraft_uuid !== "string" || !UUID_RE.test(rank.minecraft_uuid)) {
+            console.error("Tidal rank lookup returned an invalid player identifier");
+            return json({ error: "rank_backend_configuration_error" }, 503);
+          }
+          const uuid = rank.minecraft_uuid.toLowerCase();
+          if (rankByUuid.has(uuid)) {
+            console.error("Tidal rank lookup returned duplicate players");
+            return json({ error: "rank_backend_configuration_error" }, 503);
+          }
+          rankByUuid.set(uuid, rank);
         }
-        const normalizedUuid = rank.minecraft_uuid.toLowerCase();
-        if (rankByUuid.has(normalizedUuid)) {
-          console.error("Tidal rank RPC returned duplicate rows for a Minecraft UUID");
-          return json({ error: "rank_backend_configuration_error" }, 503);
-        }
-        rankByUuid.set(normalizedUuid, rank);
       }
 
       const players: Record<string, unknown>[] = [];
       for (const link of activeLinks) {
         const rank = rankByUuid.get(link.minecraft_uuid.toLowerCase());
-        if (!rank) {
-          console.error(
-            "Tidal rank RPC omitted a verified Minecraft account; check the default-rank configuration",
-          );
-          return json({ error: "rank_backend_configuration_error" }, 503);
-        }
-        if (typeof rank.rank_id !== "string"
-          || rank.rank_id.trim().length === 0
-          || rank.rank_id.length > 40
+        if (!rank
+          || typeof link.minecraft_name !== "string"
+          || !link.minecraft_name.trim()
+          || typeof rank.rank_id !== "string"
+          || !rank.rank_id.trim()
           || typeof rank.name !== "string"
-          || rank.name.trim().length === 0
-          || rank.name.length > 40
+          || !rank.name.trim()
+          || typeof rank.priority !== "number"
+          || !Number.isFinite(rank.priority)
           || !("icon_path" in rank)
           || (rank.icon_path !== null && typeof rank.icon_path !== "string")
           || !("color" in rank)
           || (rank.color !== null
             && typeof rank.color !== "string"
-            && typeof rank.color !== "number")
-          || typeof rank.priority !== "number"
-          || !Number.isFinite(rank.priority)) {
-          console.error("Tidal rank RPC returned incomplete rank metadata");
+            && typeof rank.color !== "number")) {
+          console.error("Tidal rank lookup returned incomplete metadata");
           return json({ error: "rank_backend_configuration_error" }, 503);
         }
         players.push({
@@ -188,6 +305,16 @@ export default {
           rank_icon_path: rank.icon_path,
           rank_color: rank.color,
           rank_priority: rank.priority,
+          name_effect: effectByUserId.get(link.user_id) ?? null,
+          online: true,
+        });
+      }
+      for (const link of ownLinks) {
+        if (typeof link.minecraft_name !== "string" || !link.minecraft_name.trim()) continue;
+        players.push({
+          minecraft_uuid: link.minecraft_uuid,
+          username: link.minecraft_name,
+          name_effect: effectByUserId.get(link.user_id) ?? null,
           online: true,
         });
       }
@@ -195,5 +322,4 @@ export default {
     }
 
     return json({ error: "unknown_action" }, 400);
-  }),
-};
+});

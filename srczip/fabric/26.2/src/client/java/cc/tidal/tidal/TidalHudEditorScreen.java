@@ -38,7 +38,8 @@ public final class TidalHudEditorScreen extends Screen {
                                 boolean normalizedPosition, float normalizedX, float normalizedY,
                                 boolean enabled, boolean locked,
                                 int surfaceGroupId, int backgroundColor, int backgroundOpacity,
-                                int accentColor, TidalModule.HudStyle hudStyle) {}
+                                boolean backgroundEnabled, int accentColor,
+                                TidalModule.HudStyle hudStyle) {}
     private record Edit(Map<TidalModule, ElementState> before,
                         Map<TidalModule, ElementState> after) {}
     private final Screen parent;
@@ -184,9 +185,9 @@ public final class TidalHudEditorScreen extends Screen {
                     TidalConfig.save();
                 });
         backgroundToggle = addCheckControl(contentX, 264 + layoutShift, contentWidth,
-                "Background", "eye", selected.backgroundOpacity > 0, () -> {
+                "Background", "eye", selected.backgroundEnabled, () -> {
                     Map<TidalModule, ElementState> before = captureSurfaceAppearanceStates();
-                    selected.backgroundOpacity = selected.backgroundOpacity > 0 ? 0 : 86;
+                    selected.backgroundEnabled = !selected.backgroundEnabled;
                     propagateSurfaceAppearance();
                     recordEdit(before);
                     TidalConfig.save();
@@ -402,7 +403,7 @@ public final class TidalHudEditorScreen extends Screen {
         anchorButton.setMessage(Component.literal(
                 "Anchor  " + TidalUi.displayName(selected.anchor)));
         lockButton.setMessage(Component.literal(selected.locked ? "Locked" : "Unlocked"));
-        backgroundToggle.setChecked(selected.backgroundOpacity > 0);
+        backgroundToggle.setChecked(selected.backgroundEnabled);
         layoutButton.setMessage(Component.literal(TidalConfig.activeHudLayout));
         saveLayoutButton.setMessage(Component.literal("Save"));
         renameLayoutButton.setMessage(Component.literal("Rename"));
@@ -419,8 +420,8 @@ public final class TidalHudEditorScreen extends Screen {
                 module.scale, module.anchor, module.normalizedPosition,
                 module.normalizedX, module.normalizedY, module.enabled, module.locked,
                 module.surfaceGroupId,
-                module.backgroundColor, module.backgroundOpacity, module.accentColor,
-                module.hudStyle);
+                module.backgroundColor, module.backgroundOpacity, module.backgroundEnabled,
+                module.accentColor, module.hudStyle);
     }
 
     private Map<TidalModule, ElementState> captureSurfaceAppearanceStates() {
@@ -482,6 +483,7 @@ public final class TidalHudEditorScreen extends Screen {
             module.surfaceGroupId = state.surfaceGroupId();
             module.backgroundColor = state.backgroundColor();
             module.backgroundOpacity = state.backgroundOpacity();
+            module.backgroundEnabled = state.backgroundEnabled();
             module.accentColor = state.accentColor();
             module.hudStyle = state.hudStyle();
         }
@@ -531,6 +533,7 @@ public final class TidalHudEditorScreen extends Screen {
                 module.surfaceGroupId = groupId;
                 module.backgroundColor = selected.backgroundColor;
                 module.backgroundOpacity = selected.backgroundOpacity;
+                module.backgroundEnabled = selected.backgroundEnabled;
                 module.accentColor = selected.accentColor;
                 module.hudStyle = selected.hudStyle;
             }
@@ -605,6 +608,7 @@ public final class TidalHudEditorScreen extends Screen {
             if (module.surfaceGroupId != selected.surfaceGroupId) continue;
             module.backgroundColor = selected.backgroundColor;
             module.backgroundOpacity = selected.backgroundOpacity;
+            module.backgroundEnabled = selected.backgroundEnabled;
             module.accentColor = selected.accentColor;
             module.hudStyle = selected.hudStyle;
         }

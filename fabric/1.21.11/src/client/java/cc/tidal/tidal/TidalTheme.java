@@ -76,9 +76,9 @@ final class TidalTheme {
     static int ELEVATED = 0xFF181B24;
     static int INTERACTIVE = 0xFF232836;
     static int HOVER = 0xFF1E222E;
-    static int PRIMARY = 0xFFF3F5F8;
-    static int SECONDARY = 0xFF8D95A5;
-    static int MUTED = 0xFF596070;
+    static int PRIMARY = 0xF2FFFFFF;
+    static int SECONDARY = 0xA6FFFFFF;
+    static int MUTED = 0x80FFFFFF;
     static int DISABLED = 0xFF596070;
     static int BORDER = 0x14FFFFFF;
     static int BORDER_ELEVATED = 0x24FFFFFF;
@@ -101,17 +101,17 @@ final class TidalTheme {
         ELEVATED = useLight ? 0xFFF8FAFC : 0xFF181B24;
         INTERACTIVE = useLight ? 0xFFE9EEF5 : 0xFF232836;
         HOVER = useLight ? 0xFFDEE6F0 : 0xFF1E222E;
-        PRIMARY = useLight ? 0xFF17202D : 0xFFF3F5F8;
-        SECONDARY = useLight ? 0xFF465466 : 0xFF8D95A5;
-        MUTED = useLight ? 0xFF657387 : 0xFF596070;
+        PRIMARY = useLight ? 0xFF17202D : 0xF2FFFFFF;
+        SECONDARY = useLight ? 0xFF465466 : 0xA6FFFFFF;
+        MUTED = useLight ? 0xFF657387 : 0x80FFFFFF;
         DISABLED = useLight ? 0xFF9AA5B4 : 0xFF5C6373;
         BORDER = useLight ? 0xFFD5DDE8 : 0x14FFFFFF;
         BORDER_ELEVATED = useLight ? 0xFFB8C4D3 : 0x24FFFFFF;
-        ACCENT = accent;
-        ACCENT_HOVER = accent == DEFAULT_ACCENT ? DEFAULT_ACCENT_HOVER
-                : mix(accent, 0xFFFFFFFF, useLight ? 0.12f : 0.16f);
-        ACCENT_PRESSED = accent == DEFAULT_ACCENT ? DEFAULT_ACCENT_PRESSED
-                : mix(accent, 0xFF000000, 0.12f);
+        ACCENT = useLight && accent == DEFAULT_ACCENT ? 0xFF3478D4 : accent;
+        ACCENT_HOVER = ACCENT == DEFAULT_ACCENT ? DEFAULT_ACCENT_HOVER
+                : mix(ACCENT, 0xFFFFFFFF, useLight ? 0.12f : 0.16f);
+        ACCENT_PRESSED = ACCENT == DEFAULT_ACCENT ? DEFAULT_ACCENT_PRESSED
+                : mix(ACCENT, 0xFF000000, 0.12f);
         TidalUi.applyThemePalette();
     }
 

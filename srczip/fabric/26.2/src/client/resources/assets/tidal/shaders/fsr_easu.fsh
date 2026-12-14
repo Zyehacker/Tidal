@@ -36,14 +36,14 @@ float AMax3F1(float x, float y, float z) {
 
 // Filtering for a given tap for the scalar.
 void FsrEasuTap(
-        inout float aC,  // Accumulated color, with negative lobe.
+        inout vec3 aC,   // Accumulated color, with negative lobe.
         inout float aW,  // Accumulated weight.
         vec2 off,        // Pixel offset from resolve position to tap.
         vec2 dir,        // Gradient direction.
         vec2 len,        // Length.
         float lob,       // Negative lobe strength.
         float clp,       // Clipping point.
-        float c) {       // Tap color.
+        vec3 c) {        // Tap color.
     // Rotate offset by direction.
     vec2 v;
     v.x = (off.x * (dir.x)) + (off.y * dir.y);
@@ -107,16 +107,18 @@ void FsrEasuSet(
     len += dot(vec2(w), vec2(lenX, lenY));
 }
 
-float sampleLuma(vec2 pos) {
+vec3 sampleRgb(vec2 pos) {
     vec2 uv = pos * (vec2(1.0) / InputSize);
-    return dot(texture(InSampler, uv).rgb, vec3(0.299, 0.587, 0.114));
+    return texture(InSampler, uv).rgb;
+}
+
+float sampleLuma(vec3 color) {
+    return dot(color, vec3(0.299, 0.587, 0.114));
 }
 
 void main() {
-    // Result (RGB; EASU runs on luma but FSR1's reference RGB path applies the
-    // same kernel per channel through the same weights - we run it on luma and
-    // reconstruct the color from the chroma of the bilinear estimate below, as
-    // the FSR1 "reference" CPU path does when outputting RGB).
+    // EASU derives its edge direction from luma, then applies the resulting
+    // reconstruction weights to each color channel.
    //------------------------------------------------------------------------------------------------------------------------------
     // +---+---+
     // | | |
@@ -141,18 +143,30 @@ void main() {
     // e f g h
     // i j k l
     // n o
-    float bL = sampleLuma(fp + vec2( 0.5, -0.5));
-    float cL = sampleLuma(fp + vec2( 1.5, -0.5));
-    float iL = sampleLuma(fp + vec2(-0.5,  1.5));
-    float jL = sampleLuma(fp + vec2( 0.5,  1.5));
-    float fL = sampleLuma(fp + vec2( 0.5,  0.5));
-    float eL = sampleLuma(fp + vec2(-0.5,  0.5));
-    float kL = sampleLuma(fp + vec2( 1.5,  1.5));
-    float lL = sampleLuma(fp + vec2( 2.5,  1.5));
-    float hL = sampleLuma(fp + vec2( 2.5,  0.5));
-    float gL = sampleLuma(fp + vec2( 1.5,  0.5));
-    float oL = sampleLuma(fp + vec2( 1.5,  2.5));
-    float nL = sampleLuma(fp + vec2( 0.5,  2.5));
+    vec3 bC = sampleRgb(fp + vec2( 0.5, -0.5));
+    vec3 cC = sampleRgb(fp + vec2( 1.5, -0.5));
+    vec3 iC = sampleRgb(fp + vec2(-0.5,  1.5));
+    vec3 jC = sampleRgb(fp + vec2( 0.5,  1.5));
+    vec3 fC = sampleRgb(fp + vec2( 0.5,  0.5));
+    vec3 eC = sampleRgb(fp + vec2(-0.5,  0.5));
+    vec3 kC = sampleRgb(fp + vec2( 1.5,  1.5));
+    vec3 lC = sampleRgb(fp + vec2( 2.5,  1.5));
+    vec3 hC = sampleRgb(fp + vec2( 2.5,  0.5));
+    vec3 gC = sampleRgb(fp + vec2( 1.5,  0.5));
+    vec3 oC = sampleRgb(fp + vec2( 1.5,  2.5));
+    vec3 nC = sampleRgb(fp + vec2( 0.5,  2.5));
+    float bL = sampleLuma(bC);
+    float cL = sampleLuma(cC);
+    float iL = sampleLuma(iC);
+    float jL = sampleLuma(jC);
+    float fL = sampleLuma(fC);
+    float eL = sampleLuma(eC);
+    float kL = sampleLuma(kC);
+    float lL = sampleLuma(lC);
+    float hL = sampleLuma(hC);
+    float gL = sampleLuma(gC);
+    float oL = sampleLuma(oC);
+    float nL = sampleLuma(nC);
    //------------------------------------------------------------------------------------------------------------------------------
     // Accumulate for bilinear interpolation.
     vec2 dir = vec2(0.0);
@@ -190,33 +204,27 @@ void main() {
     // e f g h
     // i j k l
     // n o
-    float aC = 0.0;
+    vec3 aC = vec3(0.0);
     float aW = 0.0;
-    FsrEasuTap(aC, aW, vec2( 0.0,-1.0) - pp, dir, len2, lob, clp, bL); // b
-    FsrEasuTap(aC, aW, vec2( 1.0,-1.0) - pp, dir, len2, lob, clp, cL); // c
-    FsrEasuTap(aC, aW, vec2(-1.0, 1.0) - pp, dir, len2, lob, clp, iL); // i
-    FsrEasuTap(aC, aW, vec2( 0.0, 1.0) - pp, dir, len2, lob, clp, jL); // j
-    FsrEasuTap(aC, aW, vec2( 0.0, 0.0) - pp, dir, len2, lob, clp, fL); // f
-    FsrEasuTap(aC, aW, vec2(-1.0, 0.0) - pp, dir, len2, lob, clp, eL); // e
-    FsrEasuTap(aC, aW, vec2( 1.0, 1.0) - pp, dir, len2, lob, clp, kL); // k
-    FsrEasuTap(aC, aW, vec2( 2.0, 1.0) - pp, dir, len2, lob, clp, lL); // l
-    FsrEasuTap(aC, aW, vec2( 2.0, 0.0) - pp, dir, len2, lob, clp, hL); // h
-    FsrEasuTap(aC, aW, vec2( 1.0, 0.0) - pp, dir, len2, lob, clp, gL); // g
-    FsrEasuTap(aC, aW, vec2( 1.0, 2.0) - pp, dir, len2, lob, clp, oL); // o
-    FsrEasuTap(aC, aW, vec2( 0.0, 2.0) - pp, dir, len2, lob, clp, nL); // n
+    FsrEasuTap(aC, aW, vec2( 0.0,-1.0) - pp, dir, len2, lob, clp, bC); // b
+    FsrEasuTap(aC, aW, vec2( 1.0,-1.0) - pp, dir, len2, lob, clp, cC); // c
+    FsrEasuTap(aC, aW, vec2(-1.0, 1.0) - pp, dir, len2, lob, clp, iC); // i
+    FsrEasuTap(aC, aW, vec2( 0.0, 1.0) - pp, dir, len2, lob, clp, jC); // j
+    FsrEasuTap(aC, aW, vec2( 0.0, 0.0) - pp, dir, len2, lob, clp, fC); // f
+    FsrEasuTap(aC, aW, vec2(-1.0, 0.0) - pp, dir, len2, lob, clp, eC); // e
+    FsrEasuTap(aC, aW, vec2( 1.0, 1.0) - pp, dir, len2, lob, clp, kC); // k
+    FsrEasuTap(aC, aW, vec2( 2.0, 1.0) - pp, dir, len2, lob, clp, lC); // l
+    FsrEasuTap(aC, aW, vec2( 2.0, 0.0) - pp, dir, len2, lob, clp, hC); // h
+    FsrEasuTap(aC, aW, vec2( 1.0, 0.0) - pp, dir, len2, lob, clp, gC); // g
+    FsrEasuTap(aC, aW, vec2( 1.0, 2.0) - pp, dir, len2, lob, clp, oC); // o
+    FsrEasuTap(aC, aW, vec2( 0.0, 2.0) - pp, dir, len2, lob, clp, nC); // n
    //------------------------------------------------------------------------------------------------------------------------------
     // Normalize and dering.
-    float pixL = aC / aW;
-    float min1 = min(AMin3F1(fL, gL, jL), kL);
-    float max1 = max(AMax3F1(fL, gL, jL), kL);
-    pixL = clamp(pixL, min1, max1);
-    pixL = clamp(pixL, 0.0, 1.0);
-
-    // Chroma comes from a plain bilinear sample at the same point (luma/chroma
-    // separation is the standard FSR1 output strategy for RGB targets).
-    vec3 bilin = texture(InSampler, texCoord).rgb;
-    float bilinL = dot(bilin, vec3(0.299, 0.587, 0.114));
-    vec3 chroma = bilin - bilinL;
-
-    fragColor = vec4(pixL + chroma, 1.0);
+    vec3 pix = (!isnan(aW) && !isinf(aW) && abs(aW) > 1.0e-8)
+            ? aC / aW : fC;
+    if (any(isnan(pix)) || any(isinf(pix))) pix = fC;
+    vec3 minColor = min(min(fC, gC), min(jC, kC));
+    vec3 maxColor = max(max(fC, gC), max(jC, kC));
+    pix = clamp(pix, minColor, maxColor);
+    fragColor = vec4(clamp(pix, vec3(0.0), vec3(1.0)), 1.0);
 }

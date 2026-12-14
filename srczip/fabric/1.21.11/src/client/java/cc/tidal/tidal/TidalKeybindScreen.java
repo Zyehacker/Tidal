@@ -11,7 +11,6 @@
 
 package cc.tidal.tidal;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
@@ -54,8 +53,7 @@ final class TidalKeybindScreen extends Screen {
         });
         addRenderableWidget(new TidalUi.ActionButton(24, height - 38, 176, 26,
                 "Restore module defaults", TidalUi.ActionButton.Style.CONTROL, () -> {
-            for (TidalModule module : TidalModules.all()) module.keyCode = 0;
-            TidalConfig.save();
+            TidalKeybinds.resetDefaults();
             layoutRows();
         }));
         addRenderableWidget(new TidalUi.ActionButton(width - 112, height - 38, 88, 26,
@@ -121,30 +119,12 @@ final class TidalKeybindScreen extends Screen {
     }
 
     private String bindingLabel(TidalModule module) {
-        int key = module.keyCode;
-        String name = key == 0 ? "Unbound" : key < 0
-                ? "Mouse " + (-key) : InputConstants.Type.KEYSYM.getOrCreate(key)
-                .getDisplayName().getString();
-        String conflict = key == 0 ? "" : TidalModules.all().stream()
-                .filter(other -> other != module && other.implemented && other.keyCode == key)
-                .map(other -> " · Conflict: " + other.name)
-                .findFirst().orElse("");
-        if (key != 0 && conflict.isEmpty()) {
-            net.minecraft.client.KeyMapping drawer =
-                    net.minecraft.client.KeyMapping.get("key.tidal.open_drawer");
-            net.minecraft.client.KeyMapping editor =
-                    net.minecraft.client.KeyMapping.get("key.tidal.open_hud_editor");
-            if (drawer != null && ((cc.tidal.tidal.mixin.KeyMappingAccessor) drawer)
-                    .tidal$getKey().getValue() == key) {
-                conflict = " · Conflict: Open Tidal menu";
-            } else if (editor != null && ((cc.tidal.tidal.mixin.KeyMappingAccessor) editor)
-                    .tidal$getKey().getValue() == key) {
-                conflict = " · Conflict: Open HUD editor";
-            }
-        }
+        String conflict = TidalKeybinds.conflict(module);
         return TidalUi.fitText(font,
-                TidalUi.displayName(module.group) + " · " + module.name + "    " + name
-                        + conflict, Math.max(1, width - 58));
+                TidalUi.displayName(module.group) + " · " + module.name + "    "
+                        + TidalKeybinds.displayName(module.keyCode)
+                        + (conflict.isEmpty() ? "" : " · " + conflict),
+                Math.max(1, width - 58));
     }
 
     @Override
@@ -163,10 +143,9 @@ final class TidalKeybindScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (binding != null) {
-            binding.keyCode = event.key() == GLFW.GLFW_KEY_ESCAPE
-                    || event.key() == GLFW.GLFW_KEY_BACKSPACE ? 0 : event.key();
+            TidalKeybinds.setKeyCode(binding, event.key() == GLFW.GLFW_KEY_ESCAPE
+                    || event.key() == GLFW.GLFW_KEY_BACKSPACE ? 0 : event.key());
             binding = null;
-            TidalConfig.save();
             layoutRows();
             return true;
         }
@@ -179,12 +158,18 @@ final class TidalKeybindScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (binding != null) {
+            TidalKeybinds.setKeyCode(binding, -(event.button() + 1));
+            binding = null;
+            layoutRows();
+            return true;
+        }
         if (event.button() == 1) {
             for (int i = 0; i < rows.size(); i++) {
                 if (rows.get(i).visible && rows.get(i).isMouseOver(event.x(), event.y())) {
-                    modules.get(i).keyCode = 0;
+                    TidalKeybinds.setKeyCode(modules.get(i), 0);
                     if (binding == modules.get(i)) binding = null;
-                    TidalConfig.save();
+                    TidalSounds.playClick("TidalKeybindScreen.clear");
                     layoutRows();
                     return true;
                 }

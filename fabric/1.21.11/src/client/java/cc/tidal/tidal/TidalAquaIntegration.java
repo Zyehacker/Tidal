@@ -17,6 +17,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.CharBuffer;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -34,6 +41,7 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.List;
@@ -42,7 +50,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 public final class TidalAquaIntegration implements AutoCloseable {
     public static final int SCHEMA_VERSION = 1;
@@ -50,21 +64,23 @@ public final class TidalAquaIntegration implements AutoCloseable {
     public static final String NOTIFICATIONS_FILE_NAME = "notifications.jsonl";
     public static final String ACKNOWLEDGEMENTS_FILE_NAME = "notifications-ack.json";
     public static final String SESSION_FILE_NAME = "session.json";
-    public static final String SESSION_REQUEST_FILE_NAME = "session-request.json";
     private static final System.Logger LOGGER =
             System.getLogger(TidalAquaIntegration.class.getName());
     private static final long MAX_PROFILE_BYTES = 64 * 1024;
     private static final long MAX_EVENTS_BYTES = 256 * 1024;
     private static final long MAX_SESSION_BYTES = 16 * 1024;
-    private static final long SESSION_REFRESH_INTERVAL_MS = 60_000L;
+    private static final URI AUTH_ENDPOINT = URI.create(
+            "https://utdljwcrvilnytizejyv.supabase.co/auth/v1/token");
+    static final String EMAIL_NOT_CONFIRMED_MESSAGE =
+            "Confirm your email in the Aqua launcher first, then sign in again.";
+    private static final String PUBLISHABLE_KEY =
+            "sb_publishable_SHgVkrj7rdJsfEUGFHd9NA_UBOaibKZ";
     private static final Path DIRECTORY = applicationDataDirectory()
             .resolve("AquaClient").resolve("Tidal").resolve("bridge-v1");
     private static final Path PROFILE_FILE = DIRECTORY.resolve(PROFILE_FILE_NAME);
     private static final Path EVENTS_FILE = DIRECTORY.resolve(NOTIFICATIONS_FILE_NAME);
     private static final Path ACK_FILE = DIRECTORY.resolve(ACKNOWLEDGEMENTS_FILE_NAME);
     private static final Path SESSION_FILE = DIRECTORY.resolve(SESSION_FILE_NAME);
-    private static final Path SESSION_REQUEST_FILE =
-            DIRECTORY.resolve(SESSION_REQUEST_FILE_NAME);
 
     public static Path contractDirectory() {
         return DIRECTORY;
@@ -75,8 +91,6 @@ public final class TidalAquaIntegration implements AutoCloseable {
                                   long expiresAt, String signature) {}
     public record CapeMetadata(String assetId, String assetHash,
                                CapeEntitlement entitlement) {}
-    public record IdentityAssertion(UUID accountUuid, String status, String aquaUsername,
-                                    long issuedAt, long expiresAt, String signature) {}
     public static final class SupabaseSession {
         private final String accessToken;
         private final long expiresAt;
@@ -99,20 +113,19 @@ public final class TidalAquaIntegration implements AutoCloseable {
             return "SupabaseSession[redacted]";
         }
     }
+    public record SignInResult(String message, long retryAfterSeconds, String username) {
+        public boolean succeeded() {
+            return username != null;
+        }
+    }
 
     public record ProfileState(int schemaVersion, long updatedAt, UUID accountUuid,
-                               String profileName, SkinMetadata skin, CapeMetadata cape,
-                               IdentityAssertion identityAssertion) {}
+                               String profileName, SkinMetadata skin, CapeMetadata cape) {}
     public record NotificationEvent(UUID eventId, String type, UUID accountUuid,
                                    String title, String message, long createdAt) {}
 
     public enum AccountStatus {
-        CONNECTED, NOT_SIGNED_IN, SESSION_EXPIRED, CONNECTION_UNAVAILABLE
-    }
-
-    @FunctionalInterface
-    public interface IdentityAssertionVerifier {
-        boolean verifySignature(IdentityAssertion assertion);
+        CONNECTED, NOT_SIGNED_IN, SESSION_EXPIRED, CONNECTION_UNAVAILABLE, OFFLINE_ACCOUNT
     }
 
     @FunctionalInterface
@@ -122,16 +135,31 @@ public final class TidalAquaIntegration implements AutoCloseable {
 
     private static final CapeEntitlementVerifier DENY_CAPES =
             (entitlement, account, now) -> false;
-    // No backend-issued public key is provisioned yet; unsigned/local assertions never authenticate.
-    private static final IdentityAssertionVerifier DENY_IDENTITY_ASSERTIONS = assertion -> false;
 
     private final ConcurrentLinkedQueue<NotificationEvent> pending = new ConcurrentLinkedQueue<>();
     private final Set<UUID> queuedIds = new java.util.HashSet<>();
     private final Set<UUID> acknowledgedIds = new java.util.LinkedHashSet<>();
+    private final CopyOnWriteArrayList<Runnable> sessionChangeListeners =
+            new CopyOnWriteArrayList<>();
     private volatile ProfileState profile;
     private volatile SupabaseSession supabaseSession;
-    private volatile Runnable sessionChangeListener = () -> {};
-    private final AtomicLong lastSessionRefreshRequest = new AtomicLong();
+    private volatile Runnable sessionChangeListener;
+    private volatile boolean sawExpiredSession;
+    private volatile String refreshToken;
+    private final AtomicLong sessionGeneration = new AtomicLong();
+    private final AtomicBoolean refreshInFlight = new AtomicBoolean();
+    private final AtomicLong refreshRetryAtMillis = new AtomicLong();
+    private final AtomicLong refreshBackoffMillis = new AtomicLong(5_000L);
+    private volatile String authenticatedName;
+    private final ScheduledExecutorService authExecutor =
+            Executors.newSingleThreadScheduledExecutor(task -> {
+                Thread thread = new Thread(task, "Tidal-Aqua-Auth");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private final HttpClient authHttp = HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(5))
+            .build();
     private volatile boolean closed;
     private WatchService watchService;
     private Thread watcherThread;
@@ -162,6 +190,8 @@ public final class TidalAquaIntegration implements AutoCloseable {
                     "Tidal-Aqua-Bridge");
             integration.watcherThread.setDaemon(true);
             integration.watcherThread.start();
+            integration.authExecutor.scheduleWithFixedDelay(
+                    integration::refreshStoredSession, 5, 20, TimeUnit.SECONDS);
         } catch (IOException exception) {
             LOGGER.log(System.Logger.Level.WARNING,
                     "Aqua Client integration could not start", exception);
@@ -194,52 +224,128 @@ public final class TidalAquaIntegration implements AutoCloseable {
     }
 
     public void setSessionChangeListener(Runnable listener) {
-        sessionChangeListener = listener == null ? () -> {} : listener;
+        Runnable previous = sessionChangeListener;
+        if (previous != null) sessionChangeListeners.remove(previous);
+        sessionChangeListener = listener;
+        if (listener != null) sessionChangeListeners.addIfAbsent(listener);
+    }
+
+    public void addSessionChangeListener(Runnable listener) {
+        if (listener != null) sessionChangeListeners.addIfAbsent(listener);
+    }
+
+    public void removeSessionChangeListener(Runnable listener) {
+        if (listener != null) sessionChangeListeners.remove(listener);
     }
 
     public void requestSupabaseSessionRefresh() {
-        long now = System.currentTimeMillis();
-        long previous = lastSessionRefreshRequest.get();
-        if (now - previous < SESSION_REFRESH_INTERVAL_MS
-                || !lastSessionRefreshRequest.compareAndSet(previous, now)) return;
-        JsonObject request = new JsonObject();
-        request.addProperty("schemaVersion", 1);
-        request.addProperty("requestId", UUID.randomUUID().toString());
-        request.addProperty("requestedAt", now);
+        refreshStoredSession();
+    }
+
+    public void authenticate(String email, char[] password,
+                             Consumer<SignInResult> completion) {
+        long generation = sessionGeneration.incrementAndGet();
         try {
-            writeAtomically(SESSION_REQUEST_FILE,
-                    request.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            authExecutor.execute(() -> {
+                SensitiveBody body = null;
+                byte[] payload = null;
+                try {
+                    body = passwordPayload(email, password);
+                    payload = body.copy();
+                    HttpRequest request = HttpRequest.newBuilder(
+                                    URI.create(AUTH_ENDPOINT + "?grant_type=password"))
+                            .timeout(java.time.Duration.ofSeconds(10))
+                            .header("apikey", PUBLISHABLE_KEY)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
+                            .build();
+                    HttpResponse<String> response = authHttp.send(request,
+                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    if (response.statusCode() == 429) {
+                        complete(completion, new SignInResult("Rate limited",
+                                retryAfter(response), null));
+                        return;
+                    }
+                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                        String error = response.body().toLowerCase(Locale.ROOT);
+                        String message = isEmailNotConfirmed(response.body())
+                                ? EMAIL_NOT_CONFIRMED_MESSAGE
+                                : error.contains("invalid login credentials")
+                                || error.contains("invalid_credentials")
+                                || error.contains("invalid_grant")
+                                ? "Incorrect email or password"
+                                : "Aqua sign-in is unavailable right now.";
+                        complete(completion, new SignInResult(message, 0, null));
+                        return;
+                    }
+                    JsonObject session =
+                            JsonParser.parseString(response.body()).getAsJsonObject();
+                    JsonObject user = optionalObject(session, "user");
+                    String access = text(session, "access_token", 8192);
+                    String refresh = text(session, "refresh_token", 8192);
+                    long expiresAt = System.currentTimeMillis()
+                            + Math.max(60, number(session, "expires_in")) * 1000L;
+                    String username = username(user, email);
+                    if (generation != sessionGeneration.get() || closed) return;
+                    persistRefreshToken(refresh);
+                    refreshToken = refresh;
+                    authenticatedName = username;
+                    sawExpiredSession = false;
+                    resetRefreshBackoff();
+                    replaceSupabaseSession(new SupabaseSession(access, expiresAt));
+                    complete(completion, new SignInResult("", 0, username));
+                } catch (BackendAuthException exception) {
+                    complete(completion, new SignInResult(
+                            "Aqua sign-in is unavailable right now.", 0, null));
+                } catch (IOException exception) {
+                    complete(completion, new SignInResult(
+                            "No connection. Check your internet and retry.", 0, null));
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    complete(completion, new SignInResult(
+                            "Aqua sign-in is unavailable right now.", 0, null));
+                } catch (RuntimeException exception) {
+                    complete(completion, new SignInResult(
+                            "Aqua sign-in is unavailable right now.", 0, null));
+                } finally {
+                    Arrays.fill(password, '\0');
+                    if (payload != null) Arrays.fill(payload, (byte) 0);
+                    if (body != null) body.wipe();
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException exception) {
+            Arrays.fill(password, '\0');
+            complete(completion, new SignInResult(
+                    "Aqua sign-in is unavailable right now.", 0, null));
+        }
+    }
+
+    public void signOutLocally() {
+        sessionGeneration.incrementAndGet();
+        refreshToken = null;
+        authenticatedName = null;
+        sawExpiredSession = false;
+        replaceSupabaseSession(null);
+        try {
+            Files.deleteIfExists(SESSION_FILE);
         } catch (IOException exception) {
-            LOGGER.log(System.Logger.Level.WARNING,
-                    "Could not request an Aqua session refresh");
+            LOGGER.log(System.Logger.Level.WARNING, "Could not clear the Aqua session");
         }
     }
 
     public AccountStatus accountStatus() {
-        ProfileState current = profile;
-        if (current == null) return AccountStatus.CONNECTION_UNAVAILABLE;
-        IdentityAssertion assertion = current.identityAssertion();
-        if (assertion == null || !DENY_IDENTITY_ASSERTIONS.verifySignature(assertion)) {
-            return AccountStatus.CONNECTION_UNAVAILABLE;
-        }
-        long now = System.currentTimeMillis();
-        if (!assertion.accountUuid().equals(current.accountUuid())
-                || assertion.issuedAt() > now
-                || assertion.expiresAt() <= assertion.issuedAt()
-                || assertion.expiresAt() - assertion.issuedAt() > 600_000L) {
-            return AccountStatus.CONNECTION_UNAVAILABLE;
-        }
-        if (assertion.status().equals("SIGNED_OUT")) return AccountStatus.NOT_SIGNED_IN;
-        if (!assertion.status().equals("SIGNED_IN") || assertion.aquaUsername().isBlank()) {
-            return AccountStatus.CONNECTION_UNAVAILABLE;
-        }
-        return assertion.expiresAt() <= System.currentTimeMillis()
-                ? AccountStatus.SESSION_EXPIRED : AccountStatus.CONNECTED;
+        return accountStatus(false);
+    }
+
+    public AccountStatus accountStatus(boolean minecraftOffline) {
+        if (minecraftOffline) return AccountStatus.OFFLINE_ACCOUNT;
+        if (supabaseSession() != null) return AccountStatus.CONNECTED;
+        if (sawExpiredSession) return AccountStatus.SESSION_EXPIRED;
+        return AccountStatus.NOT_SIGNED_IN;
     }
 
     public String authenticatedUsername() {
-        return accountStatus() == AccountStatus.CONNECTED
-                ? profile.identityAssertion().aquaUsername() : null;
+        return supabaseSession() == null ? null : authenticatedName;
     }
 
     public boolean hasVerifiedCape(ProfileState state, long nowMillis) {
@@ -324,9 +430,7 @@ public final class TidalAquaIntegration implements AutoCloseable {
             }
             SkinMetadata skin = parseSkin(optionalObject(root, "skin"));
             CapeMetadata cape = parseCape(optionalObject(root, "cape"));
-            IdentityAssertion assertion =
-                    parseIdentityAssertion(optionalObject(root, "identityAssertion"));
-            profile = new ProfileState(SCHEMA_VERSION, updatedAt, account, name, skin, cape, assertion);
+            profile = new ProfileState(SCHEMA_VERSION, updatedAt, account, name, skin, cape);
         } catch (RuntimeException exception) {
             profile = null;
             LOGGER.log(System.Logger.Level.WARNING, "Invalid Aqua profile contract was rejected");
@@ -337,31 +441,120 @@ public final class TidalAquaIntegration implements AutoCloseable {
         try {
             if (!Files.isRegularFile(SESSION_FILE, LinkOption.NOFOLLOW_LINKS)
                     || Files.size(SESSION_FILE) > MAX_SESSION_BYTES) {
+                refreshToken = null;
+                sawExpiredSession = false;
                 replaceSupabaseSession(null);
                 return;
             }
             securePrivatePermissions(SESSION_FILE, false);
             JsonObject root =
                     JsonParser.parseString(Files.readString(SESSION_FILE)).getAsJsonObject();
-            long now = System.currentTimeMillis();
-            if (integer(root, "schemaVersion") != 1) {
+            if (integer(root, "schemaVersion") != 2) {
+                Files.deleteIfExists(SESSION_FILE);
+                refreshToken = null;
+                sawExpiredSession = false;
                 replaceSupabaseSession(null);
                 return;
             }
-            String token = text(root, "accessToken", 8192);
-            long expiresAt = number(root, "expiresAt");
-            if (!token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")
-                    || expiresAt <= now + 15_000L
-                    || expiresAt > now + 4_000_000L) {
+            String token = text(root, "refreshToken", 8192);
+            if (!token.matches("[A-Za-z0-9_-]+")) {
+                Files.deleteIfExists(SESSION_FILE);
+                refreshToken = null;
                 replaceSupabaseSession(null);
                 return;
             }
-            replaceSupabaseSession(new SupabaseSession(token, expiresAt));
+            refreshToken = token;
+            requestSupabaseSessionRefresh();
         } catch (IOException | RuntimeException exception) {
+            sawExpiredSession = false;
+            refreshToken = null;
             replaceSupabaseSession(null);
             LOGGER.log(System.Logger.Level.WARNING,
-                    "Invalid Aqua session handoff was rejected");
+                    "Invalid Aqua session was rejected");
         }
+    }
+
+    private void refreshStoredSession() {
+        String currentRefreshToken = refreshToken;
+        long now = System.currentTimeMillis();
+        SupabaseSession currentSession = supabaseSession;
+        if (closed || currentRefreshToken == null
+                || currentSession != null
+                && currentSession.expiresAt() > now + 60_000L
+                || now < refreshRetryAtMillis.get()
+                || !refreshInFlight.compareAndSet(false, true)) return;
+        try {
+            authExecutor.execute(() -> {
+                long generation = sessionGeneration.get();
+                try {
+                    JsonObject payload = new JsonObject();
+                    payload.addProperty("refresh_token", currentRefreshToken);
+                    HttpRequest request = HttpRequest.newBuilder(
+                                    URI.create(AUTH_ENDPOINT + "?grant_type=refresh_token"))
+                            .timeout(java.time.Duration.ofSeconds(10))
+                            .header("apikey", PUBLISHABLE_KEY)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(payload.toString(),
+                                    StandardCharsets.UTF_8))
+                            .build();
+                    HttpResponse<String> response = authHttp.send(request,
+                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    if (generation != sessionGeneration.get() || closed) return;
+                    if (response.statusCode() == 400 || response.statusCode() == 401) {
+                        sawExpiredSession = true;
+                        refreshToken = null;
+                        authenticatedName = null;
+                        replaceSupabaseSession(null);
+                        Files.deleteIfExists(SESSION_FILE);
+                        return;
+                    }
+                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                        backOffRefresh();
+                        return;
+                    }
+                    JsonObject body = JsonParser.parseString(response.body()).getAsJsonObject();
+                    String access = text(body, "access_token", 8192);
+                    String nextRefresh = text(body, "refresh_token", 8192);
+                    long expiresAt = System.currentTimeMillis()
+                            + Math.max(60, number(body, "expires_in")) * 1000L;
+                    persistRefreshToken(nextRefresh);
+                    refreshToken = nextRefresh;
+                    JsonObject user = optionalObject(body, "user");
+                    authenticatedName = username(user, userEmail(user));
+                    sawExpiredSession = false;
+                    resetRefreshBackoff();
+                    replaceSupabaseSession(new SupabaseSession(access, expiresAt));
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (IOException | RuntimeException exception) {
+                    backOffRefresh();
+                    LOGGER.log(System.Logger.Level.DEBUG,
+                            "Aqua session refresh did not complete");
+                } finally {
+                    refreshInFlight.set(false);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException exception) {
+            refreshInFlight.set(false);
+        }
+    }
+
+    private void backOffRefresh() {
+        long delay = refreshBackoffMillis.getAndUpdate(
+                previous -> Math.min(300_000L, previous * 2));
+        refreshRetryAtMillis.set(System.currentTimeMillis() + delay);
+    }
+
+    private void resetRefreshBackoff() {
+        refreshBackoffMillis.set(5_000L);
+        refreshRetryAtMillis.set(0L);
+    }
+
+    private void persistRefreshToken(String refresh) throws IOException {
+        JsonObject stored = new JsonObject();
+        stored.addProperty("schemaVersion", 2);
+        stored.addProperty("refreshToken", refresh);
+        writeAtomically(SESSION_FILE, stored.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private void replaceSupabaseSession(SupabaseSession replacement) {
@@ -371,11 +564,13 @@ public final class TidalAquaIntegration implements AutoCloseable {
                 && current.expiresAt() == replacement.expiresAt()) return;
         if (current == null && replacement == null) return;
         supabaseSession = replacement;
-        try {
-            sessionChangeListener.run();
-        } catch (RuntimeException exception) {
-            LOGGER.log(System.Logger.Level.WARNING,
-                    "Aqua session change handler failed");
+        for (Runnable listener : sessionChangeListeners) {
+            try {
+                listener.run();
+            } catch (RuntimeException exception) {
+                LOGGER.log(System.Logger.Level.WARNING,
+                        "Aqua session change handler failed");
+            }
         }
     }
 
@@ -462,31 +657,28 @@ public final class TidalAquaIntegration implements AutoCloseable {
                 hash(text(json, "assetHash", 64)), entitlement);
     }
 
-    private static IdentityAssertion parseIdentityAssertion(JsonObject json) {
-        if (json == null) return null;
-        UUID account = UUID.fromString(text(json, "accountUuid", 36));
-        String status = text(json, "status", 16);
-        if (!status.equals("SIGNED_IN") && !status.equals("SIGNED_OUT")) {
-            throw new IllegalArgumentException("Invalid Aqua session status");
-        }
-        String username = status.equals("SIGNED_IN")
-                ? text(json, "aquaUsername", 32) : "";
-        if (status.equals("SIGNED_IN") && username.isBlank()) {
-            throw new IllegalArgumentException("Invalid Aqua username");
-        }
-        long issuedAt = number(json, "issuedAt");
-        long expiresAt = number(json, "expiresAt");
-        String signature = text(json, "signature", 256);
-        if (Base64.getDecoder().decode(signature).length != 64 || expiresAt <= issuedAt
-                || expiresAt - issuedAt > 600_000L) {
-            throw new IllegalArgumentException("Invalid Aqua identity assertion");
-        }
-        return new IdentityAssertion(account, status, username, issuedAt, expiresAt, signature);
-    }
-
     private static JsonObject optionalObject(JsonObject parent, String key) {
         JsonElement element = parent.get(key);
         return element == null || element.isJsonNull() ? null : element.getAsJsonObject();
+    }
+
+    private static boolean isEmailNotConfirmed(String responseBody) {
+        try {
+            JsonElement parsed = JsonParser.parseString(responseBody);
+            if (!parsed.isJsonObject()) return false;
+            JsonObject error = parsed.getAsJsonObject();
+            return hasErrorCode(error, "error_code")
+                    || hasErrorCode(error, "error");
+        } catch (com.google.gson.JsonParseException exception) {
+            return false;
+        }
+    }
+
+    private static boolean hasErrorCode(JsonObject error, String field) {
+        JsonElement value = error.get(field);
+        return value != null && value.isJsonPrimitive()
+                && value.getAsJsonPrimitive().isString()
+                && "email_not_confirmed".equals(value.getAsString());
     }
 
     private static String text(JsonObject object, String key, int maxLength) {
@@ -528,6 +720,87 @@ public final class TidalAquaIntegration implements AutoCloseable {
         return cleaned.toString().trim();
     }
 
+    private static SensitiveBody passwordPayload(String email, char[] password) {
+        SensitiveBody body = new SensitiveBody();
+        body.writeBytes("{\"email\":".getBytes(StandardCharsets.UTF_8));
+        appendJsonString(body, email);
+        body.writeBytes(",\"password\":".getBytes(StandardCharsets.UTF_8));
+        appendJsonString(body, CharBuffer.wrap(password));
+        body.write('}');
+        return body;
+    }
+
+    private static void appendJsonString(SensitiveBody body, CharSequence value) {
+        body.write('"');
+        for (int i = 0; i < value.length(); i++) {
+            char current = value.charAt(i);
+            if (current == '"' || current == '\\') {
+                body.write('\\');
+                body.write(current);
+            } else if (current < 0x20) {
+                String escaped = String.format(Locale.ROOT, "\\u%04x", (int) current);
+                body.writeBytes(escaped.getBytes(StandardCharsets.US_ASCII));
+            } else if (Character.isHighSurrogate(current) && i + 1 < value.length()
+                    && Character.isLowSurrogate(value.charAt(i + 1))) {
+                appendUtf8(body, Character.toCodePoint(current, value.charAt(++i)));
+            } else {
+                appendUtf8(body, current);
+            }
+        }
+        body.write('"');
+    }
+
+    private static void appendUtf8(SensitiveBody body, int codePoint) {
+        if (codePoint <= 0x7F) {
+            body.write(codePoint);
+        } else if (codePoint <= 0x7FF) {
+            body.write(0xC0 | codePoint >> 6);
+            body.write(0x80 | codePoint & 0x3F);
+        } else if (codePoint <= 0xFFFF) {
+            body.write(0xE0 | codePoint >> 12);
+            body.write(0x80 | codePoint >> 6 & 0x3F);
+            body.write(0x80 | codePoint & 0x3F);
+        } else {
+            body.write(0xF0 | codePoint >> 18);
+            body.write(0x80 | codePoint >> 12 & 0x3F);
+            body.write(0x80 | codePoint >> 6 & 0x3F);
+            body.write(0x80 | codePoint & 0x3F);
+        }
+    }
+
+    private static String username(JsonObject user, String email) {
+        JsonObject metadata = user == null ? null : optionalObject(user, "user_metadata");
+        if (metadata != null) {
+            for (String key : List.of("username", "display_name", "full_name")) {
+                JsonElement name = metadata.get(key);
+                if (name != null && name.isJsonPrimitive()) {
+                    String value = cleanText(name.getAsString(), 32);
+                    if (!value.isBlank()) return value;
+                }
+            }
+        }
+        return email;
+    }
+
+    private static String userEmail(JsonObject user) {
+        JsonElement email = user == null ? null : user.get("email");
+        return email != null && email.isJsonPrimitive()
+                ? cleanText(email.getAsString(), 320) : "";
+    }
+
+    private static long retryAfter(HttpResponse<?> response) {
+        try {
+            return Math.max(1, Math.min(3600,
+                    Long.parseLong(response.headers().firstValue("Retry-After").orElse("60"))));
+        } catch (NumberFormatException exception) {
+            return 60;
+        }
+    }
+
+    private static void complete(Consumer<SignInResult> completion, SignInResult result) {
+        if (completion != null) completion.accept(result);
+    }
+
     private static Path applicationDataDirectory() {
         String appData = System.getenv("APPDATA");
         return appData == null || appData.isBlank()
@@ -551,6 +824,19 @@ public final class TidalAquaIntegration implements AutoCloseable {
             Files.deleteIfExists(temporary);
         }
     }
+
+    private static final class SensitiveBody extends ByteArrayOutputStream {
+        byte[] copy() {
+            return Arrays.copyOf(buf, count);
+        }
+
+        void wipe() {
+            Arrays.fill(buf, (byte) 0);
+            reset();
+        }
+    }
+
+    private static final class BackendAuthException extends IOException {}
 
     private static void securePrivatePermissions(Path path, boolean directory)
             throws IOException {
@@ -585,7 +871,11 @@ public final class TidalAquaIntegration implements AutoCloseable {
     public void close() {
         closed = true;
         supabaseSession = null;
-        sessionChangeListener = () -> {};
+        refreshToken = null;
+        authenticatedName = null;
+        authExecutor.shutdownNow();
+        sessionChangeListeners.clear();
+        sessionChangeListener = null;
         if (watchService != null) {
             try {
                 watchService.close();

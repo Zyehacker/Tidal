@@ -12,6 +12,7 @@
 package cc.tidal.tidal;
 
 import java.util.Set;
+import net.minecraft.client.Minecraft;
 
 public final class TidalModule {
     public enum Status {
@@ -40,11 +41,23 @@ public final class TidalModule {
         HUD, COMBAT, PLAYER, WORLD, PERFORMANCE, MOVEMENT, VISUAL, INVENTORY, CONVENIENCE
     }
 
+    public enum Category {
+        COSMETICS("Cosmetics"), PVP("PvP"), QOL("QoL");
+
+        public final String label;
+
+        Category(String label) {
+            this.label = label;
+        }
+    }
+
     public final String id;
     public final String name;
     public final String description;
     public final Group group;
+    public final Category category;
     public final boolean implemented;
+    public final boolean serverRestricted;
     public final Status status;
     public boolean enabled;
     public boolean favorite;
@@ -69,6 +82,10 @@ public final class TidalModule {
     private static final Set<String> PARTIAL_FEATURES = Set.of(
             "armor_status", "armor_durability", "hunger", "saturation",
             "potion_effects");
+    private static final Set<String> SERVER_RESTRICTED_FEATURES = Set.of(
+            "combo_counter", "last_hit_reach", "hitbox_display", "trajectory_preview",
+            "freelook", "totem_pop_counter", "cooldown_timers",
+            "armor_durability_warning");
 
     TidalModule(String id, String name, Group group, boolean implemented) {
         this.id = id;
@@ -78,6 +95,9 @@ public final class TidalModule {
             case "frame_time" -> "Shows frame time.";
             case "ping" -> "Shows server ping.";
             case "memory_usage" -> "Shows used and maximum Java heap memory.";
+            case "now_playing" -> "Shows media playing on this device.";
+            case "lyrics" -> "Shows synchronized lyrics for the current media session.";
+            case "username_effects" -> "Applies equipped Tidal name effects to nearby players.";
             case "fullbright" -> "Brightens the world.";
             case "ddrop_beam" -> "Shows rarity-colored beams above dropped items.";
             case "custom_crosshair" -> "Replaces the vanilla crosshair.";
@@ -86,7 +106,6 @@ public final class TidalModule {
             case "resource_pack_display" -> "Shows the names of currently selected resource packs.";
             case "player_count" -> "Shows the number of online players reported by the server.";
             case "session_timer" -> "Shows elapsed time in the current world session.";
-            case "playtime_tracker" -> "Planned.";
             case "coordinates" -> "Shows the player's current X, Y, and Z position.";
             case "direction" -> "Shows the cardinal direction the player is facing.";
             case "yaw_pitch" -> "Shows the player's camera yaw and pitch.";
@@ -105,6 +124,8 @@ public final class TidalModule {
             case "xp_level" -> "Shows XP level and progress.";
             case "armor_status" -> "Shows the player's total equipped armor points.";
             case "armor_durability" -> "Shows the lowest remaining durability among worn armor pieces.";
+            case "armor_durability_warning" ->
+                    "Warns when an equipped armor piece reaches the configured durability threshold.";
             case "potion_effects" -> "Shows the number of active status effects.";
             case "potion_timers" -> "Shows active effects and remaining time.";
             case "held_item" -> "Shows the selected hotbar item and stack count.";
@@ -113,59 +134,34 @@ public final class TidalModule {
             case "arrow_counter" -> "Counts arrows, spectral arrows, and tipped arrows in inventory.";
             case "ender_pearl_counter" -> "Counts ender pearls in the player's inventory.";
             case "golden_apple_counter" -> "Counts regular and enchanted golden apples in inventory.";
-            case "inventory_preview" -> "Planned.";
-            case "item_counter" -> "Planned.";
-            case "entity_counter" -> "Planned.";
-            case "fps_graph" -> "Planned.";
             case "cps" -> "Shows left and right clicks per second.";
             case "keystrokes" -> "Shows movement keys and mouse buttons.";
-            case "mouse_buttons" -> "Planned.";
-            case "mouse_trail" -> "Planned.";
-            case "combo_counter" -> "Planned.";
-            case "last_hit_reach" -> "Planned.";
-            case "block_placement_counter" -> "Planned.";
-            case "jump_reset_indicator" -> "Planned.";
             case "toggle_sprint" -> "Holds sprint while enabled.";
             case "toggle_sneak" -> "Holds the sneak input while enabled.";
             case "zoom" -> "Narrows the camera view while enabled.";
-            case "custom_zoom" -> "Planned.";
-            case "fov_adjustment" -> "Planned.";
-            case "freelook" -> "Planned.";
-            case "perspective_toggle" -> "Planned.";
-            case "auto_jump_toggle" -> "Planned.";
-            case "sprint_key_customization" -> "Planned.";
-            case "input_display_settings" -> "Planned.";
-            case "crosshair_color" -> "Planned.";
-            case "crosshair_size" -> "Planned.";
-            case "crosshair_gap_thickness" -> "Planned.";
-            case "camera_shake" -> "Planned.";
-            case "hand_animations" -> "Planned.";
-            case "weather_visibility" -> "Planned.";
-            case "particle_density" -> "Planned.";
-            case "inventory_sorting" -> "Planned.";
-            case "item_reference" -> "Planned.";
-            case "recipe_lookup" -> "Planned.";
-            case "item_usage_lookup" -> "Planned.";
-            case "shulker_preview" -> "Planned.";
-            case "container_search" -> "Planned.";
-            case "durability_warnings" -> "Planned.";
-            case "potion_reminder" -> "Planned.";
-            case "copy_coordinates" -> "Planned.";
-            case "server_information" -> "Planned.";
-            case "screenshot_manager" -> "Planned.";
-            case "screenshot_folder" -> "Planned.";
-            case "session_statistics" -> "Planned.";
-            case "mod_list_search" -> "Planned.";
-            case "keybind_manager" -> "Planned.";
-            case "configuration_profiles" -> "Planned.";
             case "hud_layout_profiles" -> "Manage layout presets in the HUD editor.";
-            case "reset_settings" -> "Planned.";
-            case "crash_log_viewer" -> "Planned.";
-            default -> "Planned.";
+            default -> "";
         };
         this.group = group;
+        this.category = switch (id) {
+            case "combo_counter", "last_hit_reach", "hitbox_display", "trajectory_preview",
+                    "totem_pop_counter", "cooldown_timers", "armor_durability_warning" ->
+                    Category.PVP;
+            default -> switch (group) {
+                case VISUAL -> Category.COSMETICS;
+                case COMBAT -> Category.PVP;
+                default -> Category.QOL;
+            };
+        };
         this.implemented = implemented;
+        this.serverRestricted = SERVER_RESTRICTED_FEATURES.contains(id);
         this.status = !implemented ? Status.PLANNED
                 : PARTIAL_FEATURES.contains(id) ? Status.PARTIAL : Status.IMPLEMENTED;
+    }
+
+    public boolean blockedByServerSafeMode() {
+        if (!serverRestricted || !TidalConfig.serverSafeMode) return false;
+        Minecraft client = Minecraft.getInstance();
+        return client.level != null && !client.hasSingleplayerServer();
     }
 }

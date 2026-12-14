@@ -9,7 +9,7 @@
     "CrafterStudioIndia",
     "ILMaRkz-Y"
   ],
-  "license": "LicenseRef-Tidal-Proprietary-View-Only",
+  "license": "LicenseRef-Tidal-Proprietary-View-Only AND MIT",
   "icon": "assets/tidal/textures/gui/liquid-glass/tidal/brand/logo.png",
   "description": "Client-side UI, HUD tools, and gameplay features.",
   "environment": "client",

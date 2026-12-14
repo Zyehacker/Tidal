@@ -107,4 +107,12 @@ public final class FrameGenRenderTargets {
         Attachment attachment = FRAMEBUFFERS.remove(target);
         if (attachment != null) GL30.glDeleteFramebuffers(attachment.framebuffer());
     }
+
+    public static void destroyAll() {
+        RenderSystem.assertOnRenderThread();
+        for (Attachment attachment : FRAMEBUFFERS.values()) {
+            GL30.glDeleteFramebuffers(attachment.framebuffer());
+        }
+        FRAMEBUFFERS.clear();
+    }
 }

@@ -16,10 +16,10 @@ import com.mojang.blaze3d.vertex.PoseStack.Pose;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.blockentity.BeaconRenderer;
 import net.minecraft.client.renderer.entity.state.ItemEntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -209,7 +209,7 @@ public final class TidalDropBeamRenderer {
                                    float coreRadius, float glowRadius, int height,
                                    float fadeStart, int glowAlpha) {
         collector.submitCustomGeometry(poses,
-                RenderTypes.beaconBeam(BeaconRenderer.BEAM_LOCATION, true),
+                RenderTypes.entityTranslucent(TidalBeamTexture.get()),
                 (pose, consumer) -> drawBeam(pose, consumer, color, coreRadius, glowRadius,
                         height, fadeStart, glowAlpha));
     }
@@ -268,7 +268,9 @@ public final class TidalDropBeamRenderer {
         consumer.addVertex(pose, x, y, z)
                 .setColor(red, green, blue, Math.max(0, Math.min(255, alpha)))
                 .setUv(u, v)
-                .setLight(0xF000F0);
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0)
+                .setNormal(pose, 0.0F, 1.0F, 0.0F);
     }
 
     private static void submitGroundRing(PoseStack poses, SubmitNodeCollector collector,
@@ -277,7 +279,7 @@ public final class TidalDropBeamRenderer {
         int green = color >> 8 & 0xFF;
         int blue = color & 0xFF;
         collector.submitCustomGeometry(poses,
-                RenderTypes.beaconBeam(BeaconRenderer.BEAM_LOCATION, true),
+                RenderTypes.entityTranslucent(TidalBeamTexture.get()),
                 (pose, consumer) -> {
                     float innerRadius = radius * 0.78F;
                     for (int i = 0; i < RING_SEGMENTS; i++) {

@@ -49,9 +49,14 @@ public final class TidalConfig {
     public static boolean uiAnimations = true;
     public static boolean uiTextShadow;
     public static boolean advancedDeveloperMode;
-    public static boolean fpsBoostEnabled = true;
+    public static boolean fpsBoostEnabled;
     public static boolean enableAquaCosmetics = true;
     public static boolean showEquippedSkinIntegration = true;
+    public static boolean showOwnNametag = true;
+    public static boolean shareTidalPresence;
+    public static boolean discordRichPresence = true;
+    public static boolean showTidalRankBadges = true;
+    public static boolean showTidalRankNametags = true;
     public static int uiAntialiasing = 2;
     public static boolean fsrEnabled;
     public static boolean frameGenerationEnabled;
@@ -73,6 +78,8 @@ public final class TidalConfig {
     public static int crosshairShape;
     public static boolean crosshairOutline = true;
     public static boolean dynamicCrosshair;
+    public static int zoomSmoothness = 75;
+    public static boolean zoomScrollEnabled = true;
     public static String activeHudLayout = "Default";
     public static String activeConfigProfile = "Default";
 
@@ -82,7 +89,15 @@ public final class TidalConfig {
         HUD_LAYOUTS.clear();
         CONFIG_PROFILES.clear();
         FAVORITE_MODS.clear();
-        fpsBoostEnabled = true;
+        fpsBoostEnabled = false;
+        zoomSmoothness = 75;
+        zoomScrollEnabled = true;
+        showOwnNametag = true;
+        shareTidalPresence = false;
+        discordRichPresence = true;
+        showTidalRankBadges = true;
+        showTidalRankNametags = true;
+        TidalDropBeamSettings.reset();
         loadFrameGenSettings(new JsonObject());
         if (Files.exists(FILE)) {
             try (Reader reader = Files.newBufferedReader(FILE)) {
@@ -118,10 +133,33 @@ public final class TidalConfig {
                     showEquippedSkinIntegration =
                             root.get("showEquippedSkinIntegration").getAsBoolean();
                 }
+                if (root.has("showOwnNametag")) {
+                    showOwnNametag = root.get("showOwnNametag").getAsBoolean();
+                }
+                if (root.has("shareTidalPresence")) {
+                    shareTidalPresence = root.get("shareTidalPresence").getAsBoolean();
+                }
+                if (root.has("discordRichPresence")) {
+                    discordRichPresence = root.get("discordRichPresence").getAsBoolean();
+                }
+                if (root.has("showTidalRankBadges")) {
+                    showTidalRankBadges = root.get("showTidalRankBadges").getAsBoolean();
+                }
+                if (root.has("showTidalRankNametags")) {
+                    showTidalRankNametags = root.get("showTidalRankNametags").getAsBoolean();
+                }
                 if (root.has("uiAntialiasing")) {
                     uiAntialiasing = aaQuality(root.get("uiAntialiasing").getAsInt());
                 }
+                if (root.has("zoomSmoothness")) {
+                    zoomSmoothness = Math.max(0,
+                            Math.min(100, root.get("zoomSmoothness").getAsInt()));
+                }
+                if (root.has("zoomScrollEnabled")) {
+                    zoomScrollEnabled = root.get("zoomScrollEnabled").getAsBoolean();
+                }
                 loadFrameGenSettings(root);
+                TidalDropBeamSettings.load(root);
                 if (root.has("defaultHudStyle")) {
                     defaultHudStyle = enumValue(TidalModule.HudStyle.class,
                             root.get("defaultHudStyle").getAsString(),
@@ -355,6 +393,7 @@ public final class TidalConfig {
             if (!module.implemented) module.enabled = false;
             if (includeKeybinds && state.has("keyCode")) {
                 module.keyCode = state.get("keyCode").getAsInt();
+                TidalKeybinds.applyConfiguredKey(module);
             }
             if (state.has("x")) module.x = state.get("x").getAsInt();
             if (state.has("y")) module.y = state.get("y").getAsInt();
@@ -485,16 +524,23 @@ public final class TidalConfig {
                 && profile.get("uiTextShadow").getAsBoolean();
         advancedDeveloperMode = profile.has("advancedDeveloperMode")
                 && profile.get("advancedDeveloperMode").getAsBoolean();
-        fpsBoostEnabled = !profile.has("fpsBoostEnabled")
-                || profile.get("fpsBoostEnabled").getAsBoolean();
+        fpsBoostEnabled = profile.has("fpsBoostEnabled")
+                && profile.get("fpsBoostEnabled").getAsBoolean();
+        zoomSmoothness = profile.has("zoomSmoothness")
+                ? Math.max(0, Math.min(100, profile.get("zoomSmoothness").getAsInt())) : 75;
+        zoomScrollEnabled = !profile.has("zoomScrollEnabled")
+                || profile.get("zoomScrollEnabled").getAsBoolean();
         enableAquaCosmetics = !profile.has("enableAquaCosmetics")
                 || profile.get("enableAquaCosmetics").getAsBoolean();
         showEquippedSkinIntegration = !profile.has("showEquippedSkinIntegration")
                 || profile.get("showEquippedSkinIntegration").getAsBoolean();
+        showOwnNametag = !profile.has("showOwnNametag")
+                || profile.get("showOwnNametag").getAsBoolean();
         if (profile.has("uiAntialiasing")) {
             uiAntialiasing = aaQuality(profile.get("uiAntialiasing").getAsInt());
         }
         loadFrameGenSettings(profile);
+        TidalDropBeamSettings.load(profile);
         defaultHudStyle = enumValue(TidalModule.HudStyle.class,
                 profile.has("defaultHudStyle") ? profile.get("defaultHudStyle").getAsString()
                         : TidalModule.HudStyle.ROUNDED.name(),
@@ -618,8 +664,11 @@ public final class TidalConfig {
         profile.addProperty("uiTextShadow", uiTextShadow);
         profile.addProperty("advancedDeveloperMode", advancedDeveloperMode);
         profile.addProperty("fpsBoostEnabled", fpsBoostEnabled);
+        profile.addProperty("zoomSmoothness", zoomSmoothness);
+        profile.addProperty("zoomScrollEnabled", zoomScrollEnabled);
         profile.addProperty("enableAquaCosmetics", enableAquaCosmetics);
         profile.addProperty("showEquippedSkinIntegration", showEquippedSkinIntegration);
+        profile.addProperty("showOwnNametag", showOwnNametag);
         profile.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
         profile.addProperty("defaultHudStyle", defaultHudStyle.name());
         profile.addProperty("defaultHudAccent", defaultHudAccent);
@@ -627,6 +676,7 @@ public final class TidalConfig {
         profile.addProperty("themeAccent", themeAccent);
         writeCrosshairSettings(profile);
         writeFrameGenSettings(profile);
+        TidalDropBeamSettings.write(profile);
         profile.add("modules", captureHudLayout().getAsJsonObject("modules"));
         return profile;
     }
@@ -735,10 +785,18 @@ public final class TidalConfig {
             root.add("favoriteMods", favoriteMods);
             root.addProperty("advancedDeveloperMode", advancedDeveloperMode);
             root.addProperty("fpsBoostEnabled", fpsBoostEnabled);
+            root.addProperty("zoomSmoothness", zoomSmoothness);
+            root.addProperty("zoomScrollEnabled", zoomScrollEnabled);
             root.addProperty("enableAquaCosmetics", enableAquaCosmetics);
             root.addProperty("showEquippedSkinIntegration", showEquippedSkinIntegration);
+            root.addProperty("showOwnNametag", showOwnNametag);
+            root.addProperty("shareTidalPresence", shareTidalPresence);
+            root.addProperty("discordRichPresence", discordRichPresence);
+            root.addProperty("showTidalRankBadges", showTidalRankBadges);
+            root.addProperty("showTidalRankNametags", showTidalRankNametags);
             root.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
             writeFrameGenSettings(root);
+            TidalDropBeamSettings.write(root);
             root.addProperty("defaultHudStyle", defaultHudStyle.name());
             root.addProperty("defaultHudAccent", defaultHudAccent);
             root.addProperty("lightTheme", lightTheme);

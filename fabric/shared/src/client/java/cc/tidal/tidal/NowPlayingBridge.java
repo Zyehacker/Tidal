@@ -1,0 +1,257 @@
+/*
+ * tidal — proprietary source-viewing license
+ * maintained by graphine studios
+ * see LICENSE and CREDITS.md for licensing and attribution.
+ *
+ * provided here for inspection only.
+ * this notice does not claim ownership of other contributors' material.
+ * no general permission is granted by graphine studios to reuse, copy,
+ * modify, redistribute or create derivative works from this file.
+ */
+
+package cc.tidal.tidal;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+public final class NowPlayingBridge implements AutoCloseable {
+    private static final Logger LOGGER = LoggerFactory.getLogger("Tidal");
+    private static final int MAX_LINE_LENGTH = 3 * 1024 * 1024;
+    private static final List<String> COMMANDS = List.of("playpause", "next", "prev");
+    private final Path configDirectory;
+    private final Consumer<NowPlayingTrack> trackConsumer;
+    private final ArrayBlockingQueue<String> commands = new ArrayBlockingQueue<>(32);
+    private final Object lifecycleLock = new Object();
+    private volatile Process process;
+    private volatile Thread supervisor;
+    private volatile NowPlayingLinuxBridge linuxBridge;
+    private volatile boolean enabled;
+    private volatile boolean closed;
+    private volatile NowPlayingTrack track = NowPlayingTrack.empty();
+
+    public NowPlayingBridge(Path configDirectory, Consumer<NowPlayingTrack> trackConsumer) {
+        this.configDirectory = configDirectory.resolve("tidal").resolve("now-playing");
+        this.trackConsumer = trackConsumer;
+    }
+
+    public static boolean isSupported() {
+        return NowPlayingPlatform.supported();
+    }
+
+    public static boolean isValidCommand(String command) {
+        if (command == null) return false;
+        if (COMMANDS.contains(command)) return true;
+        if (!command.startsWith("seek:")) return false;
+        String milliseconds = command.substring("seek:".length());
+        if (milliseconds.isEmpty() || milliseconds.length() > 9) return false;
+        for (int i = 0; i < milliseconds.length(); i++) {
+            if (milliseconds.charAt(i) < '0' || milliseconds.charAt(i) > '9') return false;
+        }
+        try {
+            return Long.parseLong(milliseconds) <= NowPlayingTrack.MAX_DURATION_MS;
+        } catch (NumberFormatException exception) {
+            return false;
+        }
+    }
+
+    public NowPlayingTrack track() {
+        return track;
+    }
+
+    public void start() {
+        synchronized (lifecycleLock) {
+            if (closed || !isSupported()) return;
+            enabled = true;
+            if (NowPlayingPlatform.isLinux()) {
+                if (linuxBridge != null) return;
+                linuxBridge = new NowPlayingLinuxBridge(this::publish);
+                linuxBridge.start();
+                return;
+            }
+            if (supervisor != null && supervisor.isAlive()) return;
+            supervisor = new Thread(this::supervise, "Tidal-NowPlaying");
+            supervisor.setDaemon(true);
+            supervisor.start();
+        }
+    }
+
+    public void stop() {
+        NowPlayingLinuxBridge linux;
+        synchronized (lifecycleLock) {
+            enabled = false;
+            commands.clear();
+            Process active = process;
+            process = null;
+            if (active != null) active.destroyForcibly();
+            Thread worker = supervisor;
+            if (worker != null) worker.interrupt();
+            linux = linuxBridge;
+            linuxBridge = null;
+        }
+        if (linux != null) linux.close();
+        publish(NowPlayingTrack.empty());
+    }
+
+    @Override
+    public void close() {
+        synchronized (lifecycleLock) {
+            closed = true;
+        }
+        stop();
+    }
+
+    public boolean send(String command) {
+        if (!isValidCommand(command) || !enabled) return false;
+        NowPlayingLinuxBridge linux = linuxBridge;
+        if (linux != null) return linux.send(command);
+        Process active = process;
+        return active != null && active.isAlive() && commands.offer(command);
+    }
+
+    private void supervise() {
+        long restartDelayMs = 1000;
+        while (enabled && !closed) {
+            Process launched = null;
+            long startedAt = System.nanoTime();
+            try {
+                Path script = extractBridge();
+                if (!enabled || closed) break;
+                launched = processBuilder(script).start();
+                process = launched;
+                startCommandWriter(launched);
+                boolean invalidLineLogged = false;
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        launched.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (enabled && !closed && (line = readBoundedLine(reader)) != null) {
+                        try {
+                            NowPlayingTrack parsed = NowPlayingTrack.parse(
+                                    line, System.currentTimeMillis(), track);
+                            publish(parsed);
+                        } catch (RuntimeException exception) {
+                            if (!invalidLineLogged) {
+                                invalidLineLogged = true;
+                                LOGGER.warn("Ignored invalid state from the Now Playing bridge",
+                                        exception);
+                            }
+                        }
+                    }
+                }
+                if (launched.isAlive()) launched.waitFor();
+                if (System.nanoTime() - startedAt >= TimeUnit.MINUTES.toNanos(1)) {
+                    restartDelayMs = 1000;
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (IOException | RuntimeException exception) {
+                if (enabled && !closed) {
+                    LOGGER.warn("Could not run the Now Playing bridge", exception);
+                }
+            } finally {
+                if (launched != null) {
+                    launched.destroyForcibly();
+                    if (process == launched) process = null;
+                }
+                publish(NowPlayingTrack.empty());
+                commands.clear();
+            }
+            if (!enabled || closed) break;
+            try {
+                Thread.sleep(restartDelayMs);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            restartDelayMs = Math.min(30_000, restartDelayMs * 2);
+        }
+    }
+
+    private void startCommandWriter(Process target) {
+        Thread writerThread = new Thread(() -> {
+            try (BufferedWriter writer = new BufferedWriter(new java.io.OutputStreamWriter(
+                    target.getOutputStream(), StandardCharsets.UTF_8))) {
+                while (enabled && target.isAlive()) {
+                    String command = commands.poll(250, TimeUnit.MILLISECONDS);
+                    if (command == null) continue;
+                    if (!isValidCommand(command)) continue;
+                    writer.write(command);
+                    writer.newLine();
+                    writer.flush();
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } catch (IOException exception) {
+                if (enabled && target.isAlive()) {
+                    LOGGER.debug("Could not send a Now Playing control command", exception);
+                }
+            }
+        }, "Tidal-NowPlayingCommands");
+        writerThread.setDaemon(true);
+        writerThread.start();
+    }
+
+    private Path extractBridge() throws IOException {
+        Files.createDirectories(configDirectory);
+        String resource = "/assets/tidal/bridges/media-windows.ps1";
+        Path destination = configDirectory.resolve("media-bridge.ps1");
+        byte[] bundled;
+        try (var input = NowPlayingBridge.class.getResourceAsStream(resource)) {
+            if (input == null) throw new IOException("Bundled media bridge is missing");
+            bundled = input.readAllBytes();
+        }
+        if (Files.isRegularFile(destination)
+                && java.util.Arrays.equals(Files.readAllBytes(destination), bundled)) {
+            return destination;
+        }
+        Path temporary = configDirectory.resolve(destination.getFileName() + ".tmp");
+        Files.write(temporary, bundled);
+        try {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException exception) {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return destination;
+    }
+
+    private static ProcessBuilder processBuilder(Path script) {
+        ProcessBuilder builder;
+        builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive",
+                "-WindowStyle", "Hidden",
+                "-ExecutionPolicy", "Bypass", "-File", script.toString());
+        return builder.redirectErrorStream(true);
+    }
+
+    private void publish(NowPlayingTrack updated) {
+        track = updated;
+        trackConsumer.accept(updated);
+    }
+
+    private static String readBoundedLine(BufferedReader reader) throws IOException {
+        StringBuilder line = new StringBuilder();
+        boolean exceeded = false;
+        int next;
+        while ((next = reader.read()) != -1) {
+            if (next == '\n') return exceeded ? "" : line.toString();
+            if (next == '\r') continue;
+            if (line.length() < MAX_LINE_LENGTH) line.append((char) next);
+            else exceeded = true;
+        }
+        return line.isEmpty() && !exceeded ? null : exceeded ? "" : line.toString();
+    }
+}

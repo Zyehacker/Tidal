@@ -128,7 +128,7 @@ public final class TidalFsrUpscaler {
    }
 
    public boolean fsrFrameActive() {
-      return this.swapActive || this.compositeDone;
+      return TidalFrameGenConfig.enabled() && (this.swapActive || this.compositeDone);
    }
 
    public boolean isActive() {

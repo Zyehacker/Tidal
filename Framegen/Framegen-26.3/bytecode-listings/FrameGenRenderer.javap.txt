@@ -1,0 +1,1261 @@
+Compiled from "FrameGenRenderer.java"
+public final class dev.screamix.framegen.client.FrameGenRenderer {
+  private static final int UNIT_COLOR = 0;
+
+  private static final int UNIT_DEPTH = 1;
+
+  private boolean initialised;
+
+  private boolean broken;
+
+  private dev.screamix.framegen.client.GlProgram captureProgram;
+
+  private dev.screamix.framegen.client.GlProgram backgroundProgram;
+
+  private dev.screamix.framegen.client.GlProgram warpProgram;
+
+  private int emptyVao;
+
+  private final int[] savedViewport;
+
+  private int savedDrawFbo;
+
+  private int savedVao;
+
+  private int savedProgram;
+
+  private int savedActiveTexture;
+
+  private int savedColorTexture;
+
+  private int savedDepthTexture;
+
+  private int savedColorSampler;
+
+  private int savedDepthSampler;
+
+  private int outputFbo;
+
+  private int historyFbo;
+
+  private int historyColorTex;
+
+  private int historyDepthTex;
+
+  private int width;
+
+  private int height;
+
+  private final int[] timerQueries;
+
+  private final boolean[] timerPending;
+
+  private boolean timerSupported;
+
+  private boolean timerRunning;
+
+  private int timerIndex;
+
+  private double lastWarpMillis;
+
+  public dev.screamix.framegen.client.FrameGenRenderer();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: aload_0
+       5: iconst_4
+       6: newarray       int
+       8: putfield      #7                  // Field savedViewport:[I
+      11: aload_0
+      12: iconst_2
+      13: newarray       int
+      15: putfield      #13                 // Field timerQueries:[I
+      18: aload_0
+      19: iconst_2
+      20: newarray       boolean
+      22: putfield      #16                 // Field timerPending:[Z
+      25: aload_0
+      26: ldc2_w        #20                 // double -1.0d
+      29: putfield      #22                 // Field lastWarpMillis:D
+      32: return
+
+  public boolean ensureReady(int, int);
+    Code:
+       0: aload_0
+       1: getfield      #26                 // Field broken:Z
+       4: ifeq          9
+       7: iconst_0
+       8: ireturn
+       9: aload_0
+      10: getfield      #30                 // Field initialised:Z
+      13: ifne          160
+      16: aload_0
+      17: ldc           #33                 // String framegen:capture
+      19: ldc           #37                 // String #version 150 core\n\nout vec2 vUv;\n\nvoid main() {\n    vec2 p = vec2(gl_VertexID == 1 ? 2.0 : 0.0,\n                  gl_VertexID == 2 ? 2.0 : 0.0);\n    vUv = p;\n    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n}\n
+      21: ldc           #39                 // String #version 150 core\n\nuniform sampler2D uSrcColor;\nuniform sampler2D uSrcDepth;\n\nin vec2 vUv;\n\nout vec4 outColor;\nout vec4 outDepth;\n\nvoid main() {\n    outColor = vec4(texture(uSrcColor, vUv).rgb, 1.0);\n    outDepth = vec4(texture(uSrcDepth, vUv).r, 0.0, 0.0, 1.0);\n}\n
+      23: iconst_2
+      24: anewarray     #41                 // class java/lang/String
+      27: dup
+      28: iconst_0
+      29: ldc           #43                 // String outColor
+      31: aastore
+      32: dup
+      33: iconst_1
+      34: ldc           #45                 // String outDepth
+      36: aastore
+      37: invokestatic  #47                 // Method dev/screamix/framegen/client/GlProgram.compile:(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Ldev/screamix/framegen/client/GlProgram;
+      40: putfield      #53                 // Field captureProgram:Ldev/screamix/framegen/client/GlProgram;
+      43: aload_0
+      44: ldc           #57                 // String framegen:background
+      46: ldc           #37                 // String #version 150 core\n\nout vec2 vUv;\n\nvoid main() {\n    vec2 p = vec2(gl_VertexID == 1 ? 2.0 : 0.0,\n                  gl_VertexID == 2 ? 2.0 : 0.0);\n    vUv = p;\n    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n}\n
+      48: ldc           #59                 // String #version 150 core\n\nuniform sampler2D uHistColor;\nuniform sampler2D uHistDepth;\nuniform mat4 uNewInvVP;\nuniform mat4 uPrevVP;\nuniform mat4 uPrevInvVP;\nuniform mat4 uNewVP;\nuniform vec3 uDeltaPos;\nuniform float uDebugDepth;\nuniform float uNearLock;\nuniform vec3 uRideCenter;\nuniform float uRideRadius;\nuniform vec2 uNearFar;\nuniform vec2 uDepthToNdc;\nuniform float uPassthrough;\n\nin vec2 vUv;\n\nout vec4 outColor;\n\n// Turning the head exposes a strip of screen the captured frame never\n// covered. Clamping there stretches a single row of pixels across it,\n// which reads as long streaks from the border. Mirroring instead folds\n// the adjacent strip back, which is still wrong but looks like content.\nvec2 edgeSample(vec2 uv) {\n    // Mirror exactly once, then clamp. A plain mod() is periodic: a\n    // pixel whose reprojection lands far outside the frame wraps around\n    // and pulls in unrelated content, which shows up as repeating bands\n    // marching across the screen as the camera turns.\n    vec2 m = abs(uv);\n    m = mix(m, 2.0 - m, step(1.0, m));\n    return clamp(m, 0.0, 1.0);\n}\n\nfloat linearDepth(float depth) {\n    float n = uNearFar.x;\n    float f = uNearFar.y;\n    return (n * f) / (n + depth * (f - n));\n}\n\nvoid main() {\n    if (uDebugDepth > 0.5) {\n        // Diagnostic view of the captured depth buffer.\n        // Red = nothing was ever written there (raw depth still at the\n        // far plane). A fully red screen means depth capture is dead,\n        // which is the one thing that would break the parallax pass.\n        float d = textureLod(uHistDepth, vUv, 0.0).r;\n        outColor = d <= 0.0\n                ? vec4(1.0, 0.0, 0.0, 1.0)\n                : vec4(vec3(pow(d, 0.15)), 1.0);\n        return;\n    }\n\n    if (uPassthrough > 0.5) {\n        // The camera did not move at all, so the previous frame is\n        // already the correct answer. Reprojecting it would resample\n        // between texels and come back very slightly softer than a real\n        // frame -- invisible at 400 fps, but with vsync the two frame\n        // types alternate slowly enough for that difference to read as\n        // a flicker. Hand the pixels back untouched instead.\n        outColor = vec4(texture(uHistColor, vUv).rgb, 1.0);\n        return;\n    }\n\n    vec2 ndc = vUv * 2.0 - 1.0;\n\n    vec4 nearP = uNewInvVP * vec4(ndc, uDepthToNdc.x + uDepthToNdc.y, 1.0);\n    vec4 midP = uNewInvVP * vec4(ndc, 0.5 * uDepthToNdc.x + uDepthToNdc.y, 1.0);\n    vec3 dir = normalize(midP.xyz / midP.w - nearP.xyz / nearP.w);\n\n    vec4 clip = uPrevVP * vec4(dir * 1024.0, 1.0);\n    vec2 uv = clip.w > 0.0001 ? (clip.xy / clip.w) * 0.5 + 0.5 : vUv;\n    uv = edgeSample(uv);\n\n    // The rotation-only guess above treats the whole scene as infinitely\n    // far away. That is exact while the camera only turns, but anything\n    // close -- the player model in third person, four blocks out -- has\n    // enormous parallax, and the guess lands a whole body-width off. The\n    // grid pass then draws the correct copy while this layer shows the\n    // displaced one through the discarded silhouette, which reads as the\n    // character being duplicated.\n    //\n    // So refine the guess: un-project where we landed, shift it by the\n    // camera translation, and see where that point actually belongs on\n    // screen. The difference is the correction. Two steps converge on\n    // any continuous surface.\n    //\n    // Except on whatever the player is riding. A boat carries the camera\n    // with it, so relative to the eye it has not translated at all --\n    // correcting for camera translation would drag it backwards by the\n    // whole distance the boat travelled, once per generated frame, which\n    // is the jitter. The plain rotation-only mapping above is already the\n    // right answer there, so leave it alone.\n    float dRide = textureLod(uHistDepth, uv, 0.0).r;\n    vec4 pRide = uPrevInvVP * vec4(uv * 2.0 - 1.0, max(dRide, 1.0e-7) * uDepthToNdc.x + uDepthToNdc.y, 1.0);\n    bool rideLocked = uRideRadius > 0.0\n            && distance(pRide.xyz / pRide.w, uRideCenter) < uRideRadius;\n\n    for (int i = 0; i < 2 && !rideLocked; i++) {\n        float d = textureLod(uHistDepth, uv, 0.0).r;\n        if (d <= 0.0) break;   // sky has no parallax to correct for\n\n        vec4 p = uPrevInvVP * vec4(uv * 2.0 - 1.0, d * uDepthToNdc.x + uDepthToNdc.y, 1.0);\n        vec4 landedClip = uNewVP * vec4(p.xyz / p.w + uDeltaPos, 1.0);\n        if (landedClip.w <= 0.0001) break;\n\n        vec2 landed = (landedClip.xy / landedClip.w) * 0.5 + 0.5;\n        uv = edgeSample(uv + (vUv - landed));\n    }\n\n    // The held item is camera-locked, so rotating it with the world\n    // drags a smeared copy of it across the screen -- a ghost hand\n    // trailing the real one. Wherever this layer would pull in hand\n    // pixels, take them from the same place on screen instead, which is\n    // exactly where the warp pass pins them.\n    if (uNearLock > 0.0 && linearDepth(textureLod(uHistDepth, uv, 0.0).r) < uNearLock) {\n        uv = vUv;\n    }\n\n    outColor = vec4(texture(uHistColor, uv).rgb, 1.0);\n}\n
+      50: iconst_1
+      51: anewarray     #41                 // class java/lang/String
+      54: dup
+      55: iconst_0
+      56: ldc           #43                 // String outColor
+      58: aastore
+      59: invokestatic  #47                 // Method dev/screamix/framegen/client/GlProgram.compile:(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Ldev/screamix/framegen/client/GlProgram;
+      62: putfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+      65: aload_0
+      66: ldc           #64                 // String framegen:warp
+      68: ldc           #66                 // String #version 150 core\n\nuniform sampler2D uHistDepth;\nuniform mat4 uPrevInvVP;\nuniform mat4 uNewVP;\nuniform vec3 uDeltaPos;\nuniform ivec2 uGrid;\nuniform float uEdgeThreshold;\nuniform float uNearLock;\nuniform vec3 uRideCenter;\nuniform float uRideRadius;\nuniform vec2 uNearFar;\nuniform vec2 uDepthToNdc;\n\nout vec2 vUv;\nout float vEdge;\n\n\nvec3 unproject(vec2 uv, float depth) {\n    vec4 p = uPrevInvVP * vec4(uv * 2.0 - 1.0, max(depth, 1.0e-7) * uDepthToNdc.x + uDepthToNdc.y, 1.0);\n    return p.xyz / p.w;\n}\n\n// Silhouette detection only needs relative distances, and a scalar\n// linearisation is a fraction of the cost of un-projecting every\n// neighbour through a full matrix.\nfloat linearDepth(float depth) {\n    float n = uNearFar.x;\n    float f = uNearFar.y;\n    return (n * f) / (n + depth * (f - n));\n}\n\nvoid main() {\n    // One grid row per instance. Deriving the whole grid from a single\n    // gl_VertexID meant counts in the millions, and drivers are free to\n    // split a draw that large into internal batches -- with the vertex\n    // counter restarting in each one, which repeats rows of the grid as\n    // horizontal bands marching down the screen. Per-row instancing keeps\n    // both counters small enough that this cannot happen.\n    int qx = gl_VertexID / 6;\n    int corner = gl_VertexID - qx * 6;\n    int qy = gl_InstanceID;\n\n    vec2 c;\n    if (corner == 0)      c = vec2(0.0, 0.0);\n    else if (corner == 1) c = vec2(1.0, 0.0);\n    else if (corner == 2) c = vec2(0.0, 1.0);\n    else if (corner == 3) c = vec2(1.0, 0.0);\n    else if (corner == 4) c = vec2(1.0, 1.0);\n    else                  c = vec2(0.0, 1.0);\n\n    vec2 uv = (vec2(float(qx), float(qy)) + c) / vec2(uGrid);\n    vUv = uv;\n\n    vec2 texStep = 1.0 / vec2(uGrid);\n    vec2 uvR = min(uv + vec2(texStep.x, 0.0), vec2(1.0));\n    vec2 uvU = min(uv + vec2(0.0, texStep.y), vec2(1.0));\n\n    float d = textureLod(uHistDepth, uv, 0.0).r;\n    float z = linearDepth(d);\n\n    // Camera-locked geometry stays put. Under Iris the held item is\n    // rendered inside renderLevel and is therefore baked into the\n    // captured image; warping it as if it were world geometry makes it\n    // slide across the screen. Anything this close to the eye is the\n    // hand, not the world.\n    if (uNearLock > 0.0 && z < uNearLock) {\n        vEdge = 0.0;\n        gl_Position = vec4(uv * 2.0 - 1.0, d * uDepthToNdc.x + uDepthToNdc.y, 1.0);\n        return;\n    }\n\n    vec3 pos = unproject(uv, d);\n\n    // Whatever the player is riding is the opposite case. It travels\n    // with the camera, so its translation relative to the eye is zero --\n    // but the view still turns freely around it, so rotation must still\n    // be applied. Re-projecting the captured position through the new\n    // view-projection *without* the translation term does exactly that:\n    // the boat turns with the camera and stops being dragged backwards.\n    //\n    // Selected as a sphere around the vehicle in world space, not by\n    // distance from the eye. Depth cannot tell the two apart in third\n    // person: the camera sits several blocks back, so the boat and the\n    // water beside it are the same distance away, and a depth slab that\n    // is tight enough to exclude the lake never reaches the boat at all.\n    // That is why this did nothing except in first person.\n    if (uRideRadius > 0.0 && distance(pos, uRideCenter) < uRideRadius) {\n        vEdge = 0.0;\n        gl_Position = uNewVP * vec4(pos, 1.0);\n        return;\n    }\n\n    float dR = textureLod(uHistDepth, uvR, 0.0).r;\n    float dU = textureLod(uHistDepth, uvU, 0.0).r;\n\n    float rel = max(abs(z - linearDepth(dR)), abs(z - linearDepth(dU)))\n              / max(z, 0.001);\n    vEdge = rel > uEdgeThreshold ? 1.0 : 0.0;\n\n    // Sky pixels carry no meaningful parallax; translating them\n    // would only amplify float error at the far plane.\n    vec3 world = d > 0.0 ? pos + uDeltaPos : pos;\n\n    gl_Position = uNewVP * vec4(world, 1.0);\n}\n
+      70: ldc           #68                 // String #version 150 core\n\nuniform sampler2D uHistColor;\nuniform float uTint;\nuniform float uDebugDepth;\nuniform float uSharpen;\nuniform vec2 uTexel;\n\nin vec2 vUv;\nin float vEdge;\n\nout vec4 outColor;\n\nvoid main() {\n    if (uDebugDepth > 0.5) discard;\n    if (vEdge > 0.02) discard;\n\n    vec3 c = texture(uHistColor, vUv).rgb;\n\n    // Reprojection lands on fractional texels, so bilinear filtering\n    // softens every synthesised frame. An unsharp mask puts the edges\n    // back, which matters a lot on Minecraft\'s hard-edged textures.\n    if (uSharpen > 0.0) {\n        vec3 blur = texture(uHistColor, vUv + vec2(uTexel.x, 0.0)).rgb\n                  + texture(uHistColor, vUv - vec2(uTexel.x, 0.0)).rgb\n                  + texture(uHistColor, vUv + vec2(0.0, uTexel.y)).rgb\n                  + texture(uHistColor, vUv - vec2(0.0, uTexel.y)).rgb;\n        c = clamp(c + (c - blur * 0.25) * uSharpen, 0.0, 1.0);\n    }\n\n    outColor = vec4(mix(c, vec3(1.0, 0.35, 0.35), uTint), 1.0);\n}\n
+      72: iconst_1
+      73: anewarray     #41                 // class java/lang/String
+      76: dup
+      77: iconst_0
+      78: ldc           #43                 // String outColor
+      80: aastore
+      81: invokestatic  #47                 // Method dev/screamix/framegen/client/GlProgram.compile:(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Ldev/screamix/framegen/client/GlProgram;
+      84: putfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+      87: aload_0
+      88: invokestatic  #73                 // Method org/lwjgl/opengl/GL30.glGenVertexArrays:()I
+      91: putfield      #79                 // Field emptyVao:I
+      94: aload_0
+      95: invokestatic  #83                 // Method org/lwjgl/opengl/GL.getCapabilities:()Lorg/lwjgl/opengl/GLCapabilities;
+      98: getfield      #89                 // Field org/lwjgl/opengl/GLCapabilities.OpenGL33:Z
+     101: putfield      #94                 // Field timerSupported:Z
+     104: aload_0
+     105: getfield      #94                 // Field timerSupported:Z
+     108: ifeq          129
+     111: aload_0
+     112: getfield      #13                 // Field timerQueries:[I
+     115: iconst_0
+     116: invokestatic  #97                 // Method org/lwjgl/opengl/GL15.glGenQueries:()I
+     119: iastore
+     120: aload_0
+     121: getfield      #13                 // Field timerQueries:[I
+     124: iconst_1
+     125: invokestatic  #97                 // Method org/lwjgl/opengl/GL15.glGenQueries:()I
+     128: iastore
+     129: aload_0
+     130: iconst_1
+     131: putfield      #30                 // Field initialised:Z
+     134: goto          160
+     137: astore_3
+     138: getstatic     #104                // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+     141: ldc           #110                // String FrameGen: shader setup failed, frame generation disabled
+     143: aload_3
+     144: invokeinterface #112,  3          // InterfaceMethod org/slf4j/Logger.error:(Ljava/lang/String;Ljava/lang/Throwable;)V
+     149: aload_0
+     150: invokevirtual #118                // Method disposeInternal:()V
+     153: aload_0
+     154: iconst_1
+     155: putfield      #26                 // Field broken:Z
+     158: iconst_0
+     159: ireturn
+     160: iload_1
+     161: ifle          168
+     164: iload_2
+     165: ifgt          170
+     168: iconst_0
+     169: ireturn
+     170: aload_0
+     171: getfield      #121                // Field historyFbo:I
+     174: ifeq          193
+     177: iload_1
+     178: aload_0
+     179: getfield      #124                // Field width:I
+     182: if_icmpne     193
+     185: iload_2
+     186: aload_0
+     187: getfield      #127                // Field height:I
+     190: if_icmpeq     225
+     193: aload_0
+     194: iload_1
+     195: iload_2
+     196: invokevirtual #130                // Method allocateHistory:(II)V
+     199: goto          225
+     202: astore_3
+     203: getstatic     #104                // Field dev/screamix/framegen/FrameGen.LOGGER:Lorg/slf4j/Logger;
+     206: ldc           #134                // String FrameGen: history framebuffer setup failed, frame generation disabled
+     208: aload_3
+     209: invokeinterface #112,  3          // InterfaceMethod org/slf4j/Logger.error:(Ljava/lang/String;Ljava/lang/Throwable;)V
+     214: aload_0
+     215: invokevirtual #118                // Method disposeInternal:()V
+     218: aload_0
+     219: iconst_1
+     220: putfield      #26                 // Field broken:Z
+     223: iconst_0
+     224: ireturn
+     225: iconst_1
+     226: ireturn
+    Exception table:
+       from    to  target type
+          16   134   137   Class java/lang/RuntimeException
+         193   199   202   Class java/lang/RuntimeException
+
+  private void allocateHistory(int, int);
+    Code:
+       0: aload_0
+       1: invokevirtual #136                // Method releaseHistory:()V
+       4: aload_0
+       5: iload_1
+       6: putfield      #124                // Field width:I
+       9: aload_0
+      10: iload_2
+      11: putfield      #127                // Field height:I
+      14: aload_0
+      15: aload_0
+      16: ldc           #141                // int 32856
+      18: sipush        6408
+      21: sipush        5121
+      24: sipush        9729
+      27: invokevirtual #142                // Method createTexture:(IIII)I
+      30: putfield      #146                // Field historyColorTex:I
+      33: aload_0
+      34: aload_0
+      35: ldc           #149                // int 33326
+      37: sipush        6403
+      40: sipush        5126
+      43: sipush        9728
+      46: invokevirtual #142                // Method createTexture:(IIII)I
+      49: putfield      #150                // Field historyDepthTex:I
+      52: ldc           #153                // int 36009
+      54: invokestatic  #154                // Method com/mojang/renderpearl/backend/opengl/GlStateManager.getFrameBuffer:(I)I
+      57: istore_3
+      58: aload_0
+      59: invokestatic  #160                // Method org/lwjgl/opengl/GL30.glGenFramebuffers:()I
+      62: putfield      #121                // Field historyFbo:I
+      65: ldc           #153                // int 36009
+      67: aload_0
+      68: getfield      #121                // Field historyFbo:I
+      71: invokestatic  #163                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glBindFramebuffer:(II)V
+      74: ldc           #153                // int 36009
+      76: ldc           #166                // int 36064
+      78: sipush        3553
+      81: aload_0
+      82: getfield      #146                // Field historyColorTex:I
+      85: iconst_0
+      86: invokestatic  #167                // Method org/lwjgl/opengl/GL30.glFramebufferTexture2D:(IIIII)V
+      89: ldc           #153                // int 36009
+      91: ldc           #171                // int 36065
+      93: sipush        3553
+      96: aload_0
+      97: getfield      #150                // Field historyDepthTex:I
+     100: iconst_0
+     101: invokestatic  #167                // Method org/lwjgl/opengl/GL30.glFramebufferTexture2D:(IIIII)V
+     104: invokestatic  #172                // Method org/lwjgl/system/MemoryStack.stackPush:()Lorg/lwjgl/system/MemoryStack;
+     107: astore        4
+     109: aload         4
+     111: ldc           #166                // int 36064
+     113: ldc           #171                // int 36065
+     115: invokevirtual #178                // Method org/lwjgl/system/MemoryStack.ints:(II)Ljava/nio/IntBuffer;
+     118: astore        5
+     120: aload         5
+     122: invokestatic  #182                // Method org/lwjgl/opengl/GL20.glDrawBuffers:(Ljava/nio/IntBuffer;)V
+     125: aload         4
+     127: ifnull        165
+     130: aload         4
+     132: invokevirtual #188                // Method org/lwjgl/system/MemoryStack.close:()V
+     135: goto          165
+     138: astore        5
+     140: aload         4
+     142: ifnull        162
+     145: aload         4
+     147: invokevirtual #188                // Method org/lwjgl/system/MemoryStack.close:()V
+     150: goto          162
+     153: astore        6
+     155: aload         5
+     157: aload         6
+     159: invokevirtual #193                // Method java/lang/Throwable.addSuppressed:(Ljava/lang/Throwable;)V
+     162: aload         5
+     164: athrow
+     165: ldc           #153                // int 36009
+     167: invokestatic  #197                // Method org/lwjgl/opengl/GL30.glCheckFramebufferStatus:(I)I
+     170: istore        4
+     172: ldc           #153                // int 36009
+     174: iload_3
+     175: invokestatic  #163                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glBindFramebuffer:(II)V
+     178: iload         4
+     180: ldc           #200                // int 36053
+     182: if_icmpeq     203
+     185: new           #201                // class java/lang/IllegalStateException
+     188: dup
+     189: iload         4
+     191: invokestatic  #203                // Method java/lang/Integer.toHexString:(I)Ljava/lang/String;
+     194: invokedynamic #209,  0            // InvokeDynamic #0:makeConcatWithConstants:(Ljava/lang/String;)Ljava/lang/String;
+     199: invokespecial #213                // Method java/lang/IllegalStateException."<init>":(Ljava/lang/String;)V
+     202: athrow
+     203: return
+    Exception table:
+       from    to  target type
+         109   125   138   Class java/lang/Throwable
+         145   150   153   Class java/lang/Throwable
+
+  private int createTexture(int, int, int, int);
+    Code:
+       0: invokestatic  #216                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._genTexture:()I
+       3: istore        5
+       5: ldc           #219                // int 32873
+       7: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      10: istore        6
+      12: iload         5
+      14: invokestatic  #223                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._bindTexture:(I)V
+      17: sipush        3553
+      20: sipush        10241
+      23: iload         4
+      25: invokestatic  #227                // Method org/lwjgl/opengl/GL11.glTexParameteri:(III)V
+      28: sipush        3553
+      31: sipush        10240
+      34: iload         4
+      36: invokestatic  #227                // Method org/lwjgl/opengl/GL11.glTexParameteri:(III)V
+      39: sipush        3553
+      42: sipush        10242
+      45: ldc           #233                // int 33071
+      47: invokestatic  #227                // Method org/lwjgl/opengl/GL11.glTexParameteri:(III)V
+      50: sipush        3553
+      53: sipush        10243
+      56: ldc           #233                // int 33071
+      58: invokestatic  #227                // Method org/lwjgl/opengl/GL11.glTexParameteri:(III)V
+      61: sipush        3553
+      64: ldc           #234                // int 33084
+      66: iconst_0
+      67: invokestatic  #227                // Method org/lwjgl/opengl/GL11.glTexParameteri:(III)V
+      70: sipush        3553
+      73: ldc           #235                // int 33085
+      75: iconst_0
+      76: invokestatic  #227                // Method org/lwjgl/opengl/GL11.glTexParameteri:(III)V
+      79: sipush        3553
+      82: iconst_0
+      83: iload_1
+      84: aload_0
+      85: getfield      #124                // Field width:I
+      88: aload_0
+      89: getfield      #127                // Field height:I
+      92: iconst_0
+      93: iload_2
+      94: iload_3
+      95: aconst_null
+      96: checkcast     #236                // class java/nio/ByteBuffer
+      99: invokestatic  #238                // Method org/lwjgl/opengl/GL11.glTexImage2D:(IIIIIIIILjava/nio/ByteBuffer;)V
+     102: iload         6
+     104: invokestatic  #223                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._bindTexture:(I)V
+     107: iload         5
+     109: ireturn
+
+  private void releaseHistory();
+    Code:
+       0: aload_0
+       1: getfield      #121                // Field historyFbo:I
+       4: ifeq          19
+       7: aload_0
+       8: getfield      #121                // Field historyFbo:I
+      11: invokestatic  #242                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glDeleteFramebuffers:(I)V
+      14: aload_0
+      15: iconst_0
+      16: putfield      #121                // Field historyFbo:I
+      19: aload_0
+      20: getfield      #146                // Field historyColorTex:I
+      23: ifeq          38
+      26: aload_0
+      27: getfield      #146                // Field historyColorTex:I
+      30: invokestatic  #245                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._deleteTexture:(I)V
+      33: aload_0
+      34: iconst_0
+      35: putfield      #146                // Field historyColorTex:I
+      38: aload_0
+      39: getfield      #150                // Field historyDepthTex:I
+      42: ifeq          57
+      45: aload_0
+      46: getfield      #150                // Field historyDepthTex:I
+      49: invokestatic  #245                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._deleteTexture:(I)V
+      52: aload_0
+      53: iconst_0
+      54: putfield      #150                // Field historyDepthTex:I
+      57: return
+
+  private void disposeInternal();
+    Code:
+       0: aload_0
+       1: invokevirtual #136                // Method releaseHistory:()V
+       4: aload_0
+       5: getfield      #248                // Field outputFbo:I
+       8: ifeq          23
+      11: aload_0
+      12: getfield      #248                // Field outputFbo:I
+      15: invokestatic  #242                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glDeleteFramebuffers:(I)V
+      18: aload_0
+      19: iconst_0
+      20: putfield      #248                // Field outputFbo:I
+      23: aload_0
+      24: getfield      #53                 // Field captureProgram:Ldev/screamix/framegen/client/GlProgram;
+      27: ifnull        42
+      30: aload_0
+      31: getfield      #53                 // Field captureProgram:Ldev/screamix/framegen/client/GlProgram;
+      34: invokevirtual #251                // Method dev/screamix/framegen/client/GlProgram.close:()V
+      37: aload_0
+      38: aconst_null
+      39: putfield      #53                 // Field captureProgram:Ldev/screamix/framegen/client/GlProgram;
+      42: aload_0
+      43: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+      46: ifnull        61
+      49: aload_0
+      50: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+      53: invokevirtual #251                // Method dev/screamix/framegen/client/GlProgram.close:()V
+      56: aload_0
+      57: aconst_null
+      58: putfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+      61: aload_0
+      62: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+      65: ifnull        80
+      68: aload_0
+      69: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+      72: invokevirtual #251                // Method dev/screamix/framegen/client/GlProgram.close:()V
+      75: aload_0
+      76: aconst_null
+      77: putfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+      80: aload_0
+      81: getfield      #79                 // Field emptyVao:I
+      84: ifeq          99
+      87: aload_0
+      88: getfield      #79                 // Field emptyVao:I
+      91: invokestatic  #252                // Method org/lwjgl/opengl/GL30.glDeleteVertexArrays:(I)V
+      94: aload_0
+      95: iconst_0
+      96: putfield      #79                 // Field emptyVao:I
+      99: aload_0
+     100: getfield      #94                 // Field timerSupported:Z
+     103: ifeq          165
+     106: iconst_0
+     107: istore_1
+     108: iload_1
+     109: aload_0
+     110: getfield      #13                 // Field timerQueries:[I
+     113: arraylength
+     114: if_icmpge     155
+     117: aload_0
+     118: getfield      #13                 // Field timerQueries:[I
+     121: iload_1
+     122: iaload
+     123: ifeq          135
+     126: aload_0
+     127: getfield      #13                 // Field timerQueries:[I
+     130: iload_1
+     131: iaload
+     132: invokestatic  #255                // Method org/lwjgl/opengl/GL15.glDeleteQueries:(I)V
+     135: aload_0
+     136: getfield      #13                 // Field timerQueries:[I
+     139: iload_1
+     140: iconst_0
+     141: iastore
+     142: aload_0
+     143: getfield      #16                 // Field timerPending:[Z
+     146: iload_1
+     147: iconst_0
+     148: bastore
+     149: iinc          1, 1
+     152: goto          108
+     155: aload_0
+     156: iconst_0
+     157: putfield      #94                 // Field timerSupported:Z
+     160: aload_0
+     161: iconst_0
+     162: putfield      #258                // Field timerRunning:Z
+     165: aload_0
+     166: iconst_0
+     167: putfield      #30                 // Field initialised:Z
+     170: return
+
+  public void dispose();
+    Code:
+       0: aload_0
+       1: invokevirtual #118                // Method disposeInternal:()V
+       4: aload_0
+       5: iconst_0
+       6: putfield      #26                 // Field broken:Z
+       9: return
+
+  public static boolean supports(com.mojang.blaze3d.pipeline.RenderTarget);
+    Code:
+       0: aload_0
+       1: invokevirtual #261                // Method com/mojang/blaze3d/pipeline/RenderTarget.getColorTexture:()Lcom/mojang/renderpearl/api/textures/GpuTexture;
+       4: astore_3
+       5: aload_3
+       6: instanceof    #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+       9: ifeq          52
+      12: aload_3
+      13: checkcast     #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+      16: astore_2
+      17: aload_2
+      18: invokevirtual #269                // Method com/mojang/renderpearl/backend/opengl/GlTexture.isClosed:()Z
+      21: ifne          52
+      24: aload_0
+      25: invokevirtual #273                // Method com/mojang/blaze3d/pipeline/RenderTarget.getDepthTexture:()Lcom/mojang/renderpearl/api/textures/GpuTexture;
+      28: astore_3
+      29: aload_3
+      30: instanceof    #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+      33: ifeq          52
+      36: aload_3
+      37: checkcast     #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+      40: astore_1
+      41: aload_1
+      42: invokevirtual #269                // Method com/mojang/renderpearl/backend/opengl/GlTexture.isClosed:()Z
+      45: ifne          52
+      48: iconst_1
+      49: goto          53
+      52: iconst_0
+      53: ireturn
+
+  public boolean capture(com.mojang.blaze3d.pipeline.RenderTarget);
+    Code:
+       0: aload_1
+       1: invokestatic  #276                // Method supports:(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Z
+       4: ifne          9
+       7: iconst_0
+       8: ireturn
+       9: aload_0
+      10: aload_0
+      11: getfield      #121                // Field historyFbo:I
+      14: invokevirtual #280                // Method beginOffscreenState:(I)V
+      17: aload_0
+      18: getfield      #53                 // Field captureProgram:Ldev/screamix/framegen/client/GlProgram;
+      21: invokevirtual #283                // Method dev/screamix/framegen/client/GlProgram.use:()V
+      24: aload_0
+      25: iconst_0
+      26: aload_1
+      27: invokevirtual #261                // Method com/mojang/blaze3d/pipeline/RenderTarget.getColorTexture:()Lcom/mojang/renderpearl/api/textures/GpuTexture;
+      30: checkcast     #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+      33: invokevirtual #286                // Method com/mojang/renderpearl/backend/opengl/GlTexture.glId:()I
+      36: invokevirtual #289                // Method bindTexture:(II)V
+      39: aload_0
+      40: iconst_1
+      41: aload_1
+      42: invokevirtual #273                // Method com/mojang/blaze3d/pipeline/RenderTarget.getDepthTexture:()Lcom/mojang/renderpearl/api/textures/GpuTexture;
+      45: checkcast     #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+      48: invokevirtual #286                // Method com/mojang/renderpearl/backend/opengl/GlTexture.glId:()I
+      51: invokevirtual #289                // Method bindTexture:(II)V
+      54: aload_0
+      55: getfield      #53                 // Field captureProgram:Ldev/screamix/framegen/client/GlProgram;
+      58: ldc_w         #292                // String uSrcColor
+      61: iconst_0
+      62: invokevirtual #294                // Method dev/screamix/framegen/client/GlProgram.setInt:(Ljava/lang/String;I)V
+      65: aload_0
+      66: getfield      #53                 // Field captureProgram:Ldev/screamix/framegen/client/GlProgram;
+      69: ldc_w         #298                // String uSrcDepth
+      72: iconst_1
+      73: invokevirtual #294                // Method dev/screamix/framegen/client/GlProgram.setInt:(Ljava/lang/String;I)V
+      76: aload_0
+      77: getfield      #124                // Field width:I
+      80: aload_0
+      81: getfield      #127                // Field height:I
+      84: aload_0
+      85: getfield      #146                // Field historyColorTex:I
+      88: aload_0
+      89: getfield      #150                // Field historyDepthTex:I
+      92: aload_0
+      93: getfield      #121                // Field historyFbo:I
+      96: invokestatic  #300                // Method dev/screamix/framegen/client/GlDiag.staticInfo:(IIIII)V
+      99: ldc_w         #305                // String capture
+     102: invokestatic  #307                // Method dev/screamix/framegen/client/GlDiag.state:(Ljava/lang/String;)V
+     105: ldc_w         #310                // String capture/before
+     108: invokestatic  #312                // Method dev/screamix/framegen/client/GlDiag.errors:(Ljava/lang/String;)V
+     111: iconst_4
+     112: iconst_0
+     113: iconst_3
+     114: invokestatic  #315                // Method org/lwjgl/opengl/GL11.glDrawArrays:(III)V
+     117: ldc_w         #318                // String capture/after
+     120: invokestatic  #312                // Method dev/screamix/framegen/client/GlDiag.errors:(Ljava/lang/String;)V
+     123: iconst_1
+     124: istore_2
+     125: aload_0
+     126: invokevirtual #320                // Method endOffscreenState:()V
+     129: iload_2
+     130: ireturn
+     131: astore_3
+     132: aload_0
+     133: invokevirtual #320                // Method endOffscreenState:()V
+     136: aload_3
+     137: athrow
+    Exception table:
+       from    to  target type
+          17   125   131   any
+
+  public boolean warp(com.mojang.blaze3d.pipeline.RenderTarget, org.joml.Matrix4f, org.joml.Matrix4f, org.joml.Matrix4f, org.joml.Matrix4f, float, float, float, int, float, float, float, float, float, float, float, float, boolean, float, boolean, boolean, boolean);
+    Code:
+       0: aload_1
+       1: invokestatic  #276                // Method supports:(Lcom/mojang/blaze3d/pipeline/RenderTarget;)Z
+       4: ifne          9
+       7: iconst_0
+       8: ireturn
+       9: aload_0
+      10: getfield      #248                // Field outputFbo:I
+      13: ifne          23
+      16: aload_0
+      17: invokestatic  #160                // Method org/lwjgl/opengl/GL30.glGenFramebuffers:()I
+      20: putfield      #248                // Field outputFbo:I
+      23: aload_0
+      24: aload_0
+      25: getfield      #248                // Field outputFbo:I
+      28: invokevirtual #280                // Method beginOffscreenState:(I)V
+      31: ldc           #153                // int 36009
+      33: ldc           #166                // int 36064
+      35: sipush        3553
+      38: aload_1
+      39: invokevirtual #261                // Method com/mojang/blaze3d/pipeline/RenderTarget.getColorTexture:()Lcom/mojang/renderpearl/api/textures/GpuTexture;
+      42: checkcast     #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+      45: invokevirtual #286                // Method com/mojang/renderpearl/backend/opengl/GlTexture.glId:()I
+      48: iconst_0
+      49: invokestatic  #167                // Method org/lwjgl/opengl/GL30.glFramebufferTexture2D:(IIIII)V
+      52: ldc           #153                // int 36009
+      54: ldc_w         #323                // int 36096
+      57: sipush        3553
+      60: aload_1
+      61: invokevirtual #273                // Method com/mojang/blaze3d/pipeline/RenderTarget.getDepthTexture:()Lcom/mojang/renderpearl/api/textures/GpuTexture;
+      64: checkcast     #267                // class com/mojang/renderpearl/backend/opengl/GlTexture
+      67: invokevirtual #286                // Method com/mojang/renderpearl/backend/opengl/GlTexture.glId:()I
+      70: iconst_0
+      71: invokestatic  #167                // Method org/lwjgl/opengl/GL30.glFramebufferTexture2D:(IIIII)V
+      74: ldc           #153                // int 36009
+      76: invokestatic  #197                // Method org/lwjgl/opengl/GL30.glCheckFramebufferStatus:(I)I
+      79: ldc           #200                // int 36053
+      81: if_icmpeq     101
+      84: iconst_0
+      85: istore        23
+      87: aload_0
+      88: invokevirtual #324                // Method endTimer:()V
+      91: aload_0
+      92: invokevirtual #320                // Method endOffscreenState:()V
+      95: invokestatic  #327                // Method dev/screamix/framegen/client/GlDiag.endFrame:()V
+      98: iload         23
+     100: ireturn
+     101: aload_0
+     102: invokevirtual #330                // Method beginTimer:()V
+     105: aload_0
+     106: iconst_0
+     107: aload_0
+     108: getfield      #146                // Field historyColorTex:I
+     111: invokevirtual #289                // Method bindTexture:(II)V
+     114: aload_0
+     115: iconst_1
+     116: aload_0
+     117: getfield      #150                // Field historyDepthTex:I
+     120: invokevirtual #289                // Method bindTexture:(II)V
+     123: aload_0
+     124: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     127: invokevirtual #283                // Method dev/screamix/framegen/client/GlProgram.use:()V
+     130: aload_0
+     131: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     134: ldc_w         #333                // String uHistColor
+     137: iconst_0
+     138: invokevirtual #294                // Method dev/screamix/framegen/client/GlProgram.setInt:(Ljava/lang/String;I)V
+     141: aload_0
+     142: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     145: ldc_w         #335                // String uHistDepth
+     148: iconst_1
+     149: invokevirtual #294                // Method dev/screamix/framegen/client/GlProgram.setInt:(Ljava/lang/String;I)V
+     152: aload_0
+     153: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     156: ldc_w         #337                // String uNewInvVP
+     159: aload         5
+     161: invokevirtual #339                // Method dev/screamix/framegen/client/GlProgram.setMatrix:(Ljava/lang/String;Lorg/joml/Matrix4f;)V
+     164: aload_0
+     165: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     168: ldc_w         #343                // String uPrevVP
+     171: aload_2
+     172: invokevirtual #339                // Method dev/screamix/framegen/client/GlProgram.setMatrix:(Ljava/lang/String;Lorg/joml/Matrix4f;)V
+     175: aload_0
+     176: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     179: ldc_w         #345                // String uPrevInvVP
+     182: aload_3
+     183: invokevirtual #339                // Method dev/screamix/framegen/client/GlProgram.setMatrix:(Ljava/lang/String;Lorg/joml/Matrix4f;)V
+     186: aload_0
+     187: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     190: ldc_w         #347                // String uNewVP
+     193: aload         4
+     195: invokevirtual #339                // Method dev/screamix/framegen/client/GlProgram.setMatrix:(Ljava/lang/String;Lorg/joml/Matrix4f;)V
+     198: aload_0
+     199: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     202: ldc_w         #349                // String uDeltaPos
+     205: fload         6
+     207: fload         7
+     209: fload         8
+     211: invokevirtual #351                // Method dev/screamix/framegen/client/GlProgram.setVec3:(Ljava/lang/String;FFF)V
+     214: aload_0
+     215: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     218: ldc_w         #355                // String uDebugDepth
+     221: iload         22
+     223: ifeq          230
+     226: fconst_1
+     227: goto          231
+     230: fconst_0
+     231: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     234: aload_0
+     235: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     238: ldc_w         #361                // String uPassthrough
+     241: iload         20
+     243: ifeq          255
+     246: iload         22
+     248: ifne          255
+     251: fconst_1
+     252: goto          256
+     255: fconst_0
+     256: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     259: aload_0
+     260: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     263: ldc_w         #363                // String uNearLock
+     266: fload         11
+     268: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     271: aload_0
+     272: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     275: ldc_w         #365                // String uRideCenter
+     278: fload         12
+     280: fload         13
+     282: fload         14
+     284: invokevirtual #351                // Method dev/screamix/framegen/client/GlProgram.setVec3:(Ljava/lang/String;FFF)V
+     287: aload_0
+     288: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     291: ldc_w         #367                // String uRideRadius
+     294: fload         15
+     296: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     299: aload_0
+     300: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     303: ldc_w         #369                // String uNearFar
+     306: fload         16
+     308: fload         17
+     310: invokevirtual #371                // Method dev/screamix/framegen/client/GlProgram.setVec2:(Ljava/lang/String;FF)V
+     313: aload_0
+     314: getfield      #61                 // Field backgroundProgram:Ldev/screamix/framegen/client/GlProgram;
+     317: ldc_w         #375                // String uDepthToNdc
+     320: iload         18
+     322: ifeq          329
+     325: fconst_1
+     326: goto          330
+     329: fconst_2
+     330: iload         18
+     332: ifeq          339
+     335: fconst_0
+     336: goto          342
+     339: ldc_w         #377                // float -1.0f
+     342: invokevirtual #371                // Method dev/screamix/framegen/client/GlProgram.setVec2:(Ljava/lang/String;FF)V
+     345: ldc_w         #378                // String warp/background
+     348: invokestatic  #307                // Method dev/screamix/framegen/client/GlDiag.state:(Ljava/lang/String;)V
+     351: ldc_w         #380                // String warp/background-before
+     354: invokestatic  #312                // Method dev/screamix/framegen/client/GlDiag.errors:(Ljava/lang/String;)V
+     357: iconst_4
+     358: iconst_0
+     359: iconst_3
+     360: invokestatic  #315                // Method org/lwjgl/opengl/GL11.glDrawArrays:(III)V
+     363: ldc_w         #382                // String warp/background-after
+     366: invokestatic  #312                // Method dev/screamix/framegen/client/GlDiag.errors:(Ljava/lang/String;)V
+     369: iload         20
+     371: ifeq          414
+     374: iload         22
+     376: ifne          414
+     379: iconst_0
+     380: iconst_0
+     381: fload         16
+     383: fload         17
+     385: fload         6
+     387: fload         7
+     389: fload         8
+     391: iconst_1
+     392: iload         22
+     394: invokestatic  #384                // Method dev/screamix/framegen/client/GlDiag.frameInfo:(IIFFFFFZZ)V
+     397: iconst_1
+     398: istore        23
+     400: aload_0
+     401: invokevirtual #324                // Method endTimer:()V
+     404: aload_0
+     405: invokevirtual #320                // Method endOffscreenState:()V
+     408: invokestatic  #327                // Method dev/screamix/framegen/client/GlDiag.endFrame:()V
+     411: iload         23
+     413: ireturn
+     414: iconst_1
+     415: aload_0
+     416: getfield      #124                // Field width:I
+     419: iload         9
+     421: iadd
+     422: iconst_1
+     423: isub
+     424: iload         9
+     426: idiv
+     427: invokestatic  #388                // Method java/lang/Math.max:(II)I
+     430: istore        23
+     432: iconst_1
+     433: aload_0
+     434: getfield      #127                // Field height:I
+     437: iload         9
+     439: iadd
+     440: iconst_1
+     441: isub
+     442: iload         9
+     444: idiv
+     445: invokestatic  #388                // Method java/lang/Math.max:(II)I
+     448: istore        24
+     450: iconst_1
+     451: invokestatic  #394                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._depthMask:(Z)V
+     454: invokestatic  #172                // Method org/lwjgl/system/MemoryStack.stackPush:()Lorg/lwjgl/system/MemoryStack;
+     457: astore        25
+     459: sipush        6145
+     462: iconst_0
+     463: aload         25
+     465: fconst_0
+     466: invokevirtual #398                // Method org/lwjgl/system/MemoryStack.floats:(F)Ljava/nio/FloatBuffer;
+     469: invokestatic  #402                // Method org/lwjgl/opengl/GL30.glClearBufferfv:(IILjava/nio/FloatBuffer;)V
+     472: aload         25
+     474: ifnull        512
+     477: aload         25
+     479: invokevirtual #188                // Method org/lwjgl/system/MemoryStack.close:()V
+     482: goto          512
+     485: astore        26
+     487: aload         25
+     489: ifnull        509
+     492: aload         25
+     494: invokevirtual #188                // Method org/lwjgl/system/MemoryStack.close:()V
+     497: goto          509
+     500: astore        27
+     502: aload         26
+     504: aload         27
+     506: invokevirtual #193                // Method java/lang/Throwable.addSuppressed:(Ljava/lang/Throwable;)V
+     509: aload         26
+     511: athrow
+     512: invokestatic  #406                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._enableDepthTest:()V
+     515: sipush        516
+     518: invokestatic  #409                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._depthFunc:(I)V
+     521: aload_0
+     522: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     525: invokevirtual #283                // Method dev/screamix/framegen/client/GlProgram.use:()V
+     528: aload_0
+     529: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     532: ldc_w         #333                // String uHistColor
+     535: iconst_0
+     536: invokevirtual #294                // Method dev/screamix/framegen/client/GlProgram.setInt:(Ljava/lang/String;I)V
+     539: aload_0
+     540: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     543: ldc_w         #335                // String uHistDepth
+     546: iconst_1
+     547: invokevirtual #294                // Method dev/screamix/framegen/client/GlProgram.setInt:(Ljava/lang/String;I)V
+     550: aload_0
+     551: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     554: ldc_w         #345                // String uPrevInvVP
+     557: aload_3
+     558: invokevirtual #339                // Method dev/screamix/framegen/client/GlProgram.setMatrix:(Ljava/lang/String;Lorg/joml/Matrix4f;)V
+     561: aload_0
+     562: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     565: ldc_w         #347                // String uNewVP
+     568: aload         4
+     570: invokevirtual #339                // Method dev/screamix/framegen/client/GlProgram.setMatrix:(Ljava/lang/String;Lorg/joml/Matrix4f;)V
+     573: aload_0
+     574: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     577: ldc_w         #349                // String uDeltaPos
+     580: fload         6
+     582: fload         7
+     584: fload         8
+     586: invokevirtual #351                // Method dev/screamix/framegen/client/GlProgram.setVec3:(Ljava/lang/String;FFF)V
+     589: aload_0
+     590: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     593: ldc_w         #412                // String uGrid
+     596: iload         23
+     598: iload         24
+     600: invokevirtual #414                // Method dev/screamix/framegen/client/GlProgram.setIVec2:(Ljava/lang/String;II)V
+     603: aload_0
+     604: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     607: ldc_w         #418                // String uEdgeThreshold
+     610: fload         10
+     612: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     615: aload_0
+     616: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     619: ldc_w         #363                // String uNearLock
+     622: fload         11
+     624: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     627: aload_0
+     628: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     631: ldc_w         #365                // String uRideCenter
+     634: fload         12
+     636: fload         13
+     638: fload         14
+     640: invokevirtual #351                // Method dev/screamix/framegen/client/GlProgram.setVec3:(Ljava/lang/String;FFF)V
+     643: aload_0
+     644: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     647: ldc_w         #367                // String uRideRadius
+     650: fload         15
+     652: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     655: aload_0
+     656: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     659: ldc_w         #369                // String uNearFar
+     662: fload         16
+     664: fload         17
+     666: invokevirtual #371                // Method dev/screamix/framegen/client/GlProgram.setVec2:(Ljava/lang/String;FF)V
+     669: aload_0
+     670: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     673: ldc_w         #375                // String uDepthToNdc
+     676: iload         18
+     678: ifeq          685
+     681: fconst_1
+     682: goto          686
+     685: fconst_2
+     686: iload         18
+     688: ifeq          695
+     691: fconst_0
+     692: goto          698
+     695: ldc_w         #377                // float -1.0f
+     698: invokevirtual #371                // Method dev/screamix/framegen/client/GlProgram.setVec2:(Ljava/lang/String;FF)V
+     701: aload_0
+     702: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     705: ldc_w         #420                // String uTint
+     708: iload         21
+     710: ifeq          719
+     713: ldc_w         #422                // float 0.35f
+     716: goto          720
+     719: fconst_0
+     720: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     723: aload_0
+     724: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     727: ldc_w         #423                // String uSharpen
+     730: fload         19
+     732: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     735: aload_0
+     736: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     739: ldc_w         #425                // String uTexel
+     742: fconst_1
+     743: iconst_1
+     744: aload_0
+     745: getfield      #124                // Field width:I
+     748: invokestatic  #388                // Method java/lang/Math.max:(II)I
+     751: i2f
+     752: fdiv
+     753: fconst_1
+     754: iconst_1
+     755: aload_0
+     756: getfield      #127                // Field height:I
+     759: invokestatic  #388                // Method java/lang/Math.max:(II)I
+     762: i2f
+     763: fdiv
+     764: invokevirtual #371                // Method dev/screamix/framegen/client/GlProgram.setVec2:(Ljava/lang/String;FF)V
+     767: aload_0
+     768: getfield      #70                 // Field warpProgram:Ldev/screamix/framegen/client/GlProgram;
+     771: ldc_w         #355                // String uDebugDepth
+     774: iload         22
+     776: ifeq          783
+     779: fconst_1
+     780: goto          784
+     783: fconst_0
+     784: invokevirtual #357                // Method dev/screamix/framegen/client/GlProgram.setFloat:(Ljava/lang/String;F)V
+     787: iload         23
+     789: iload         24
+     791: fload         16
+     793: fload         17
+     795: fload         6
+     797: fload         7
+     799: fload         8
+     801: iconst_0
+     802: iload         22
+     804: invokestatic  #384                // Method dev/screamix/framegen/client/GlDiag.frameInfo:(IIFFFFFZZ)V
+     807: ldc_w         #427                // String warp/grid
+     810: invokestatic  #307                // Method dev/screamix/framegen/client/GlDiag.state:(Ljava/lang/String;)V
+     813: ldc_w         #429                // String warp/grid-before
+     816: invokestatic  #312                // Method dev/screamix/framegen/client/GlDiag.errors:(Ljava/lang/String;)V
+     819: iconst_4
+     820: iconst_0
+     821: iload         23
+     823: bipush        6
+     825: imul
+     826: iload         24
+     828: invokestatic  #431                // Method org/lwjgl/opengl/GL31.glDrawArraysInstanced:(IIII)V
+     831: ldc_w         #437                // String warp/grid-after
+     834: invokestatic  #312                // Method dev/screamix/framegen/client/GlDiag.errors:(Ljava/lang/String;)V
+     837: iconst_1
+     838: istore        25
+     840: aload_0
+     841: invokevirtual #324                // Method endTimer:()V
+     844: aload_0
+     845: invokevirtual #320                // Method endOffscreenState:()V
+     848: invokestatic  #327                // Method dev/screamix/framegen/client/GlDiag.endFrame:()V
+     851: iload         25
+     853: ireturn
+     854: astore        28
+     856: aload_0
+     857: invokevirtual #324                // Method endTimer:()V
+     860: aload_0
+     861: invokevirtual #320                // Method endOffscreenState:()V
+     864: invokestatic  #327                // Method dev/screamix/framegen/client/GlDiag.endFrame:()V
+     867: aload         28
+     869: athrow
+    Exception table:
+       from    to  target type
+         459   472   485   Class java/lang/Throwable
+         492   497   500   Class java/lang/Throwable
+          31    87   854   any
+         101   400   854   any
+         414   840   854   any
+         854   856   854   any
+
+  private void beginTimer();
+    Code:
+       0: aload_0
+       1: getfield      #94                 // Field timerSupported:Z
+       4: ifne          8
+       7: return
+       8: aload_0
+       9: getfield      #16                 // Field timerPending:[Z
+      12: aload_0
+      13: getfield      #439                // Field timerIndex:I
+      16: baload
+      17: ifeq          75
+      20: aload_0
+      21: getfield      #13                 // Field timerQueries:[I
+      24: aload_0
+      25: getfield      #439                // Field timerIndex:I
+      28: iaload
+      29: ldc_w         #442                // int 34919
+      32: invokestatic  #443                // Method org/lwjgl/opengl/GL15.glGetQueryObjecti:(II)I
+      35: ifne          39
+      38: return
+      39: aload_0
+      40: getfield      #13                 // Field timerQueries:[I
+      43: aload_0
+      44: getfield      #439                // Field timerIndex:I
+      47: iaload
+      48: ldc_w         #446                // int 34918
+      51: invokestatic  #447                // Method org/lwjgl/opengl/GL33.glGetQueryObjecti64:(II)J
+      54: lstore_1
+      55: aload_0
+      56: lload_1
+      57: l2d
+      58: ldc2_w        #453                // double 1000000.0d
+      61: ddiv
+      62: putfield      #22                 // Field lastWarpMillis:D
+      65: aload_0
+      66: getfield      #16                 // Field timerPending:[Z
+      69: aload_0
+      70: getfield      #439                // Field timerIndex:I
+      73: iconst_0
+      74: bastore
+      75: ldc_w         #455                // int 35007
+      78: aload_0
+      79: getfield      #13                 // Field timerQueries:[I
+      82: aload_0
+      83: getfield      #439                // Field timerIndex:I
+      86: iaload
+      87: invokestatic  #456                // Method org/lwjgl/opengl/GL15.glBeginQuery:(II)V
+      90: aload_0
+      91: iconst_1
+      92: putfield      #258                // Field timerRunning:Z
+      95: goto          109
+      98: astore_1
+      99: aload_0
+     100: iconst_0
+     101: putfield      #94                 // Field timerSupported:Z
+     104: aload_0
+     105: iconst_0
+     106: putfield      #258                // Field timerRunning:Z
+     109: return
+    Exception table:
+       from    to  target type
+           8    38    98   Class java/lang/Throwable
+          39    95    98   Class java/lang/Throwable
+
+  private void endTimer();
+    Code:
+       0: aload_0
+       1: getfield      #258                // Field timerRunning:Z
+       4: ifne          8
+       7: return
+       8: aload_0
+       9: iconst_0
+      10: putfield      #258                // Field timerRunning:Z
+      13: ldc_w         #455                // int 35007
+      16: invokestatic  #459                // Method org/lwjgl/opengl/GL15.glEndQuery:(I)V
+      19: aload_0
+      20: getfield      #16                 // Field timerPending:[Z
+      23: aload_0
+      24: getfield      #439                // Field timerIndex:I
+      27: iconst_1
+      28: bastore
+      29: aload_0
+      30: aload_0
+      31: getfield      #439                // Field timerIndex:I
+      34: iconst_1
+      35: iadd
+      36: aload_0
+      37: getfield      #13                 // Field timerQueries:[I
+      40: arraylength
+      41: irem
+      42: putfield      #439                // Field timerIndex:I
+      45: goto          54
+      48: astore_1
+      49: aload_0
+      50: iconst_0
+      51: putfield      #94                 // Field timerSupported:Z
+      54: return
+    Exception table:
+       from    to  target type
+          13    45    48   Class java/lang/Throwable
+
+  public double getLastWarpMillis();
+    Code:
+       0: aload_0
+       1: getfield      #22                 // Field lastWarpMillis:D
+       4: dreturn
+
+  private void beginOffscreenState(int);
+    Code:
+       0: aload_0
+       1: ldc           #153                // int 36009
+       3: invokestatic  #154                // Method com/mojang/renderpearl/backend/opengl/GlStateManager.getFrameBuffer:(I)I
+       6: putfield      #462                // Field savedDrawFbo:I
+       9: aload_0
+      10: ldc_w         #465                // int 34229
+      13: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      16: putfield      #466                // Field savedVao:I
+      19: aload_0
+      20: ldc_w         #469                // int 35725
+      23: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      26: putfield      #470                // Field savedProgram:I
+      29: aload_0
+      30: ldc_w         #475                // int 34016
+      33: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      36: putfield      #476                // Field savedActiveTexture:I
+      39: sipush        2978
+      42: aload_0
+      43: getfield      #7                  // Field savedViewport:[I
+      46: invokestatic  #479                // Method org/lwjgl/opengl/GL11.glGetIntegerv:(I[I)V
+      49: ldc_w         #483                // int 33984
+      52: invokestatic  #484                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._activeTexture:(I)V
+      55: aload_0
+      56: ldc           #219                // int 32873
+      58: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      61: putfield      #487                // Field savedColorTexture:I
+      64: aload_0
+      65: ldc_w         #490                // int 35097
+      68: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      71: putfield      #491                // Field savedColorSampler:I
+      74: ldc_w         #494                // int 33985
+      77: invokestatic  #484                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._activeTexture:(I)V
+      80: aload_0
+      81: ldc           #219                // int 32873
+      83: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      86: putfield      #495                // Field savedDepthTexture:I
+      89: aload_0
+      90: ldc_w         #490                // int 35097
+      93: invokestatic  #220                // Method org/lwjgl/opengl/GL11.glGetInteger:(I)I
+      96: putfield      #498                // Field savedDepthSampler:I
+      99: iconst_0
+     100: iconst_0
+     101: invokestatic  #501                // Method org/lwjgl/opengl/GL33.glBindSampler:(II)V
+     104: iconst_1
+     105: iconst_0
+     106: invokestatic  #501                // Method org/lwjgl/opengl/GL33.glBindSampler:(II)V
+     109: ldc           #153                // int 36009
+     111: iload_1
+     112: invokestatic  #163                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glBindFramebuffer:(II)V
+     115: iconst_0
+     116: iconst_0
+     117: aload_0
+     118: getfield      #124                // Field width:I
+     121: aload_0
+     122: getfield      #127                // Field height:I
+     125: invokestatic  #504                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._viewport:(IIII)V
+     128: aload_0
+     129: getfield      #79                 // Field emptyVao:I
+     132: invokestatic  #507                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glBindVertexArray:(I)V
+     135: iconst_0
+     136: invokestatic  #510                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._disableBlend:(I)V
+     139: iconst_1
+     140: invokestatic  #510                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._disableBlend:(I)V
+     143: invokestatic  #513                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._disableCull:()V
+     146: invokestatic  #516                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._disableScissorTest:()V
+     149: invokestatic  #519                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._disableDepthTest:()V
+     152: invokestatic  #522                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._disablePolygonOffset:()V
+     155: iconst_0
+     156: invokestatic  #394                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._depthMask:(Z)V
+     159: bipush        15
+     161: invokestatic  #527                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._colorMask:(I)V
+     164: return
+
+  private void endOffscreenState();
+    Code:
+       0: ldc           #153                // int 36009
+       2: aload_0
+       3: getfield      #462                // Field savedDrawFbo:I
+       6: invokestatic  #163                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glBindFramebuffer:(II)V
+       9: aload_0
+      10: getfield      #7                  // Field savedViewport:[I
+      13: iconst_0
+      14: iaload
+      15: aload_0
+      16: getfield      #7                  // Field savedViewport:[I
+      19: iconst_1
+      20: iaload
+      21: aload_0
+      22: getfield      #7                  // Field savedViewport:[I
+      25: iconst_2
+      26: iaload
+      27: aload_0
+      28: getfield      #7                  // Field savedViewport:[I
+      31: iconst_3
+      32: iaload
+      33: invokestatic  #504                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._viewport:(IIII)V
+      36: aload_0
+      37: getfield      #466                // Field savedVao:I
+      40: invokestatic  #507                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glBindVertexArray:(I)V
+      43: aload_0
+      44: getfield      #470                // Field savedProgram:I
+      47: invokestatic  #530                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._glUseProgram:(I)V
+      50: aload_0
+      51: iconst_0
+      52: aload_0
+      53: getfield      #487                // Field savedColorTexture:I
+      56: invokevirtual #289                // Method bindTexture:(II)V
+      59: aload_0
+      60: iconst_1
+      61: aload_0
+      62: getfield      #495                // Field savedDepthTexture:I
+      65: invokevirtual #289                // Method bindTexture:(II)V
+      68: iconst_0
+      69: aload_0
+      70: getfield      #491                // Field savedColorSampler:I
+      73: invokestatic  #501                // Method org/lwjgl/opengl/GL33.glBindSampler:(II)V
+      76: iconst_1
+      77: aload_0
+      78: getfield      #498                // Field savedDepthSampler:I
+      81: invokestatic  #501                // Method org/lwjgl/opengl/GL33.glBindSampler:(II)V
+      84: aload_0
+      85: getfield      #476                // Field savedActiveTexture:I
+      88: invokestatic  #484                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._activeTexture:(I)V
+      91: return
+
+  private void bindTexture(int, int);
+    Code:
+       0: ldc_w         #483                // int 33984
+       3: iload_1
+       4: iadd
+       5: invokestatic  #484                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._activeTexture:(I)V
+       8: iload_2
+       9: invokestatic  #223                // Method com/mojang/renderpearl/backend/opengl/GlStateManager._bindTexture:(I)V
+      12: return
+
+  public int getWidth();
+    Code:
+       0: aload_0
+       1: getfield      #124                // Field width:I
+       4: ireturn
+
+  public int getHeight();
+    Code:
+       0: aload_0
+       1: getfield      #127                // Field height:I
+       4: ireturn
+}

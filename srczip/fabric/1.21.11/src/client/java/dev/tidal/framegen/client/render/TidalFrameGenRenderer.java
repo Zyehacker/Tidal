@@ -10,6 +10,7 @@ import java.util.Arrays;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.world.phys.Vec3;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
@@ -81,6 +82,23 @@ public final class TidalFrameGenRenderer {
    private int historyRenderHeight = -1;
    private int historyOutputWidth = -1;
    private int historyOutputHeight = -1;
+   private long overBudgetSinceNanos;
+   private GpuTexture depthFormatSource;
+   private int depthFormatValue = GlPostCore.DEFAULT_DEPTH_FORMAT;
+
+   /** Internal depth format of the target we blit depth from; snapshots must match it exactly. */
+   private int depthFormatOf(RenderTarget src) {
+      GpuTexture depth = src.getDepthTexture();
+      if (depth != this.depthFormatSource) {
+         this.depthFormatSource = depth;
+         int format = GlPostCore.textureInternalFormat(FrameGenRenderTargets.textureId(depth));
+         if (format != this.depthFormatValue) {
+            TidalFrameGen.LOGGER.info("TidalFrameGen: source depth internal format 0x{}", Integer.toHexString(format));
+         }
+         this.depthFormatValue = format;
+      }
+      return this.depthFormatValue;
+   }
 
    private TidalFrameGenRenderer() {
    }
@@ -96,13 +114,17 @@ public final class TidalFrameGenRenderer {
       }
       if (mc.level != this.lastLevel) {
          this.lastLevel = mc.level;
-         this.resetFrameHistory();
+         if (mc.level == null) {
+            this.close();
+         } else {
+            this.resetFrameHistory();
+         }
       }
       if (this.disabledForSession) {
          this.inactiveReason = this.disableReason;
       } else if (!TidalFrameGenConfig.frameGeneration()) {
          if (this.frameGenerationWasEnabled) {
-            this.resetFrameHistory();
+            this.close();
          }
          this.frameGenerationWasEnabled = false;
       } else {
@@ -111,6 +133,12 @@ public final class TidalFrameGenRenderer {
          }
          this.frameGenerationWasEnabled = true;
          if (mc.level != null && !minimized(mc)) {
+            RenderTarget main = FrameGenTargetAccess.getMainTarget(mc);
+            if (!FrameGenRenderTargets.supports(main)) {
+               this.close();
+               this.inactiveReason = "unsupported graphics backend (OpenGL required)";
+               return;
+            }
             this.updateHistoryDimensions(mc);
             this.captureParity = 1 - this.captureParity;
 
@@ -303,22 +331,48 @@ public final class TidalFrameGenRenderer {
    public void disable(String reason, Throwable error) {
       this.disabledForSession = true;
       this.disableReason = reason + (error != null ? ": " + String.valueOf(error) : "");
-      this.syntheticPending = false;
-      this.depthCaptured = false;
+      this.close();
       TidalFrameGen.LOGGER.error("TidalFrameGen: {} - frame generation is disabled for the rest of this session", reason, error);
    }
 
    public String statusLine() {
       if (this.disabledForSession) {
-         return "Temporarily disabled: " + this.disableReason;
+         return "Unavailable: " + this.disableReason;
       }
       if (!TidalFrameGenConfig.frameGeneration()) {
          return "Disabled";
       }
       if (this.inactiveReason != null) {
-         return "Temporarily disabled: " + this.inactiveReason;
+         return "Unavailable: " + this.inactiveReason;
       }
       return this.syntheticFrames == 0L ? "Initializing" : "Active";
+   }
+
+   public void close() {
+      for (GlTarget[] targets : new GlTarget[][] {
+            this.worldSnapshots, this.hudSnapshots, this.handDepthSnapshots,
+            this.depthSnapshots, this.mvTargets
+      }) {
+         for (int i = 0; i < targets.length; i++) {
+            if (targets[i] != null) {
+               targets[i].destroy();
+               targets[i] = null;
+            }
+         }
+      }
+      if (this.syntheticTarget != null) {
+         this.syntheticTarget.destroy();
+         this.syntheticTarget = null;
+      }
+      GlPostCore.destroyInstance();
+      FrameGenRenderTargets.destroyAll();
+      this.resetFrameHistory();
+      this.syntheticFrames = 0L;
+      this.overBudgetSinceNanos = 0L;
+      this.worldW = this.worldH = this.hudW = this.hudH = -1;
+      this.handDepthW = this.handDepthH = this.depthW = this.depthH = -1;
+      this.historyRenderWidth = this.historyRenderHeight = -1;
+      this.historyOutputWidth = this.historyOutputHeight = -1;
    }
 
    public boolean isDisabledForSession() {
@@ -402,14 +456,14 @@ public final class TidalFrameGenRenderer {
 
    private void copyDepthSnapshot(Minecraft mc) {
       if (TidalFsrUpscaler.INSTANCE.fsrFrameActive() && TidalFsrUpscaler.INSTANCE.sceneRenderTarget() != null) {
-         this.ensureDepthResources(TidalFsrUpscaler.INSTANCE.sceneRenderTarget().width, TidalFsrUpscaler.INSTANCE.sceneRenderTarget().height);
          DepthTextureTarget scene = TidalFsrUpscaler.INSTANCE.sceneRenderTarget();
+         this.ensureDepthResources(scene.width, scene.height, this.depthFormatOf(scene));
          GlPostCore.blitDepth(FrameGenRenderTargets.framebuffer(scene), this.depthSnapshots[this.captureParity].fbo(), this.depthW, this.depthH);
          this.depthSnapshotReady[this.captureParity] = true;
       } else {
          RenderTarget depthOwner = FrameGenTargetAccess.getMainTarget(mc);
          if (depthOwner != null && depthOwner.getDepthTexture() != null) {
-            this.ensureDepthResources(depthOwner.width, depthOwner.height);
+            this.ensureDepthResources(depthOwner.width, depthOwner.height, this.depthFormatOf(depthOwner));
             GlPostCore.blitDepth(FrameGenRenderTargets.framebuffer(depthOwner), this.depthSnapshots[this.captureParity].fbo(), this.depthW, this.depthH);
             this.depthSnapshotReady[this.captureParity] = true;
          } else {
@@ -448,11 +502,14 @@ public final class TidalFrameGenRenderer {
             ? TidalFsrUpscaler.INSTANCE.sceneRenderTarget()
             : FrameGenTargetAccess.getMainTarget(mc);
       if (depthOwner != null && depthOwner.getDepthTexture() != null) {
-         if (this.handDepthSnapshots[this.captureParity] == null || this.handDepthW != depthOwner.width || this.handDepthH != depthOwner.height) {
+         int handFormat = this.depthFormatOf(depthOwner);
+         if (this.handDepthSnapshots[this.captureParity] == null || this.handDepthW != depthOwner.width || this.handDepthH != depthOwner.height || this.handDepthSnapshots[this.captureParity].depthFormat() != handFormat) {
             this.closeHandDepthSlots();
 
             for(int i = 0; i < this.handDepthSnapshots.length; ++i) {
-               this.handDepthSnapshots[i] = new GlTarget("TidalFrameGen FG HandDepth", depthOwner.width, depthOwner.height, true);
+               this.handDepthSnapshots[i] = GlTarget.depthOnly(
+                     "TidalFrameGen FG HandDepth", depthOwner.width, depthOwner.height,
+                     handFormat);
             }
 
             this.handDepthW = depthOwner.width;
@@ -532,9 +589,9 @@ public final class TidalFrameGenRenderer {
       }
    }
 
-   private void ensureDepthResources(int w, int h) {
+   private void ensureDepthResources(int w, int h, int depthFormat) {
       if (w > 0 && h > 0) {
-         if (this.depthSnapshots[this.captureParity] == null || this.depthW != w || this.depthH != h) {
+         if (this.depthSnapshots[this.captureParity] == null || this.depthW != w || this.depthH != h || this.depthSnapshots[this.captureParity].depthFormat() != depthFormat) {
             Arrays.fill(this.depthSnapshotReady, false);
 
             for(int i = 0; i < this.depthSnapshots.length; ++i) {
@@ -542,7 +599,8 @@ public final class TidalFrameGenRenderer {
                   this.depthSnapshots[i].destroy();
                }
 
-               this.depthSnapshots[i] = new GlTarget("TidalFrameGen FG Depth", w, h, true);
+               this.depthSnapshots[i] = GlTarget.depthOnly(
+                     "TidalFrameGen FG Depth", w, h, depthFormat);
             }
 
             for(int i = 0; i < this.mvTargets.length; ++i) {
@@ -628,8 +686,23 @@ public final class TidalFrameGenRenderer {
       int[] textures = mvec ? new int[]{this.worldSnapshots[srcSlot].colorTexture(), this.hudSnapshots[srcSlot].colorTexture(), this.hudSnapshots[1 - srcSlot].colorTexture(), this.worldSnapshots[1 - srcSlot].colorTexture(), this.handDepthSnapshots[srcSlot].depthTexture(), this.handDepthSnapshots[1 - srcSlot].depthTexture(), this.currentMvTarget().colorTexture()} : new int[]{this.worldSnapshots[srcSlot].colorTexture(), this.hudSnapshots[srcSlot].colorTexture(), this.hudSnapshots[1 - srcSlot].colorTexture(), this.worldSnapshots[1 - srcSlot].colorTexture(), this.handDepthSnapshots[srcSlot].depthTexture(), this.depthSnapshots[srcSlot].depthTexture()};
       core.runPass(program, this.syntheticTarget.fbo(), this.worldW, this.worldH, samplers, textures, false);
       this.present(mc, core);
-      this.diagnosticsFrameGenCpuNanos += System.nanoTime() - cpuStartNanos;
+      long finishedNanos = System.nanoTime();
+      long passNanos = finishedNanos - cpuStartNanos;
+      this.diagnosticsFrameGenCpuNanos += passNanos;
       ++this.diagnosticsFrameGenSamples;
+      long frameBudgetNanos = Math.max(1_000_000L,
+            (long)(Math.max(MIN_FRAME_SECONDS, this.realFrameSeconds) * 1_000_000_000.0));
+      if (passNanos > frameBudgetNanos) {
+         if (this.overBudgetSinceNanos == 0L) {
+            this.overBudgetSinceNanos = cpuStartNanos;
+         } else if (finishedNanos - this.overBudgetSinceNanos >= 3_000_000_000L) {
+            this.disable("FrameGen pass exceeded the frame budget for 3 seconds ("
+                  + (passNanos / 1_000_000L) + " ms > "
+                  + (frameBudgetNanos / 1_000_000L) + " ms)", null);
+         }
+      } else {
+         this.overBudgetSinceNanos = 0L;
+      }
    }
 
    private void present(Minecraft mc, GlPostCore core) {
@@ -638,6 +711,7 @@ public final class TidalFrameGenRenderer {
       int blit = core.program("tidal_present");
       core.runPass(blit, 0, windowW, windowH, new String[]{"InSampler"}, new int[]{this.syntheticTarget.colorTexture()}, true);
       org.lwjgl.glfw.GLFW.glfwSwapBuffers(mc.getWindow().handle());
+      GlPostCore.checkGlError("present");
       ++this.diagnosticsGeneratedFrames;
    }
 }

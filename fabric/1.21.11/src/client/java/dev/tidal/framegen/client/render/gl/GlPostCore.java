@@ -78,7 +78,7 @@ public final class GlPostCore {
    public static final int DEFAULT_DEPTH_FORMAT = 33190;
    private static final int DEPTH24_STENCIL8 = 35056;
    private static final int DEPTH32F_STENCIL8 = 36013;
-   private static final boolean GL_CHECK = true;
+   private static final boolean GL_CHECK = Boolean.getBoolean("tidal.framegen.glcheck");
    private static final Set<String> REPORTED_GL_ERRORS = new HashSet<>();
 
    public static boolean isStencilFormat(int internalFormat) {

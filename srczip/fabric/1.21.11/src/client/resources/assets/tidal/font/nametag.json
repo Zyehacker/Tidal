@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "tidal:gui/liquid-glass/tidal/brand/logo.png",
+      "height": 9,
+      "ascent": 7,
+      "chars": ["\uE000"]
+    }
+  ]
+}

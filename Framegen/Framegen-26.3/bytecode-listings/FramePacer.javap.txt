@@ -1,0 +1,291 @@
+Compiled from "FramePacer.java"
+public final class dev.screamix.framegen.client.FramePacer {
+  private static final long SECOND = 1000000000l;
+
+  private static final double COST_SMOOTHING = 0.1d;
+
+  private static final double SLEEP_SMOOTHING = 0.05d;
+
+  private static boolean pacing;
+
+  private static long period;
+
+  private static long deadline;
+
+  private static long frameStart;
+
+  private static long lastRealPresent;
+
+  private static double generatedCost;
+
+  private static double realCost;
+
+  private static double sleepMean;
+
+  private static double sleepDeviation;
+
+  private dev.screamix.framegen.client.FramePacer();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  static void frameStarted();
+    Code:
+       0: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+       3: putstatic     #13                 // Field frameStart:J
+       6: return
+
+  static boolean isBehind();
+    Code:
+       0: getstatic     #19                 // Field pacing:Z
+       3: ifne          8
+       6: iconst_0
+       7: ireturn
+       8: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+      11: getstatic     #23                 // Field generatedCost:D
+      14: d2l
+      15: ladd
+      16: getstatic     #27                 // Field deadline:J
+      19: lcmp
+      20: iflt          27
+      23: iconst_1
+      24: goto          28
+      27: iconst_0
+      28: ireturn
+
+  static boolean isRealFrameDue(int);
+    Code:
+       0: iload_0
+       1: ifle          12
+       4: getstatic     #30                 // Field lastRealPresent:J
+       7: lconst_0
+       8: lcmp
+       9: ifne          14
+      12: iconst_0
+      13: ireturn
+      14: getstatic     #30                 // Field lastRealPresent:J
+      17: ldc2_w        #33                 // long 1000000000l
+      20: iload_0
+      21: i2l
+      22: ldiv
+      23: ladd
+      24: lstore_1
+      25: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+      28: getstatic     #23                 // Field generatedCost:D
+      31: getstatic     #35                 // Field realCost:D
+      34: dadd
+      35: d2l
+      36: ladd
+      37: lload_1
+      38: lcmp
+      39: ifle          46
+      42: iconst_1
+      43: goto          47
+      46: iconst_0
+      47: ireturn
+
+  static boolean isPacing();
+    Code:
+       0: getstatic     #19                 // Field pacing:Z
+       3: ireturn
+
+  static void beforePresent(int, boolean, boolean);
+    Code:
+       0: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+       3: lstore_3
+       4: getstatic     #13                 // Field frameStart:J
+       7: lconst_0
+       8: lcmp
+       9: ifeq          20
+      12: iload_2
+      13: ifne          20
+      16: iconst_1
+      17: goto          21
+      20: iconst_0
+      21: istore        5
+      23: getstatic     #13                 // Field frameStart:J
+      26: lconst_0
+      27: lcmp
+      28: ifeq          84
+      31: lload_3
+      32: getstatic     #13                 // Field frameStart:J
+      35: lsub
+      36: l2d
+      37: dstore        6
+      39: iload_2
+      40: ifeq          63
+      43: getstatic     #23                 // Field generatedCost:D
+      46: dload         6
+      48: getstatic     #23                 // Field generatedCost:D
+      51: dsub
+      52: ldc2_w        #38                 // double 0.1d
+      55: dmul
+      56: dadd
+      57: putstatic     #23                 // Field generatedCost:D
+      60: goto          80
+      63: getstatic     #35                 // Field realCost:D
+      66: dload         6
+      68: getstatic     #35                 // Field realCost:D
+      71: dsub
+      72: ldc2_w        #38                 // double 0.1d
+      75: dmul
+      76: dadd
+      77: putstatic     #35                 // Field realCost:D
+      80: lconst_0
+      81: putstatic     #13                 // Field frameStart:J
+      84: lload_3
+      85: iload_0
+      86: iload_1
+      87: invokestatic  #40                 // Method pace:(JIZ)V
+      90: iload         5
+      92: ifeq          101
+      95: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+      98: putstatic     #30                 // Field lastRealPresent:J
+     101: return
+
+  private static void pace(long, int, boolean);
+    Code:
+       0: iload_2
+       1: ifgt          9
+       4: iconst_0
+       5: putstatic     #19                 // Field pacing:Z
+       8: return
+       9: ldc2_w        #33                 // long 1000000000l
+      12: iload_2
+      13: i2l
+      14: ldiv
+      15: lstore        4
+      17: getstatic     #19                 // Field pacing:Z
+      20: ifeq          32
+      23: lload         4
+      25: getstatic     #44                 // Field period:J
+      28: lcmp
+      29: ifeq          50
+      32: iconst_1
+      33: putstatic     #19                 // Field pacing:Z
+      36: lload         4
+      38: putstatic     #44                 // Field period:J
+      41: lload_0
+      42: getstatic     #44                 // Field period:J
+      45: ladd
+      46: putstatic     #27                 // Field deadline:J
+      49: return
+      50: lload_0
+      51: getstatic     #27                 // Field deadline:J
+      54: lcmp
+      55: ifge          79
+      58: iload_3
+      59: ifeq          68
+      62: getstatic     #27                 // Field deadline:J
+      65: invokestatic  #47                 // Method waitUntil:(J)V
+      68: getstatic     #27                 // Field deadline:J
+      71: getstatic     #44                 // Field period:J
+      74: ladd
+      75: putstatic     #27                 // Field deadline:J
+      78: return
+      79: lload_0
+      80: getstatic     #27                 // Field deadline:J
+      83: lsub
+      84: invokestatic  #51                 // Method maxLateness:()J
+      87: lcmp
+      88: ifle          102
+      91: lload_0
+      92: getstatic     #44                 // Field period:J
+      95: ladd
+      96: putstatic     #27                 // Field deadline:J
+      99: goto          112
+     102: getstatic     #27                 // Field deadline:J
+     105: getstatic     #44                 // Field period:J
+     108: ladd
+     109: putstatic     #27                 // Field deadline:J
+     112: return
+
+  private static long maxLateness();
+    Code:
+       0: ldc2_w        #54                 // long 3l
+       3: getstatic     #44                 // Field period:J
+       6: lmul
+       7: ldc2_w        #56                 // double 2.0d
+      10: getstatic     #35                 // Field realCost:D
+      13: dmul
+      14: d2l
+      15: invokestatic  #58                 // Method java/lang/Math.max:(JJ)J
+      18: lreturn
+
+  private static void waitUntil(long);
+    Code:
+       0: lload_0
+       1: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+       4: lsub
+       5: lstore_2
+       6: lload_2
+       7: lconst_0
+       8: lcmp
+       9: ifgt          13
+      12: return
+      13: lload_2
+      14: l2d
+      15: getstatic     #64                 // Field sleepMean:D
+      18: ldc2_w        #56                 // double 2.0d
+      21: getstatic     #67                 // Field sleepDeviation:D
+      24: dmul
+      25: dadd
+      26: dcmpg
+      27: ifgt          33
+      30: goto          105
+      33: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+      36: lstore        4
+      38: lconst_1
+      39: invokestatic  #70                 // Method java/lang/Thread.sleep:(J)V
+      42: goto          56
+      45: astore        6
+      47: invokestatic  #77                 // Method java/lang/Thread.currentThread:()Ljava/lang/Thread;
+      50: invokevirtual #81                 // Method java/lang/Thread.interrupt:()V
+      53: goto          105
+      56: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+      59: lload         4
+      61: lsub
+      62: l2d
+      63: getstatic     #64                 // Field sleepMean:D
+      66: dsub
+      67: dstore        6
+      69: getstatic     #64                 // Field sleepMean:D
+      72: dload         6
+      74: ldc2_w        #84                 // double 0.05d
+      77: dmul
+      78: dadd
+      79: putstatic     #64                 // Field sleepMean:D
+      82: getstatic     #67                 // Field sleepDeviation:D
+      85: dload         6
+      87: invokestatic  #86                 // Method java/lang/Math.abs:(D)D
+      90: getstatic     #67                 // Field sleepDeviation:D
+      93: dsub
+      94: ldc2_w        #84                 // double 0.05d
+      97: dmul
+      98: dadd
+      99: putstatic     #67                 // Field sleepDeviation:D
+     102: goto          0
+     105: invokestatic  #7                  // Method java/lang/System.nanoTime:()J
+     108: lload_0
+     109: lcmp
+     110: ifge          119
+     113: invokestatic  #90                 // Method java/lang/Thread.onSpinWait:()V
+     116: goto          105
+     119: return
+    Exception table:
+       from    to  target type
+          38    42    45   Class java/lang/InterruptedException
+
+  static {};
+    Code:
+       0: ldc2_w        #93                 // double 2000000.0d
+       3: putstatic     #23                 // Field generatedCost:D
+       6: ldc2_w        #95                 // double 1.6E7d
+       9: putstatic     #35                 // Field realCost:D
+      12: ldc2_w        #97                 // double 1500000.0d
+      15: putstatic     #64                 // Field sleepMean:D
+      18: ldc2_w        #99                 // double 500000.0d
+      21: putstatic     #67                 // Field sleepDeviation:D
+      24: return
+}

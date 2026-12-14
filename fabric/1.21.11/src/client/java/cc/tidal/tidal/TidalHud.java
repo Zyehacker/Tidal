@@ -13,6 +13,8 @@ package cc.tidal.tidal;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.Arrays;
 import java.util.List;
@@ -27,10 +29,24 @@ public final class TidalHud {
     private static final int HORIZONTAL_PADDING = 8;
     private static final int LABEL_GAP = 6;
     private static final int PANEL_HEIGHT = 22;
+    private static final int SCREEN_MARGIN = 12;
+    private static final EquipmentSlot[] ARMOR_SLOTS = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+    };
+    private static final String[] ARMOR_SLOT_NAMES = {
+            "Helmet", "Chestplate", "Leggings", "Boots"
+    };
     private static final int KEYSTROKES_WIDTH = 80;
     private static final int KEYSTROKES_HEIGHT = 124;
     private static final int[] SEEN_SURFACE_GROUPS = new int[MODULES.size()];
+    private static final String[] LAST_VALUES = new String[MODULES.size()];
+    private static final TidalMotion.Spring[] MODULE_TRANSITIONS = createTransitions();
+    private static final boolean[] MODULE_VISIBLE = new boolean[MODULES.size()];
+    private static final long[] MODULE_TRANSITION_STARTED = new long[MODULES.size()];
+    private static final float[] MODULE_PROGRESS = new float[MODULES.size()];
     private static TidalModule previousPreview;
+    private static Object previousPlayer;
+    private static boolean forceFrameRefresh = true;
     private TidalHud() {}
 
     public static void render(GuiGraphics graphics) {
@@ -38,20 +54,95 @@ public final class TidalHud {
         if (!TidalConfig.hudEnabled || client.player == null || client.options.hideGui) return;
         if (client.screen instanceof TidalHudEditorScreen
                 || client.screen instanceof TidalScreen) return;
+        TidalMotion.beginFrame();
         TidalData.recordFrame();
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
         updateFrameValues(null, client);
+        updateModuleTransitions(client);
         drawMergedSurfaces(graphics, client, width, height, null, CURRENT_VALUES);
         for (int i = 0; i < MODULES.size(); i++) {
             TidalModule module = MODULES.get(i);
-            if (!module.enabled || !module.implemented || module.group != TidalModule.Group.HUD) {
+            if (!module.implemented || module.blockedByServerSafeMode()
+                    || module.group != TidalModule.Group.HUD) {
                 continue;
             }
-            String value = CURRENT_VALUES[i];
-            if (value.isEmpty()) continue;
+            float progress = MODULE_PROGRESS[i];
+            if (progress < 0.01f) continue;
+            float previousAlpha = TidalUi.frameAlpha();
+            TidalUi.setFrameAlpha(previousAlpha * progress);
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(0.0f, Math.round((1.0f - progress) * 5.0f));
+            if (module.id.equals("now_playing")) {
+                TidalNowPlayingHud.render(graphics, client, module, !module.enabled);
+                graphics.pose().popMatrix();
+                TidalUi.setFrameAlpha(previousAlpha);
+                continue;
+            }
+            if (module.id.equals("lyrics")) {
+                TidalLyricsHud.render(graphics, client, module, !module.enabled);
+                graphics.pose().popMatrix();
+                TidalUi.setFrameAlpha(previousAlpha);
+                continue;
+            }
+            String value = CURRENT_VALUES[i].isEmpty() ? LAST_VALUES[i] : CURRENT_VALUES[i];
+            if (value.isEmpty() && !module.id.equals("keystrokes")) {
+                graphics.pose().popMatrix();
+                TidalUi.setFrameAlpha(previousAlpha);
+                continue;
+            }
             renderModule(graphics, client, module, value, i, width, height,
                     module.surfaceGroupId == 0);
+            graphics.pose().popMatrix();
+            TidalUi.setFrameAlpha(previousAlpha);
+        }
+    }
+
+    private static TidalMotion.Spring[] createTransitions() {
+        TidalMotion.Spring[] transitions = new TidalMotion.Spring[MODULES.size()];
+        Arrays.fill(LAST_VALUES, "");
+        for (int i = 0; i < transitions.length; i++) {
+            transitions[i] = new TidalMotion.Spring(0.0f);
+        }
+        return transitions;
+    }
+
+    private static void updateModuleTransitions(Minecraft client) {
+        long now = System.currentTimeMillis();
+        if (client.player != previousPlayer) {
+            previousPlayer = client.player;
+            Arrays.fill(CURRENT_VALUES, "");
+            Arrays.fill(MODULE_VISIBLE, false);
+            Arrays.fill(MODULE_TRANSITION_STARTED, now);
+            Arrays.fill(MODULE_PROGRESS, 0.0f);
+            Arrays.fill(LAST_VALUES, "");
+            forceFrameRefresh = true;
+            for (int i = 0; i < MODULES.size(); i++) {
+                MODULE_TRANSITIONS[i] = new TidalMotion.Spring(0.0f);
+            }
+        }
+
+        for (int i = 0; i < MODULES.size(); i++) {
+            TidalModule module = MODULES.get(i);
+            if (!CURRENT_VALUES[i].isEmpty()) LAST_VALUES[i] = CURRENT_VALUES[i];
+            boolean eligible = module.enabled && module.implemented
+                    && !module.blockedByServerSafeMode()
+                    && module.group == TidalModule.Group.HUD;
+            boolean hasContent = module.id.equals("keystrokes")
+                    || module.id.equals("now_playing")
+                    && TidalNowPlayingHud.currentTrack().isVisibleAt(now)
+                    || module.id.equals("lyrics") && TidalLyricsHud.hasRenderableLine(now)
+                    || !CURRENT_VALUES[i].isEmpty();
+            boolean visible = eligible && hasContent;
+            if (visible != MODULE_VISIBLE[i]) {
+                MODULE_VISIBLE[i] = visible;
+                MODULE_TRANSITION_STARTED[i] = now;
+            }
+            long stagger = Math.min(i * 30L, 300L);
+            boolean delayElapsed = !visible || !TidalConfig.uiAnimations
+                    || now - MODULE_TRANSITION_STARTED[i] >= stagger;
+            MODULE_PROGRESS[i] = MODULE_TRANSITIONS[i].step(
+                    visible && delayElapsed ? 1.0f : 0.0f, 190.0f, 0.92f);
         }
     }
 
@@ -65,7 +156,16 @@ public final class TidalHud {
         for (int i = 0; i < MODULES.size(); i++) {
             TidalModule enabledModule = MODULES.get(i);
             if (!enabledModule.enabled || !enabledModule.implemented
+                    || enabledModule.blockedByServerSafeMode()
                     || enabledModule.group != TidalModule.Group.HUD || enabledModule == module) {
+                continue;
+            }
+            if (enabledModule.id.equals("now_playing")) {
+                TidalNowPlayingHud.render(graphics, client, enabledModule, false);
+                continue;
+            }
+            if (enabledModule.id.equals("lyrics")) {
+                TidalLyricsHud.render(graphics, client, enabledModule, false);
                 continue;
             }
             String value = CURRENT_VALUES[i];
@@ -73,25 +173,35 @@ public final class TidalHud {
                     width, height, enabledModule.surfaceGroupId == 0);
         }
         int index = MODULES.indexOf(module);
-        if (index < 0 || !module.implemented || module.group != TidalModule.Group.HUD) return;
+        if (index < 0 || !module.implemented || module.blockedByServerSafeMode()
+                || module.group != TidalModule.Group.HUD) return;
+        if (module.id.equals("now_playing")) {
+            TidalNowPlayingHud.render(graphics, client, module, true);
+            return;
+        }
+        if (module.id.equals("lyrics")) {
+            TidalLyricsHud.render(graphics, client, module, true);
+            return;
+        }
         String value = CURRENT_VALUES[index];
-        if (value.isEmpty()) value = "Preview";
         renderModule(graphics, client, module, value, index,
                 width, height, module.surfaceGroupId == 0);
     }
 
     private static void updateFrameValues(TidalModule preview, Minecraft client) {
-        boolean refresh = preview != null || preview != previousPreview
+        boolean refresh = forceFrameRefresh || preview != null || preview != previousPreview
                 || TidalPerformanceEngine.shouldRefreshHudValues();
         previousPreview = preview;
         if (!refresh) return;
+        forceFrameRefresh = false;
         Arrays.fill(CURRENT_VALUES, "");
         for (int i = 0; i < MODULES.size(); i++) {
             TidalModule module = MODULES.get(i);
             if (!module.implemented || module.group != TidalModule.Group.HUD
-                    || !module.enabled && module != preview) continue;
-            String value = TidalData.value(module.id);
-            if (value.isEmpty() && module == preview) value = "Preview";
+                    || !module.enabled && module != preview
+                    || module.blockedByServerSafeMode()) continue;
+            String value = module.id.equals("armor_durability_warning")
+                    ? armorWarningValue(client, module.intensity) : TidalData.value(module.id);
             CURRENT_VALUES[i] = value;
             if (!value.isEmpty() && !module.id.equals("keystrokes")) {
                 measure(client, module, value, i);
@@ -104,7 +214,8 @@ public final class TidalHud {
                                      int viewportWidth, int viewportHeight,
                                      boolean drawSurface) {
         if (module.id.equals("keystrokes")) {
-            renderKeystrokes(graphics, client, module, viewportWidth, viewportHeight);
+            renderKeystrokes(graphics, client, module, viewportWidth, viewportHeight,
+                    drawSurface);
             return;
         }
         measure(client, module, value, index);
@@ -112,8 +223,8 @@ public final class TidalHud {
         int rawHeight = PANEL_HEIGHT;
         int scaledWidth = (int) Math.ceil(rawWidth * module.scale);
         int scaledHeight = height(module);
-        int x = Math.max(0, Math.min(x(module, viewportWidth), viewportWidth - scaledWidth));
-        int y = Math.max(0, Math.min(y(module, viewportHeight), viewportHeight - scaledHeight));
+        int x = x(module, viewportWidth);
+        int y = y(module, viewportHeight);
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.translate(x, y);
@@ -122,20 +233,20 @@ public final class TidalHud {
         int textY = (rawHeight - client.font.lineHeight) / 2;
         TidalUi.strongLabel(graphics, client.font, module.name, HORIZONTAL_PADDING,
                 textY, module.textColor);
+        int valueColor = module.id.equals("armor_durability_warning")
+                ? TidalTheme.WARNING : module.textColor == TidalTheme.PRIMARY
+                ? TidalTheme.SECONDARY : module.textColor;
         TidalUi.label(graphics, client.font, value,
                 HORIZONTAL_PADDING + CACHED_NAME_WIDTHS[index] + LABEL_GAP,
-                textY, module.textColor == TidalTheme.PRIMARY
-                        ? TidalTheme.SECONDARY : module.textColor);
+                textY, valueColor);
         pose.popMatrix();
     }
 
     private static void renderKeystrokes(GuiGraphics graphics, Minecraft client,
                                          TidalModule module, int viewportWidth,
-                                         int viewportHeight) {
-        int scaledWidth = (int) Math.ceil(KEYSTROKES_WIDTH * module.scale);
-        int scaledHeight = (int) Math.ceil(KEYSTROKES_HEIGHT * module.scale);
-        int x = Math.max(0, Math.min(x(module, viewportWidth), viewportWidth - scaledWidth));
-        int y = Math.max(0, Math.min(y(module, viewportHeight), viewportHeight - scaledHeight));
+                                         int viewportHeight, boolean drawSurface) {
+        int x = x(module, viewportWidth);
+        int y = y(module, viewportHeight);
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.translate(x, y);
@@ -156,10 +267,10 @@ public final class TidalHud {
                                 TidalModule module, String label, int x, int y,
                                 int width, int height, int key) {
         boolean pressed = TidalData.inputDown(key);
-        int color = pressed ? module.accentColor
-                : TidalUi.withOpacity(module.backgroundColor,
-                Math.max(0.35f, module.backgroundOpacity / 100.0f));
-        TidalUi.panel(graphics, x, y, width, height, color, 4);
+        int color = TidalUi.withOpacity(pressed ? module.accentColor : module.backgroundColor,
+                module.backgroundOpacity / 100.0f);
+        drawTileBackground(graphics, module, x, y, width, height, color,
+                cornerRadius(module, width, height));
         TidalUi.centeredLabel(graphics, client.font, label, x + width / 2,
                 y + (height - client.font.lineHeight) / 2,
                 pressed ? TidalTheme.PRIMARY : module.textColor);
@@ -170,10 +281,10 @@ public final class TidalHud {
                                      int width, int height, int button) {
         int key = button == 0 ? TidalData.KEY_LMB : TidalData.KEY_RMB;
         boolean pressed = TidalData.inputDown(key);
-        int color = pressed ? module.accentColor
-                : TidalUi.withOpacity(module.backgroundColor,
-                Math.max(0.35f, module.backgroundOpacity / 100.0f));
-        TidalUi.panel(graphics, x, y, width, height, color, 4);
+        int color = TidalUi.withOpacity(pressed ? module.accentColor : module.backgroundColor,
+                module.backgroundOpacity / 100.0f);
+        drawTileBackground(graphics, module, x, y, width, height, color,
+                cornerRadius(module, width, height));
         int textColor = pressed ? TidalTheme.PRIMARY : module.textColor;
         TidalUi.centeredLabel(graphics, client.font, label, x + width / 2, y + 2, textColor);
         TidalUi.centeredLabel(graphics, client.font,
@@ -188,7 +299,7 @@ public final class TidalHud {
         for (int i = 0; i < MODULES.size(); i++) {
             TidalModule first = MODULES.get(i);
             int groupId = first.surfaceGroupId;
-            if (groupId == 0 || !isSurfaceVisible(first, preview)) continue;
+            if (groupId == 0 || !isSurfaceVisible(first, i, preview)) continue;
             boolean alreadyDrawn = false;
             for (int seen = 0; seen < seenCount; seen++) {
                 if (SEEN_SURFACE_GROUPS[seen] == groupId) {
@@ -203,96 +314,209 @@ public final class TidalHud {
             int top = Integer.MAX_VALUE;
             int right = Integer.MIN_VALUE;
             int bottom = Integer.MIN_VALUE;
+            float progress = preview == null ? 0.0f : 1.0f;
             for (int memberIndex = 0; memberIndex < MODULES.size(); memberIndex++) {
                 TidalModule member = MODULES.get(memberIndex);
-                if (member.surfaceGroupId != groupId || !isSurfaceVisible(member, preview)) {
+                if (member.surfaceGroupId != groupId
+                        || !isSurfaceVisible(member, memberIndex, preview)) {
                     continue;
                 }
-                String value = values[memberIndex];
+                String value = values[memberIndex].isEmpty()
+                        ? LAST_VALUES[memberIndex] : values[memberIndex];
                 if (value.isEmpty()) continue;
+                progress = Math.max(progress,
+                        preview == null ? MODULE_PROGRESS[memberIndex] : 1.0f);
+                // Clamp exactly like renderModule() so the surface hugs the content.
+                int memberWidth = width(member);
+                int memberHeight = height(member);
+                if (member.id.equals("keystrokes")) continue;
                 int x = x(member, viewportWidth);
                 int y = y(member, viewportHeight);
                 left = Math.min(left, x);
                 top = Math.min(top, y);
-                right = Math.max(right, x + width(member));
-                bottom = Math.max(bottom, y + height(member));
+                right = Math.max(right, x + memberWidth);
+                bottom = Math.max(bottom, y + memberHeight);
             }
             if (left == Integer.MAX_VALUE) continue;
+            float previousAlpha = TidalUi.frameAlpha();
+            TidalUi.setFrameAlpha(previousAlpha * progress);
             graphics.pose().pushMatrix();
-            graphics.pose().translate(left, top);
+            graphics.pose().translate(left, top + Math.round((1.0f - progress) * 5.0f));
             drawBackground(graphics, first, right - left, bottom - top);
             graphics.pose().popMatrix();
+            TidalUi.setFrameAlpha(previousAlpha);
         }
     }
 
-    private static boolean isSurfaceVisible(TidalModule module, TidalModule preview) {
-        return module.implemented && module.group == TidalModule.Group.HUD
-                && (module.enabled || module == preview);
+    private static boolean isSurfaceVisible(TidalModule module, int index,
+                                            TidalModule preview) {
+        return !module.id.equals("keystrokes")
+                && module.implemented && module.group == TidalModule.Group.HUD
+                && (module.enabled || MODULE_PROGRESS[index] > 0.01f || module == preview)
+                && !module.blockedByServerSafeMode();
+    }
+
+    private static String armorWarningValue(Minecraft client, int configuredThreshold) {
+        if (client.player == null) return "";
+        int threshold = Math.max(1, Math.min(100, configuredThreshold));
+        for (int i = 0; i < ARMOR_SLOTS.length; i++) {
+            ItemStack stack = client.player.getItemBySlot(ARMOR_SLOTS[i]);
+            if (!stack.isDamageableItem()) continue;
+            int maximum = stack.getMaxDamage();
+            int remaining = maximum - stack.getDamageValue();
+            int percent = remaining * 100 / maximum;
+            if (percent <= threshold) {
+                return "Low durability: " + ARMOR_SLOT_NAMES[i] + " " + percent + "%";
+            }
+        }
+        return "";
     }
 
     private static void drawBackground(GuiGraphics graphics, TidalModule module,
                                        int width, int height) {
+        drawStyledBackground(graphics, module, 0, 0, width, height,
+                module.backgroundColor, cornerRadius(module, width, height));
+    }
+
+    /** Whether this module draws its own background surface (style + opacity). */
+    public static boolean hasBackground(TidalModule module) {
+        return module.backgroundOpacity > 0
+                && module.hudStyle != TidalModule.HudStyle.MINIMAL
+                && module.hudStyle != TidalModule.HudStyle.TRANSPARENT;
+    }
+
+    /** Single radius source for every module surface: 0 for Square, capped rounded square otherwise. */
+    public static int cornerRadius(TidalModule module, int width, int height) {
+        return switch (module.hudStyle) {
+            case SQUARE, MINIMAL, TRANSPARENT -> 0;
+            default -> Math.max(0, Math.min(8, Math.min(width, height) / 2));
+        };
+    }
+
+    private static boolean ownContainer(TidalModule module) {
+        return !module.id.equals("keystrokes")
+                && hasBackground(module) && module.surfaceGroupId == 0;
+    }
+
+    private static void drawStyledBackground(GuiGraphics graphics, TidalModule module,
+                                             int x, int y, int width, int height,
+                                             int color, int radius) {
         float opacity = module.backgroundOpacity / 100.0f;
-        int background = TidalUi.withOpacity(module.backgroundColor, opacity);
+        int background = TidalUi.withOpacity(color, opacity);
         switch (module.hudStyle) {
             case MINIMAL, TRANSPARENT -> {
             }
-            case SUBTLE -> TidalUi.panel(graphics, 0, 0, width, height,
-                    TidalUi.withOpacity(module.backgroundColor, opacity * 0.55f), 4);
-            case ROUNDED -> TidalUi.panel(graphics, 0, 0, width, height, background, 5);
-            case SQUARE -> TidalUi.panel(graphics, 0, 0, width, height, background, 0);
-            case BORDERED -> TidalUi.borderedPanel(graphics, 0, 0, width, height,
-                    background, 5, false);
+            case SUBTLE -> TidalUi.roundedFillSmooth(graphics, x, y, width, height,
+                    TidalUi.withOpacity(color, opacity * 0.55f), radius);
+            case ROUNDED -> TidalUi.roundedFillSmooth(graphics, x, y, width, height,
+                    background, radius);
+            case SQUARE -> graphics.fill(x, y, x + width, y + height, background);
+            case BORDERED -> TidalUi.roundedRectLocal(graphics, x, y, width, height,
+                    TidalUi.withOpacity(TidalTheme.BORDER_ELEVATED, opacity),
+                    background, radius);
+        }
+    }
+
+    private static void drawTileBackground(GuiGraphics graphics, TidalModule module,
+                                           int x, int y, int width, int height,
+                                           int color, int radius) {
+        if (module.hudStyle == TidalModule.HudStyle.BORDERED && width > 2 && height > 2) {
+            TidalUi.roundedRectLocal(graphics, x, y, width, height,
+                    TidalUi.withOpacity(TidalTheme.BORDER_ELEVATED,
+                            module.backgroundOpacity / 100.0f), color, radius);
+        } else {
+            TidalUi.roundedFillSmooth(graphics, x, y, width, height, color, radius);
         }
     }
 
     public static int x(TidalModule module, int viewportWidth) {
-        int free = Math.max(0, viewportWidth - width(module));
-        initializeNormalizedPosition(module, free, Math.max(0,
-                Minecraft.getInstance().getWindow().getGuiScaledHeight() - height(module)));
-        return Math.round(module.normalizedX * free);
+        initializeNormalizedPosition(module, viewportWidth,
+                Minecraft.getInstance().getWindow().getGuiScaledHeight());
+        int min = minimumPosition(viewportWidth, width(module));
+        int max = maximumPosition(viewportWidth, width(module));
+        return min + Math.round(module.normalizedX * Math.max(0, max - min));
     }
 
     public static int y(TidalModule module, int viewportHeight) {
-        int free = Math.max(0, viewportHeight - height(module));
-        initializeNormalizedPosition(module, Math.max(0,
-                Minecraft.getInstance().getWindow().getGuiScaledWidth() - width(module)), free);
-        return Math.round(module.normalizedY * free);
+        initializeNormalizedPosition(module,
+                Minecraft.getInstance().getWindow().getGuiScaledWidth(), viewportHeight);
+        int min = minimumPosition(viewportHeight, height(module));
+        int max = maximumPosition(viewportHeight, height(module));
+        return min + Math.round(module.normalizedY * Math.max(0, max - min));
+    }
+
+    public static int minimumX(TidalModule module, int viewportWidth) {
+        return minimumPosition(viewportWidth, width(module));
+    }
+
+    public static int maximumX(TidalModule module, int viewportWidth) {
+        return maximumPosition(viewportWidth, width(module));
+    }
+
+    public static int minimumY(TidalModule module, int viewportHeight) {
+        return minimumPosition(viewportHeight, height(module));
+    }
+
+    public static int maximumY(TidalModule module, int viewportHeight) {
+        return maximumPosition(viewportHeight, height(module));
     }
 
     public static void setPosition(TidalModule module, int x, int y,
                                    int viewportWidth, int viewportHeight) {
-        int freeX = Math.max(0, viewportWidth - width(module));
-        int freeY = Math.max(0, viewportHeight - height(module));
-        module.x = x;
-        module.y = y;
-        module.normalizedX = freeX == 0 ? 0 : Math.max(0, Math.min(1, x / (float) freeX));
-        module.normalizedY = freeY == 0 ? 0 : Math.max(0, Math.min(1, y / (float) freeY));
+        int minX = minimumPosition(viewportWidth, width(module));
+        int maxX = maximumPosition(viewportWidth, width(module));
+        int minY = minimumPosition(viewportHeight, height(module));
+        int maxY = maximumPosition(viewportHeight, height(module));
+        module.x = Math.max(minX, Math.min(maxX, x));
+        module.y = Math.max(minY, Math.min(maxY, y));
+        module.normalizedX = maxX == minX ? 0
+                : (module.x - minX) / (float) (maxX - minX);
+        module.normalizedY = maxY == minY ? 0
+                : (module.y - minY) / (float) (maxY - minY);
         module.normalizedPosition = true;
     }
 
     public static void setAnchor(TidalModule module, TidalModule.Anchor anchor,
                                  int viewportWidth, int viewportHeight) {
         module.anchor = anchor;
-        int freeX = Math.max(0, viewportWidth - width(module));
-        int freeY = Math.max(0, viewportHeight - height(module));
-        setPosition(module, Math.round(freeX * anchor.horizontal / 2.0f),
-                Math.round(freeY * anchor.vertical / 2.0f), viewportWidth, viewportHeight);
+        int minX = minimumPosition(viewportWidth, width(module));
+        int maxX = maximumPosition(viewportWidth, width(module));
+        int minY = minimumPosition(viewportHeight, height(module));
+        int maxY = maximumPosition(viewportHeight, height(module));
+        setPosition(module,
+                Math.round(minX + (maxX - minX) * anchor.horizontal / 2.0f),
+                Math.round(minY + (maxY - minY) * anchor.vertical / 2.0f),
+                viewportWidth, viewportHeight);
     }
 
     public static void initializePositions(int viewportWidth, int viewportHeight) {
         for (TidalModule module : MODULES) {
-            initializeNormalizedPosition(module,
-                    Math.max(0, viewportWidth - width(module)),
-                    Math.max(0, viewportHeight - height(module)));
+            initializeNormalizedPosition(module, viewportWidth, viewportHeight);
         }
     }
 
-    private static void initializeNormalizedPosition(TidalModule module, int freeX, int freeY) {
+    private static void initializeNormalizedPosition(TidalModule module,
+                                                     int viewportWidth, int viewportHeight) {
         if (module.normalizedPosition) return;
-        module.normalizedX = freeX == 0 ? 0 : Math.max(0, Math.min(1, module.x / (float) freeX));
-        module.normalizedY = freeY == 0 ? 0 : Math.max(0, Math.min(1, module.y / (float) freeY));
+        int minX = minimumPosition(viewportWidth, width(module));
+        int maxX = maximumPosition(viewportWidth, width(module));
+        int minY = minimumPosition(viewportHeight, height(module));
+        int maxY = maximumPosition(viewportHeight, height(module));
+        module.normalizedX = maxX == minX ? 0
+                : Math.max(0, Math.min(1, (module.x - minX) / (float) (maxX - minX)));
+        module.normalizedY = maxY == minY ? 0
+                : Math.max(0, Math.min(1, (module.y - minY) / (float) (maxY - minY)));
         module.normalizedPosition = true;
+    }
+
+    private static int minimumPosition(int viewportSize, int elementSize) {
+        int free = Math.max(0, viewportSize - elementSize);
+        return Math.min(SCREEN_MARGIN, free / 2);
+    }
+
+    private static int maximumPosition(int viewportSize, int elementSize) {
+        int minimum = minimumPosition(viewportSize, elementSize);
+        return Math.max(minimum, viewportSize - elementSize - minimum);
     }
 
     public static void cycleColor(TidalModule module, boolean text) {
@@ -328,6 +552,8 @@ public final class TidalHud {
     }
 
     public static int width(TidalModule module) {
+        if (module.id.equals("now_playing")) return TidalNowPlayingHud.width(module);
+        if (module.id.equals("lyrics")) return TidalLyricsHud.width(module);
         if (module.id.equals("keystrokes")) {
             return (int) Math.ceil(KEYSTROKES_WIDTH * module.scale);
         }
@@ -342,6 +568,8 @@ public final class TidalHud {
     }
 
     public static int height(TidalModule module) {
+        if (module.id.equals("now_playing")) return TidalNowPlayingHud.height(module);
+        if (module.id.equals("lyrics")) return TidalLyricsHud.height(module);
         if (module.id.equals("keystrokes")) {
             return (int) Math.ceil(KEYSTROKES_HEIGHT * module.scale);
         }
@@ -353,17 +581,19 @@ public final class TidalHud {
         Minecraft client = Minecraft.getInstance();
         int viewportWidth = client.getWindow().getGuiScaledWidth();
         int viewportHeight = client.getWindow().getGuiScaledHeight();
-        int maxX = Math.max(0, viewportWidth - width(module));
-        int maxY = Math.max(0, viewportHeight - height(module));
-        int preferredX = Math.max(0, Math.min(x(module, viewportWidth), maxX));
-        int preferredY = Math.max(0, Math.min(y(module, viewportHeight), maxY));
+        int minX = minimumPosition(viewportWidth, width(module));
+        int maxX = maximumPosition(viewportWidth, width(module));
+        int minY = minimumPosition(viewportHeight, height(module));
+        int maxY = maximumPosition(viewportHeight, height(module));
+        int preferredX = Math.max(minX, Math.min(x(module, viewportWidth), maxX));
+        int preferredY = Math.max(minY, Math.min(y(module, viewportHeight), maxY));
         if (fits(module, preferredX, preferredY, viewportWidth, viewportHeight)) {
             setPosition(module, preferredX, preferredY, viewportWidth, viewportHeight);
             return;
         }
 
-        for (int y = 12; y <= maxY; y += 8) {
-            for (int x = 12; x <= maxX; x += 8) {
+        for (int y = minY; y <= maxY; y += 8) {
+            for (int x = minX; x <= maxX; x += 8) {
                 if (!fits(module, x, y, viewportWidth, viewportHeight)) continue;
                 setPosition(module, x, y, viewportWidth, viewportHeight);
                 return;
@@ -386,7 +616,10 @@ public final class TidalHud {
                 return false;
             }
         }
-        return x >= 0 && y >= 0 && right <= viewportWidth && bottom <= viewportHeight;
+        return x >= minimumPosition(viewportWidth, width(module))
+                && y >= minimumPosition(viewportHeight, height(module))
+                && right <= viewportWidth - minimumPosition(viewportWidth, width(module))
+                && bottom <= viewportHeight - minimumPosition(viewportHeight, height(module));
     }
 
     private static void measure(Minecraft client, TidalModule module, String value, int index) {
