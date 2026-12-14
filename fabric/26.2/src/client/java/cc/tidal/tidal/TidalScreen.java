@@ -409,11 +409,11 @@ public final class TidalScreen extends Screen {
     }
 
     private void createSidebarWidgets() {
-        int startY = menuY + 78;
+        int startY = menuY + 66;
         int navCount = 7;
-        int available = Math.max(0, footerY - 44 - startY);
-        int pitch = Math.max(18, Math.min(44, available / navCount));
-        int itemHeight = Math.max(14, pitch - 4);
+        int available = Math.max(0, footerY - 40 - startY);
+        int pitch = Math.max(14, Math.min(44, available / navCount));
+        int itemHeight = Math.max(12, pitch - 2);
         int y = startY;
         addMainNavigationButton("Edit HUD", () ->
                 minecraft.gui.setScreen(new TidalHudEditorScreen(this)), false, y, itemHeight);
@@ -1227,7 +1227,7 @@ public final class TidalScreen extends Screen {
 
     private void layoutFrameGenControls() {
         int x = gridX + 8;
-        int startY = gridY + 58;
+        int startY = gridY + 114;
         int bottom = footerY - 10;
         int contentHeight = 0;
         for (AbstractWidget control : frameGenControls) {
@@ -1352,6 +1352,7 @@ public final class TidalScreen extends Screen {
                 card.setRectangle(gridColumnWidth(entry.column), CARD_HEIGHT, x, y);
                 card.setModule(module, () -> selectModule(module), () -> toggleModule(module));
                 card.visible = true;
+                card.active = !inspectorOpen;
             }
         }
         int firstMod = page * columns * modRowsPerPage;
@@ -1469,6 +1470,7 @@ public final class TidalScreen extends Screen {
         inspectorOpen = true;
         capturingKey = false;
         updateInspectorLayout();
+        updateVisibleWidgets();
     }
 
     private void toggleModule(TidalModule module) {
@@ -1594,6 +1596,7 @@ public final class TidalScreen extends Screen {
             layoutModulePreferenceControls(selected, false, inspector.getX(), inspector.getY(),
                     inspector.getWidth());
         }
+        updateVisibleWidgets();
     }
 
     private static String keyName(int keyCode) {
@@ -2213,6 +2216,7 @@ public final class TidalScreen extends Screen {
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
                                                 int mouseY, float delta) {
             graphics.nextStratum();
+            graphics.fill(menuX, menuY, menuX + menuWidth, menuY + menuHeight, 0x55000000);
             float target = requestedOpen ? 1.0f : 0.0f;
             progress = spring.step(target, TidalTheme.Motion.PANEL_STIFFNESS,
                     TidalTheme.Motion.SPRING_DAMPING);

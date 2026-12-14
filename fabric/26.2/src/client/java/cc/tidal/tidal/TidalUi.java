@@ -1046,6 +1046,11 @@ final class TidalUi {
             return LiquidGlassAssets.require("inputs/field-normal").safeArea().right();
         }
 
+        int outerX() { return outerX; }
+        int outerY() { return outerY; }
+        int outerWidth() { return outerWidth; }
+        int outerHeight() { return outerHeight; }
+
         void setError(boolean error) {
             this.error = error;
         }
@@ -1076,7 +1081,7 @@ final class TidalUi {
         public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                              float delta) {
             String owner = TidalUiValidator.widgetOwner(getClass().getSimpleName(),
-                    getMessage().getString(), getX(), getY(), getWidth(), getHeight());
+                    getMessage().getString(), outerX, outerY, outerWidth, outerHeight);
             TidalUiValidator.pushOwner(owner);
             try {
                 extractSearchFieldContent(graphics, mouseX, mouseY, delta);
@@ -2195,6 +2200,7 @@ final class TidalUi {
             if (entry.icon != null) {
                 graphics.blit(RenderPipelines.GUI_TEXTURED, entry.icon, iconX + 2, iconY + 2,
                         0, 0, 28, 28, 32, 32, 32, 32);
+                TidalUiValidator.recordIcon(iconX + 2, iconY + 2, 28, 28);
             } else {
                 Font font = net.minecraft.client.Minecraft.getInstance().font;
                 String initial = entry.name.isBlank() ? "?" : entry.name.substring(0, 1)

@@ -200,12 +200,15 @@ final class TidalUiValidator {
             if (!(child instanceof AbstractWidget widget)
                     || !widget.getClass().getName().startsWith("cc.tidal.tidal.")
                     || !widget.visible) continue;
+            int wx = widget instanceof TidalUi.SearchField sf ? sf.outerX() : widget.getX();
+            int wy = widget instanceof TidalUi.SearchField sf ? sf.outerY() : widget.getY();
+            int ww = widget instanceof TidalUi.SearchField sf ? sf.outerWidth() : widget.getWidth();
+            int wh = widget instanceof TidalUi.SearchField sf ? sf.outerHeight() : widget.getHeight();
             frame.widgets.add(new WidgetRect(widget.getClass().getSimpleName(),
                     widget.getMessage().getString().hashCode(),
-                    widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight(),
+                    wx, wy, ww, wh,
                     widget.active, widgetOwner(widget.getClass().getSimpleName(),
-                    widget.getMessage().getString(), widget.getX(), widget.getY(),
-                    widget.getWidth(), widget.getHeight())));
+                    widget.getMessage().getString(), wx, wy, ww, wh)));
         }
     }
 

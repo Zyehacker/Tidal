@@ -607,20 +607,9 @@ final class TidalCosmeticsScreen extends Screen {
             TidalUi.label(graphics, font, "Sign in to Aqua to manage your capes.",
                     panelX + (embedded ? 8 : 24), contentTop(), TidalUi.SECONDARY);
         } else if (loading && !collectionReady()) {
-            int gap = 12;
-            int cardWidth = Math.max(1, (panelWidth - 48 - gap * 2) / 3);
-            int cardY = contentTop();
-            int cardHeight = cardHeight();
-            for (int i = 0; i < 3; i++) {
-                int x = panelX + 24 + i * (cardWidth + gap);
-                TidalUi.card(graphics, x, cardY, cardWidth, cardHeight, false);
-                TidalUi.skeleton(graphics, x + 12, cardY + 12, cardWidth - 24,
-                        Math.max(32, cardHeight - 92), TidalTheme.Radius.CONTROL);
-                TidalUi.skeleton(graphics, x + 12, cardY + cardHeight - 68,
-                        cardWidth - 24, 12, TidalTheme.Radius.CONTROL);
-                TidalUi.skeleton(graphics, x + 12, cardY + cardHeight - 36,
-                        cardWidth - 24, 24, TidalTheme.Radius.CONTROL);
-            }
+            TidalUi.emptyState(graphics, font, "Loading cosmetics...",
+                    "Fetching your cape collection.",
+                    panelX + 8, contentTop(), Math.max(1, panelWidth - 16), cardHeight());
         } else if (!collectionReady()) {
             TidalUi.label(graphics, font, "No cape data loaded.",
                     panelX + (embedded ? 8 : 24), contentTop(), TidalUi.SECONDARY);
