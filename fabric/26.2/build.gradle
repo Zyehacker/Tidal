@@ -28,6 +28,16 @@ loom {
             sourceSet sourceSets.client
         }
     }
+
+    runs {
+        uiTest {
+            client()
+            ideConfigGenerated = false
+            name = "UI Test"
+            property "tidal.uitest", "true"
+            vmArg "--enable-native-access=ALL-UNNAMED"
+        }
+    }
 }
 
 dependencies {

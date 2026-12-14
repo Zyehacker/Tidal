@@ -36,6 +36,8 @@ final class TidalUiValidator {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, CaseReport> CASES = new LinkedHashMap<>();
     private static boolean enabled;
+    private static boolean suppressOverlay;
+    private static CaseReport lastCase;
     private static Frame frame;
     private static long completedFrames;
 
@@ -43,6 +45,30 @@ final class TidalUiValidator {
 
     static boolean enabled() {
         return enabled;
+    }
+
+    static void setEnabled(boolean value) {
+        enabled = value;
+        if (!enabled) frame = null;
+    }
+
+    static void setSuppressOverlay(boolean value) {
+        suppressOverlay = value;
+    }
+
+    static void clearCases() {
+        CASES.clear();
+        lastCase = null;
+    }
+
+    static CaseReport lastCase() {
+        return lastCase;
+    }
+
+    static void writeLastCaseJson(Path path) throws IOException {
+        if (lastCase == null) return;
+        Files.createDirectories(path.getParent());
+        Files.writeString(path, GSON.toJson(lastCase));
     }
 
     static void toggle() {
@@ -130,13 +156,17 @@ final class TidalUiValidator {
         ensureFrame(screen);
         collectWidgets(screen);
         List<Violation> violations = validate(frame);
-        for (Violation violation : violations) {
-            drawViolation(graphics, violation.rect);
+        if (!suppressOverlay) {
+            for (Violation violation : violations) {
+                drawViolation(graphics, violation.rect);
+            }
         }
         frame.violations = violations;
-        CASES.put(frame.caseId, frame.toReport(violations));
+        CaseReport report = frame.toReport(violations);
+        lastCase = report;
+        CASES.put(frame.caseId, report);
         completedFrames++;
-        if (completedFrames % 60 == 0) writeReport();
+        if (!suppressOverlay && completedFrames % 60 == 0) writeReport();
         frame = null;
     }
 
@@ -401,7 +431,7 @@ final class TidalUiValidator {
         }
     }
 
-    private record CaseReport(String screen, int guiWidth, int guiHeight, int windowWidth,
+    record CaseReport(String screen, int guiWidth, int guiHeight, int windowWidth,
                               int windowHeight, double guiScale, int guiScaleOption,
                               int glassQuality,
                               boolean lightTheme, boolean textShadow, boolean animations,

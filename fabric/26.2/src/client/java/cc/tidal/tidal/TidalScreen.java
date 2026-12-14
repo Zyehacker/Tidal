@@ -255,6 +255,29 @@ public final class TidalScreen extends Screen {
         return new TidalScreen(Tab.COSMETICS, "", null, returnScreen);
     }
 
+    static TidalScreen createForUiTest(String tabName, String subSection) {
+        Tab targetTab = Tab.valueOf(tabName);
+        TidalScreen screen = new TidalScreen(targetTab, "", null, true);
+        if (targetTab == Tab.MODULES && subSection != null && !subSection.isEmpty()) {
+            screen.moduleFilter = ModuleFilter.valueOf(subSection);
+        } else if (targetTab == Tab.SETTINGS && subSection != null && !subSection.isEmpty()) {
+            screen.settingsSection = SettingsSection.valueOf(subSection);
+        } else if (targetTab == Tab.HUD && subSection != null && !subSection.isEmpty()) {
+            screen.hudSection = HudSection.valueOf(subSection);
+        }
+        return screen;
+    }
+
+    void selectFirstModuleForUiTest() {
+        if (!TidalModules.all().isEmpty()) {
+            selectModule(TidalModules.all().get(0));
+        }
+    }
+
+    TidalSocialsScreen socialsPageForUiTest() {
+        return socialsPage;
+    }
+
     private TidalScreen(Tab initialTab, String initialSearch, TidalModule initialSelection) {
         this(initialTab, initialSearch, initialSelection, false);
     }
@@ -1922,7 +1945,7 @@ public final class TidalScreen extends Screen {
     }
 
     private float transitionProgress() {
-        if (!TidalConfig.uiAnimations) return closingAt == 0 ? 1.0f : 0.0f;
+        if (!TidalConfig.uiAnimations || TidalUiTestRunner.isActive()) return closingAt == 0 ? 1.0f : 0.0f;
         long start = closingAt == 0 ? openedAt : closingAt;
         long duration = closingAt == 0
                 ? OPEN_TRANSITION_MILLIS : CLOSE_TRANSITION_MILLIS;

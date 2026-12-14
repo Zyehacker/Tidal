@@ -149,6 +149,71 @@ final class TidalSocialsScreen extends Screen {
         if (TidalClient.aquaAuthenticated() && snapshot == null && !loading) refreshSocials();
     }
 
+    private boolean isSocialsAuthenticated() {
+        return TidalClient.aquaAuthenticated()
+                || (TidalUiTestRunner.isActive() && snapshot != null);
+    }
+
+    void configureForUiTest(String sectionName) {
+        if (!TidalUiTestRunner.isActive()) return;
+        UUID selfId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID friend1Id = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID friend2Id = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        UUID reqInId = UUID.fromString("00000000-0000-0000-0000-000000000004");
+        UUID reqOutId = UUID.fromString("00000000-0000-0000-0000-000000000005");
+        ownProfile = new TidalSocialsClient.Profile(selfId, "Tester", "Tester", "");
+        TidalSocialsClient.Profile f1 = new TidalSocialsClient.Profile(
+                friend1Id, "AquaFriend", "AquaFriend", "");
+        TidalSocialsClient.Profile f2 = new TidalSocialsClient.Profile(
+                friend2Id, "TidalMate", "TidalMate", "");
+        TidalSocialsClient.Friend friend1 = new TidalSocialsClient.Friend(
+                f1, "online", "Playing Survival", "Singleplayer");
+        TidalSocialsClient.Friend friend2 = new TidalSocialsClient.Friend(
+                f2, "idle", "In Menus", "");
+        snapshot = new TidalSocialsClient.SocialSnapshot(
+                List.of(friend1, friend2),
+                List.of(new TidalSocialsClient.FriendRequest(
+                        UUID.randomUUID(),
+                        new TidalSocialsClient.Profile(reqInId, "IncomingUser", "IncomingUser", ""),
+                        "2026-12-14T10:00:00Z")),
+                List.of(new TidalSocialsClient.FriendRequest(
+                        UUID.randomUUID(),
+                        new TidalSocialsClient.Profile(reqOutId, "OutgoingUser", "OutgoingUser", ""),
+                        "2026-12-14T10:05:00Z")),
+                List.of());
+        selectedFriend = friend1;
+        TidalSocialsClient.DirectConversation conv = new TidalSocialsClient.DirectConversation(
+                UUID.fromString("00000000-0000-0000-0000-000000000010"),
+                f1, 0, "OOH NICE");
+        conversations = List.of(conv);
+        selectedConversation = conv;
+        messages = List.of(
+                new TidalSocialsClient.DirectMessage(
+                        UUID.randomUUID(), friend1Id,
+                        "Hey! Testing the new Tidal Socials layout.", false,
+                        "2026-12-14T12:00:00Z"),
+                new TidalSocialsClient.DirectMessage(
+                        UUID.randomUUID(), selfId,
+                        "OOH NICE", false,
+                        "2026-12-14T12:01:00Z"),
+                new TidalSocialsClient.DirectMessage(
+                        UUID.randomUUID(), friend1Id,
+                        "Checking bubble padding and clipping across all scales.", false,
+                        "2026-12-14T12:02:00Z")
+        );
+        friendsLoaded = true;
+        requestsLoaded = true;
+        blockedLoaded = true;
+        loading = false;
+        loadingMessages = false;
+        loadingOlderMessages = false;
+        errorMessage = "";
+        messageCacheWidth = -1;
+        messageScrollOffset = 0;
+        section = Section.valueOf(sectionName);
+        rebuildControls();
+    }
+
     void initEmbedded(TidalScreen host) {
         this.host = host;
         embedded = true;
@@ -503,7 +568,7 @@ final class TidalSocialsScreen extends Screen {
             rebuildControls();
             return;
         }
-        if (!TidalClient.aquaAuthenticated()) {
+        if (!isSocialsAuthenticated()) {
             errorMessage = "Sign in to Aqua to load Socials.";
             actionSucceeded = false;
             rebuildControls();
@@ -1262,7 +1327,7 @@ final class TidalSocialsScreen extends Screen {
                 contentBottom() - contentTop() + 6, TidalTheme.Surface.PANEL);
         TidalUi.surface(graphics, detailX(), contentTop() - 6, detailWidth(),
                 contentBottom() - contentTop() + 6, TidalTheme.Surface.PANEL);
-        if (!TidalClient.aquaAuthenticated()) {
+        if (!isSocialsAuthenticated()) {
             TidalUi.label(graphics, font, "Sign in to Aqua to use Socials.",
                     sidebarX() + 12, contentTop() + 60, TidalUi.SECONDARY);
         } else if (loading && snapshot == null) {
@@ -1286,7 +1351,7 @@ final class TidalSocialsScreen extends Screen {
                     contentBottom() - 28, sidebarWidth() - 24,
                     actionSucceeded ? TidalUi.SUCCESS : TidalUi.ERROR);
         }
-        if (TidalClient.aquaAuthenticated() && snapshot != null) {
+        if (isSocialsAuthenticated() && snapshot != null) {
             if (section == Section.FRIENDS && friendsLoaded) drawFriends(graphics);
             else if (section == Section.REQUESTS) drawRequests(graphics);
             else if (section == Section.MESSAGES && friendsLoaded) drawMessages(graphics);

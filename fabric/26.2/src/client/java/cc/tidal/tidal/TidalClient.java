@@ -52,6 +52,7 @@ public final class TidalClient implements ClientModInitializer {
         TidalConfig.load();
         TidalDiscordPresence.start(TidalConfig.discordRichPresence);
         TidalKeybinds.register();
+        TidalUiTestRunner.register();
         if (!CEF_ENABLED) TidalConfig.useCefUi = false;
         Minecraft minecraft = Minecraft.getInstance();
         TidalData.refresh(minecraft);

@@ -162,7 +162,7 @@ final class TidalTitleScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
-        float fade = TidalConfig.uiAnimations
+        float fade = TidalConfig.uiAnimations && !TidalUiTestRunner.isActive()
                 ? Math.min(1.0f,
                 (System.nanoTime() - openedAt) / (float) FADE_DURATION_NANOS)
                 : 1.0f;

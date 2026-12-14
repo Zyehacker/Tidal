@@ -24,7 +24,7 @@ final class TidalMotion {
         }
 
         float step(float target, float stiffness, float dampingRatio) {
-            if (!TidalConfig.uiAnimations) {
+            if (!TidalConfig.uiAnimations || TidalUiTestRunner.isActive()) {
                 value = target;
                 velocity = 0.0f;
                 return value;
@@ -58,7 +58,7 @@ final class TidalMotion {
     }
 
     static float approach(float value, float target, float response) {
-        if (!TidalConfig.uiAnimations) return target;
+        if (!TidalConfig.uiAnimations || TidalUiTestRunner.isActive()) return target;
         float amount = 1.0f - (float) Math.exp(-response * frameSeconds);
         return value + (target - value) * amount;
     }
