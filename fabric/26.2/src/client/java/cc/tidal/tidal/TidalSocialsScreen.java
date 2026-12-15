@@ -240,11 +240,14 @@ final class TidalSocialsScreen extends Screen {
         }
     }
 
-    private int sidebarX() { return panelX + 18; }
-    private int sidebarWidth() { return Math.max(190, Math.min(280, panelWidth / 3)); }
-    private int detailX() { return sidebarX() + sidebarWidth() + 16; }
+    private int sidebarX() { return panelX + (embedded ? 8 : 18); }
+    private int sidebarWidth() {
+        int maxW = Math.max(100, panelWidth / 2 - 20);
+        return Math.min(maxW, Math.max(110, Math.min(260, panelWidth * 34 / 100)));
+    }
+    private int detailX() { return sidebarX() + sidebarWidth() + (embedded ? 10 : 16); }
     private int detailWidth() {
-        return Math.max(1, panelX + panelWidth - 18 - detailX());
+        return Math.max(1, panelX + panelWidth - (embedded ? 8 : 18) - detailX());
     }
     private int contentTop() { return panelY + (embedded ? 70 : 94); }
     private int contentBottom() { return panelY + panelHeight - 18; }
@@ -276,9 +279,10 @@ final class TidalSocialsScreen extends Screen {
             String label = target == Section.MESSAGES
                     ? "Messages" + unreadBadge() : target.label;
             int tabWidth = leftWidth / Section.values().length;
+            String fitted = TidalUi.fitText(font, label, Math.max(12, tabWidth - 10));
             TidalUi.ActionButton button = addRenderableWidget(new TidalUi.ActionButton(
                     leftX + i * tabWidth, panelY + (embedded ? 38 : 58),
-                    tabWidth - 4, 28, label,
+                    tabWidth - 4, 28, fitted,
                     TidalUi.ActionButton.Style.TAB, () -> changeSection(target)));
             button.highlighted = section == target;
         }
@@ -300,10 +304,10 @@ final class TidalSocialsScreen extends Screen {
             int innerX = leftX + SIDEBAR_CONTENT_INSET;
             int innerWidth = leftWidth - 2 * SIDEBAR_CONTENT_INSET;
             int rowGap = 6;
-            int addButtonWidth = 50;
+            int addButtonWidth = Math.min(50, Math.max(36, innerWidth / 4));
             usernameField = addRenderableWidget(new TidalUi.SearchField(font,
                     innerX, bodyTop + 12,
-                    innerWidth - addButtonWidth - rowGap, 32,
+                    Math.max(24, innerWidth - addButtonWidth - rowGap), 32,
                     Component.literal("Exact username")));
             usernameField.setHint(Component.literal("Add by username"));
             usernameField.setMaxLength(64);
@@ -311,10 +315,10 @@ final class TidalSocialsScreen extends Screen {
                     innerX + innerWidth - addButtonWidth, bodyTop + 12,
                     addButtonWidth, 32, "Add",
                     TidalUi.ActionButton.Style.PRIMARY, this::addFriend));
-            int statusButtonWidth = 88;
+            int statusButtonWidth = Math.min(88, Math.max(52, innerWidth / 3));
             friendFilterField = addRenderableWidget(new TidalUi.SearchField(font,
                     innerX, bodyTop + 52,
-                    innerWidth - statusButtonWidth - rowGap, 32,
+                    Math.max(24, innerWidth - statusButtonWidth - rowGap), 32,
                     Component.literal("Filter friends by name")));
             friendFilterField.setHint(Component.literal("Filter friends"));
             friendFilterField.setMaxLength(64);

@@ -152,7 +152,8 @@ final class TidalCosmeticsScreen extends Screen {
         List<TidalSocialsClient.Cosmetic> visible = pageItems();
         int columns = Math.max(1, visible.size());
         int gap = 12;
-        int cardWidth = Math.min(220, (panelWidth - 48 - (columns - 1) * gap) / columns);
+        int inset = embedded ? 8 : 24;
+        int cardWidth = Math.min(220, Math.max(60, (panelWidth - inset * 2 - (columns - 1) * gap) / columns));
         int totalW = columns * cardWidth + (columns - 1) * gap;
         int cardX = panelX + (panelWidth - totalW) / 2;
         int cardY = contentTop();
@@ -184,7 +185,9 @@ final class TidalCosmeticsScreen extends Screen {
         return panelY + (embedded ? (hasStatusLine() ? 74 : 58)
                 : (hasStatusLine() ? 104 : 84));
     }
-    private int cardHeight() { return Math.max(150, panelHeight - (contentTop() - panelY) - 64); }
+    private int cardHeight() {
+        return Math.max(88, Math.min(240, panelHeight - (contentTop() - panelY) - 48));
+    }
     private boolean hasStatusLine() { return !statusLine().isBlank(); }
 
     private List<TidalSocialsClient.Cosmetic> pageItems() {
@@ -645,7 +648,8 @@ final class TidalCosmeticsScreen extends Screen {
         List<TidalSocialsClient.Cosmetic> visible = pageItems();
         int columns = Math.max(1, visible.size());
         int gap = 12;
-        int cardWidth = Math.min(220, (panelWidth - 48 - (columns - 1) * gap) / columns);
+        int inset = embedded ? 8 : 24;
+        int cardWidth = Math.min(220, Math.max(60, (panelWidth - inset * 2 - (columns - 1) * gap) / columns));
         int totalW = columns * cardWidth + (columns - 1) * gap;
         int cardX = panelX + (panelWidth - totalW) / 2;
         int cardY = contentTop();

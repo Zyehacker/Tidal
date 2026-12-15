@@ -350,8 +350,10 @@ public final class TidalScreen extends Screen {
     void closeHubScreen() { startClosing(); }
 
     private void calculateLayout() {
-        menuWidth = Math.min(TidalUi.windowWidth(width), Math.max(1, width - 48));
-        menuHeight = Math.min(TidalUi.windowHeight(height), Math.max(1, height - 48));
+        int marginX = width < 560 ? 16 : 48;
+        int marginY = height < 320 ? 12 : 48;
+        menuWidth = Math.min(TidalUi.windowWidth(width), Math.max(1, width - marginX));
+        menuHeight = Math.min(TidalUi.windowHeight(height), Math.max(1, height - marginY));
         menuX = Math.max(0, (width - menuWidth) / 2);
         menuY = Math.max(0, (height - menuHeight) / 2);
 
@@ -409,11 +411,11 @@ public final class TidalScreen extends Screen {
     }
 
     private void createSidebarWidgets() {
-        int startY = menuY + 66;
+        int startY = menuY + (menuHeight < 280 ? 52 : 66);
         int navCount = 7;
-        int available = Math.max(0, footerY - 40 - startY);
-        int pitch = Math.max(14, Math.min(44, available / navCount));
-        int itemHeight = Math.max(12, pitch - 2);
+        int available = Math.max(0, footerY - 38 - startY);
+        int pitch = Math.max(18, Math.min(44, available / navCount));
+        int itemHeight = Math.max(18, pitch - 2);
         int y = startY;
         addMainNavigationButton("Edit HUD", () ->
                 minecraft.gui.setScreen(new TidalHudEditorScreen(this)), false, y, itemHeight);
@@ -434,8 +436,8 @@ public final class TidalScreen extends Screen {
         y += pitch;
         addMainNavigationButton("Settings", () -> switchTab(Tab.SETTINGS),
                 tab == Tab.SETTINGS, y, itemHeight);
-        accountChip = addRenderableWidget(new AccountChip(menuX + 10, footerY - 36,
-                Math.max(1, sidebarWidth - 20), 30));
+        accountChip = addRenderableWidget(new AccountChip(menuX + 10, footerY - 35,
+                Math.max(1, sidebarWidth - 20), 32));
     }
 
     private void createContextNavigation() {
@@ -1927,10 +1929,10 @@ public final class TidalScreen extends Screen {
             int dotX = getRight() - dotSize - 6;
             int textWidth = Math.max(1, dotX - textX - 6);
             TidalUi.label(graphics, font, TidalUi.fitText(font, name, textWidth),
-                    textX, getY() + 5, TidalUi.PRIMARY);
+                    textX, getY() + 4, TidalUi.PRIMARY);
             TidalUi.label(graphics, font,
                     TidalUi.fitText(font, accountStatusText(status), textWidth),
-                    textX, getY() + 17, dotColor == TidalUi.MUTED
+                    textX, getY() + 16, dotColor == TidalUi.MUTED
                             ? TidalUi.SECONDARY : dotColor);
             TidalUi.roundedRect(graphics, dotX, getY() + (getHeight() - dotSize) / 2,
                     dotSize, dotSize, 0, dotColor, dotSize / 2);
