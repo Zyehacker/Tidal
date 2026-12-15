@@ -7,6 +7,14 @@
       }
     ]
   },
+  "ui.close": {
+    "sounds": [
+      {
+        "name": "tidal:menu_close",
+        "stream": false
+      }
+    ]
+  },
   "ui.notification": {
     "sounds": [
       {

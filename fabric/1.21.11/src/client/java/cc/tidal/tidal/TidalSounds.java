@@ -25,7 +25,10 @@ import org.slf4j.LoggerFactory;
 
 final class TidalSounds {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Sounds");
+    private static final long HOVER_THROTTLE_NANOS = 60_000_000L;
     private static AmbientSound ambientSound;
+    private static boolean ambientWanted;
+    private static long lastHoverNanos;
 
     private TidalSounds() {}
 
@@ -39,46 +42,126 @@ final class TidalSounds {
     static void playClick(String widget) {
         LOGGER.debug("Tidal click: widget={} sound={} category={}",
                 widget, TidalSoundEvents.UI_CLICK_ID, SoundSource.UI);
-        playUiSound(TidalSoundEvents.UI_CLICK);
+        playUiSound(TidalSoundEvents.UI_CLICK, 1.0f, 1.0f);
+    }
+
+    static void playHover() {
+        if (!uiSoundsAllowed()) return;
+        long now = System.nanoTime();
+        if (now - lastHoverNanos < HOVER_THROTTLE_NANOS) return;
+        lastHoverNanos = now;
+        float pitch = 0.97f + RandomSource.create().nextFloat() * 0.06f;
+        playUiSound(TidalSoundEvents.UI_CLICK, pitch, 0.25f);
+    }
+
+    static void playOpen() {
+        playUiSound(TidalSoundEvents.UI_CLICK, 0.8f, 1.0f);
+    }
+
+    static void playClose() {
+        playUiSound(TidalSoundEvents.UI_CLOSE, 0.7f, 1.0f);
+    }
+
+    static void playToggle(boolean on) {
+        playUiSound(TidalSoundEvents.UI_CLICK, on ? 1.15f : 0.9f, 0.8f);
+    }
+
+    static void playError() {
+        playUiSound(TidalSoundEvents.UI_CLICK, 0.6f, 1.0f);
     }
 
     static void playNotification() {
+        if (!uiSoundsAllowed()) return;
         LOGGER.debug("Playing Tidal sound {} on {}", TidalSoundEvents.UI_NOTIFICATION_ID,
                 SoundSource.UI);
-        playUiSound(TidalSoundEvents.UI_NOTIFICATION);
+        playUiSound(TidalSoundEvents.UI_NOTIFICATION, 1.0f, 1.0f);
     }
 
     static void startAmbient() {
+        ambientWanted = true;
+        if (!TidalConfig.ambientEnabled) {
+            stopAmbient();
+            return;
+        }
         SoundManager soundManager = Minecraft.getInstance().getSoundManager();
         if (ambientSound != null && soundManager.isActive(ambientSound)) return;
         ambientSound = new AmbientSound();
-        LOGGER.debug("Playing Tidal sound {} on {}", TidalSoundEvents.UI_AMBIENT_ID,
-                SoundSource.MUSIC);
         soundManager.play(ambientSound);
+        LOGGER.debug("Playing Tidal ambient loop");
     }
 
     static void stopAmbient() {
+        ambientWanted = false;
         if (ambientSound == null) return;
-        SoundInstance sound = ambientSound;
-        ambientSound = null;
-        Minecraft.getInstance().getSoundManager().stop(sound);
+        if (ambientSound.fadedOut()) {
+            stopAmbientNow();
+            return;
+        }
+        ambientSound.fadingOut = true;
     }
 
-    private static void playUiSound(SoundEvent event) {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(event, 1.0f));
+    private static void stopAmbientNow() {
+        SoundInstance sound = ambientSound;
+        ambientSound = null;
+        if (sound != null) Minecraft.getInstance().getSoundManager().stop(sound);
+    }
+
+    static void tick() {
+        if (ambientSound == null) return;
+        if (!ambientWanted || !TidalConfig.ambientEnabled) {
+            ambientSound.fadingOut = true;
+        }
+        if (ambientSound.isStopped()) {
+            ambientSound = null;
+            return;
+        }
+        if (ambientSound.fadingOut && ambientSound.fadedOut()) {
+            stopAmbientNow();
+        }
+    }
+
+    private static boolean uiSoundsAllowed() {
+        return TidalConfig.uiSoundsEnabled && TidalConfig.uiSoundVolume > 0;
+    }
+
+    private static void playUiSound(SoundEvent event, float pitch, float gain) {
+        if (!uiSoundsAllowed()) return;
+        float volume = TidalConfig.uiSoundVolume / 100.0f * gain;
+        if (volume <= 0.001f) return;
+        Minecraft.getInstance().getSoundManager().play(
+                SimpleSoundInstance.forUI(event, pitch, volume));
     }
 
     private static final class AmbientSound extends AbstractTickableSoundInstance {
+        private boolean fadingOut;
+
         private AmbientSound() {
             super(TidalSoundEvents.UI_AMBIENT, SoundSource.MUSIC, RandomSource.create());
             looping = true;
-            volume = 0.35f;
+            volume = 0.0f;
             pitch = 1.0f;
             relative = true;
             attenuation = SoundInstance.Attenuation.NONE;
         }
 
+        private boolean fadedOut() {
+            return volume <= 0.001f;
+        }
+
         @Override
-        public void tick() {}
+        public void tick() {
+            float target = fadingOut || !ambientWanted
+                    ? 0.0f : TidalConfig.ambientVolume / 100.0f;
+            float step = Math.max(0.02f, target) / 12.0f;
+            if (volume < target) {
+                volume = Math.min(target, volume + step);
+            } else if (volume > target) {
+                volume = Math.max(target, volume - step);
+            }
+            if (fadingOut && volume <= 0.001f) {
+                volume = 0.0f;
+                stop();
+            }
+        }
     }
 }

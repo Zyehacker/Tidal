@@ -49,10 +49,15 @@ abstract class TidalClickableWidget extends AbstractWidget {
     public final void onClick(MouseButtonEvent event, boolean doubleClick) {
         if (!active) return;
         if (soundMode == SoundMode.TIDAL && !clickPlayedOnPress) {
-            TidalSounds.playClick(this);
+            playActivationSound();
         }
         clickPlayedOnPress = false;
         onActivated(event, doubleClick);
+    }
+
+    /** Subclasses with their own feedback (toggles, tabs) override this. */
+    protected void playActivationSound() {
+        TidalSounds.playClick(this);
     }
 
     @Override

@@ -804,6 +804,7 @@ final class TidalUi {
         private final Style style;
         private float hover;
         private float highlightProgress;
+        private boolean hoverSoundArmed;
         private float clickProgress;
         private String cachedSourceLabel;
         private String cachedLabel;
@@ -829,6 +830,12 @@ final class TidalUi {
                                                 int mouseY, float delta) {
             hover = TidalMotion.approach(hover,
                     active && isHoveredOrFocused() ? 1.0f : 0.0f, 14.0f);
+            if (hover > 0.5f && !hoverSoundArmed) {
+                hoverSoundArmed = true;
+                TidalSounds.playHover();
+            } else if (hover < 0.1f) {
+                hoverSoundArmed = false;
+            }
             highlightProgress = TidalMotion.approach(highlightProgress,
                     highlighted ? 1.0f : 0.0f, 11.0f);
             clickProgress = TidalMotion.approach(clickProgress, 0.0f, 22.0f);
@@ -1168,6 +1175,11 @@ final class TidalUi {
         }
 
         @Override
+        protected void playActivationSound() {
+            TidalSounds.playToggle(!checked);
+        }
+
+        @Override
         protected void onActivated(MouseButtonEvent event, boolean doubleClick) {
             if (!active) return;
             checked = !checked;
@@ -1229,6 +1241,11 @@ final class TidalUi {
             int toggleX = getRight() - 14 - 42;
             int toggleY = getY() + (getHeight() - 22) / 2;
             drawToggle(graphics, toggleX, toggleY, 42, 22, progress, hover, active);
+        }
+
+        @Override
+        protected void playActivationSound() {
+            TidalSounds.playToggle(!checked);
         }
 
         @Override

@@ -49,6 +49,10 @@ public final class TidalConfig {
     public static boolean serverSafeMode = true;
     public static boolean useCefUi;
     public static boolean uiAnimations = true;
+    public static boolean uiSoundsEnabled = true;
+    public static int uiSoundVolume = 60;
+    public static boolean ambientEnabled = true;
+    public static int ambientVolume = 15;
     public static boolean uiTextShadow;
     public static boolean advancedDeveloperMode;
     public static boolean fpsBoostEnabled;
@@ -119,6 +123,18 @@ public final class TidalConfig {
                 }
                 if (root.has("uiAnimations")) {
                     uiAnimations = root.get("uiAnimations").getAsBoolean();
+                }
+                if (root.has("uiSoundsEnabled")) {
+                    uiSoundsEnabled = root.get("uiSoundsEnabled").getAsBoolean();
+                }
+                if (root.has("uiSoundVolume")) {
+                    uiSoundVolume = Math.clamp(root.get("uiSoundVolume").getAsInt(), 0, 100);
+                }
+                if (root.has("ambientEnabled")) {
+                    ambientEnabled = root.get("ambientEnabled").getAsBoolean();
+                }
+                if (root.has("ambientVolume")) {
+                    ambientVolume = Math.clamp(root.get("ambientVolume").getAsInt(), 0, 100);
                 }
                 if (root.has("serverSafeMode")) {
                     serverSafeMode = root.get("serverSafeMode").getAsBoolean();
@@ -819,6 +835,10 @@ public final class TidalConfig {
             root.addProperty("serverSafeMode", serverSafeMode);
             root.addProperty("useCefUi", useCefUi);
             root.addProperty("uiAnimations", uiAnimations);
+            root.addProperty("uiSoundsEnabled", uiSoundsEnabled);
+            root.addProperty("uiSoundVolume", uiSoundVolume);
+            root.addProperty("ambientEnabled", ambientEnabled);
+            root.addProperty("ambientVolume", ambientVolume);
             root.addProperty("uiTextShadow", uiTextShadow);
             JsonArray favoriteMods = new JsonArray();
             FAVORITE_MODS.stream().sorted().forEach(favoriteMods::add);
