@@ -903,6 +903,7 @@ public final class TidalHudEditorScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY,
                                    float delta) {
         TidalMotion.beginFrame();
+        TidalUi.setFrameAlpha(1.0f);
         graphics.fill(0, 0, width, height,
                 TidalUi.withAlpha(TidalTheme.BACKGROUND, 0x7A));
         clampSelection();

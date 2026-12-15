@@ -372,6 +372,12 @@ public final class TidalHud {
         return "";
     }
 
+    static void drawModuleBackground(GuiGraphics graphics, TidalModule module,
+                                     int x, int y, int width, int height) {
+        drawStyledBackground(graphics, module, x, y, width, height,
+                module.backgroundColor, cornerRadius(module, width, height));
+    }
+
     private static void drawBackground(GuiGraphics graphics, TidalModule module,
                                        int width, int height) {
         drawStyledBackground(graphics, module, 0, 0, width, height,
