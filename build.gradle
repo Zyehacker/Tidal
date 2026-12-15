@@ -14,5 +14,52 @@ allprojects {
     version = '1.0.0'
 }
 
+// Verifies the committed Lucide icon atlas without needing Node at build time.
+tasks.register('verifyIcons') {
+    def mappingFile = rootProject.file('tools/icons.json')
+    def iconDir = rootProject.file(
+            'fabric/shared/src/client/resources/assets/tidal/textures/gui/icons/lucide')
+    def enumFile = rootProject.file(
+            'fabric/shared/src/client/java/cc/tidal/tidal/TidalIcon.java')
+    inputs.file(mappingFile)
+    inputs.dir(iconDir)
+    inputs.file(enumFile)
+    doLast {
+        def mapping = new groovy.json.JsonSlurper().parse(mappingFile)
+        def enumText = enumFile.getText('UTF-8')
+        def constants = (enumText =~ /(?m)^ {4}([A-Z][A-Z0-9_]*)[,;]?$/).collect { it[1] }
+        def problems = []
+        def seen = [:]
+        mapping.each { name, lucide ->
+            if (seen.containsKey(lucide)) {
+                problems << "Duplicate Lucide icon ${lucide}: ${seen[lucide]} and ${name}"
+            }
+            seen[lucide] = name
+            if (!(name in constants)) {
+                problems << "icons.json entry ${name} has no TidalIcon constant"
+            }
+            [32, 48, 64, 96].each { size ->
+                def png = new File(iconDir, "${name.toLowerCase()}_${size}.png")
+                if (!png.isFile()) problems << "Missing PNG ${png.name} for ${name}"
+            }
+        }
+        constants.each { name ->
+            if (!mapping.containsKey(name)) {
+                problems << "TidalIcon.${name} has no icons.json mapping"
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException(problems.join('\n'))
+        }
+        println "verifyIcons: ${constants.size()} icons OK"
+    }
+}
+
+subprojects {
+    tasks.matching { it.name == 'check' }.configureEach {
+        dependsOn rootProject.tasks.named('verifyIcons')
+    }
+}
+
 // 26.2 is the initial development target.
 defaultTasks ':fabric:26.2:build'

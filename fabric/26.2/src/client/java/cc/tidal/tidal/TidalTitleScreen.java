@@ -300,8 +300,8 @@ final class TidalTitleScreen extends Screen {
             super(x, y, width, height, message, style, action,
                     icon == null ? null : "icons/ui/" + icon,
                     TidalTheme.TypeScale.SECTION);
-            if (icon != null && !LiquidGlassAssets.contains("icons/ui/" + icon)) {
-                LOGGER.error("Missing Tidal title-screen icon asset: icons/ui/{}", icon);
+            if (icon != null && TidalIcon.byLegacyName(icon) == null) {
+                LOGGER.error("Missing Tidal title-screen icon: {}", icon);
             }
             this.tidalTooltip = message;
         }

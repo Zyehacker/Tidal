@@ -298,9 +298,9 @@ final class TidalTitleScreen extends Screen {
             this.icon = icon;
             this.action = action;
             this.iconAvailable = icon == null
-                    || LiquidGlassAssets.contains("icons/ui/" + icon);
+                    || TidalIcon.byLegacyName(icon) != null;
             if (icon != null && !iconAvailable) {
-                LOGGER.error("Missing Tidal title-screen icon asset: icons/ui/{}", icon);
+                LOGGER.error("Missing Tidal title-screen icon: {}", icon);
             }
         }
 

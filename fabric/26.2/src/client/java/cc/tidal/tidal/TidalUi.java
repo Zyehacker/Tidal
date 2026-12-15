@@ -12,6 +12,9 @@
 package cc.tidal.tidal;
 
 import net.minecraft.ChatFormatting;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,10 +23,12 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.LinkedHashMap;
@@ -129,13 +134,50 @@ final class TidalUi {
     static void drawIcon(GuiGraphicsExtractor graphics, String name, int x, int y, int tint) {
         String polyGlassIcon = polyGlassUiIcon(name);
         String path = polyGlassIcon == null ? "icons/" + name : polyGlassIcon;
-        if (!LiquidGlassAssets.contains(path)) return;
-        LiquidGlassAssets.Asset asset = LiquidGlassAssets.require(path);
-        float scale = Math.min(16.0f / asset.width(), 16.0f / asset.height());
-        int width = Math.max(1, Math.round(asset.width() * scale));
-        int height = Math.max(1, Math.round(asset.height() * scale));
-        drawAsset(graphics, path, x + (16 - width) / 2, y + (16 - height) / 2,
-                width, height, (tint & 0xFF000000) | 0x00FFFFFF);
+        TidalIcon icon = TidalIcon.byLegacyName(path);
+        if (icon == null) {
+            warnUnmappedIcon(path);
+            return;
+        }
+        drawIcon(graphics, icon, x, y, 16, tint);
+    }
+
+    static void drawIcon(GuiGraphicsExtractor graphics, TidalIcon icon, int x, int y,
+                         int logicalSize, int tint) {
+        if (icon == null || logicalSize <= 0 || MISSING_ICONS.contains(icon)) return;
+        TidalUiValidator.recordIcon(x, y, logicalSize, logicalSize);
+        int guiScale = Math.max(1, (int) Minecraft.getInstance().getWindow().getGuiScale());
+        int size = icon.bestSize(logicalSize * guiScale);
+        Identifier texture = iconTexture(icon, size);
+        if (texture == null) return;
+        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0,
+                logicalSize, logicalSize, size, size, size, size,
+                withOpacity(tint, frameAlpha));
+    }
+
+    private static Identifier iconTexture(TidalIcon icon, int size) {
+        Map<Integer, Identifier> sizes = ICON_TEXTURES.computeIfAbsent(icon,
+                ignored -> new LinkedHashMap<>());
+        Identifier cached = sizes.get(size);
+        if (cached != null) return cached;
+        String fileName = icon.name().toLowerCase(Locale.ROOT) + "_" + size;
+        Identifier id = Identifier.fromNamespaceAndPath("tidal", "icons/lucide/" + fileName);
+        try (var input = TidalUi.class.getResourceAsStream(
+                "/assets/tidal/textures/gui/icons/lucide/" + fileName + ".png")) {
+            if (input == null) {
+                MISSING_ICONS.add(icon);
+                return null;
+            }
+            com.mojang.blaze3d.platform.NativeImage image =
+                    com.mojang.blaze3d.platform.NativeImage.read(input);
+            LinearTexture texture = new LinearTexture("Tidal icon " + fileName, image);
+            Minecraft.getInstance().getTextureManager().register(id, texture);
+            sizes.put(size, id);
+            return id;
+        } catch (java.io.IOException | RuntimeException exception) {
+            MISSING_ICONS.add(icon);
+            return null;
+        }
     }
 
     static void outline(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
@@ -434,13 +476,30 @@ final class TidalUi {
     }
 
     static String moduleIconPath(TidalModule module) {
-        String type = module.group == TidalModule.Group.HUD ? "hud" : "gameplay";
-        String path = "tidal/modules/" + type + "/" + module.id;
-        if (!LiquidGlassAssets.contains(path)) {
-            throw new IllegalStateException("Missing module icon for " + module.id
-                    + " at " + path);
+        if (TidalIcon.byModuleId(module.id) == null) {
+            throw new IllegalStateException("Missing module icon for " + module.id);
         }
-        return path;
+        return "icons/modules/" + module.id;
+    }
+
+    private static final Map<TidalIcon, Map<Integer, Identifier>> ICON_TEXTURES =
+            new java.util.EnumMap<>(TidalIcon.class);
+    private static final java.util.Set<TidalIcon> MISSING_ICONS =
+            java.util.EnumSet.noneOf(TidalIcon.class);
+    private static final java.util.Set<String> UNMAPPED_ICONS = new java.util.HashSet<>();
+
+    private static void warnUnmappedIcon(String path) {
+        if (UNMAPPED_ICONS.add(path)) {
+            org.slf4j.LoggerFactory.getLogger("Tidal Icons")
+                    .warn("Unmapped icon {}", path);
+        }
+    }
+
+    private static final class LinearTexture extends DynamicTexture {
+        LinearTexture(String label, NativeImage image) {
+            super(() -> label, image);
+            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        }
     }
 
     static void drawAsset(GuiGraphicsExtractor graphics, String path, int x, int y,
@@ -458,6 +517,24 @@ final class TidalUi {
         }
         if (GlassRenderer.surfaceForAsset(path, x, y, width, height, tint)) return;
         if (isMonochromeIcon(path)) tint = (tint & 0xFF000000) | 0x00FFFFFF;
+        if (path.startsWith("icons/") || path.startsWith("tidal/modules/")) {
+            TidalIcon icon = path.startsWith("icons/")
+                    ? TidalIcon.byLegacyName(path) : TidalIcon.byModuleId(
+                    path.substring(path.lastIndexOf('/') + 1));
+            if (icon == null) {
+                warnUnmappedIcon(path);
+                return;
+            }
+            drawIcon(graphics, icon, x, y, Math.min(width, height), tint);
+            return;
+        }
+        if (path.startsWith("tidal/ui/")) {
+            TidalIcon icon = TidalIcon.byLegacyName(path);
+            if (icon != null) {
+                drawIcon(graphics, icon, x, y, Math.min(width, height), tint);
+                return;
+            }
+        }
         if (path.startsWith("tidal/ui/polyglass_module_card")) {
             boolean hover = path.endsWith("_hover") || path.endsWith("card_hover");
             roundedControl(graphics, x, y, width, height,
