@@ -28,9 +28,10 @@ final class TidalWatermark {
     }
 
     static void render(GuiGraphicsExtractor graphics) {
+        TidalUi.setFrameAlpha(1.0f);
         Minecraft client = Minecraft.getInstance();
         int x = 10;
-        int y = client.getWindow().getGuiScaledHeight() - 31;
+        int y = Math.max(4, client.getWindow().getGuiScaledHeight() - 32);
         int logoSize = 22;
         graphics.blit(RenderPipelines.GUI_TEXTURED, LOGO, x, y, 0, 0,
                 logoSize, logoSize, 1920, 1920, 1920, 1920, 0xA6FFFFFF);
