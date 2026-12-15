@@ -889,7 +889,7 @@ final class TidalUi {
     static void centeredLabel(GuiGraphicsExtractor graphics, Font font, String text,
                               int centerX, int y, int color) {
         TidalTextRenderer.draw(graphics, font, text,
-                centerX - textWidth(font, text) / 2.0f, y, color);
+                centerX - TidalTextRenderer.exactWidth(text) / 2.0f, y, color);
     }
 
     static int wrappedLabel(GuiGraphicsExtractor graphics, Font font, String text,
@@ -1038,12 +1038,12 @@ final class TidalUi {
         }
 
         private static int textInsetLeft(boolean searchIcon) {
-            int safe = LiquidGlassAssets.require("inputs/field-normal").safeArea().left();
-            return safe + (searchIcon ? 20 : 0);
+            int safe = Math.max(10, LiquidGlassAssets.require("inputs/field-normal").safeArea().left());
+            return safe + (searchIcon ? 18 : 0);
         }
 
         private static int textInsetRight() {
-            return LiquidGlassAssets.require("inputs/field-normal").safeArea().right();
+            return Math.max(10, LiquidGlassAssets.require("inputs/field-normal").safeArea().right());
         }
 
         int outerX() { return outerX; }
@@ -1113,7 +1113,7 @@ final class TidalUi {
                         withAlpha(ACCENT, Math.round(frameAlpha * 160)),
                         TidalTheme.Radius.CONTROL);
             }
-            int textY = outerY + (outerHeight - uiFont.lineHeight) / 2;
+            int textY = outerY + Math.max(2, (outerHeight - TidalTextRenderer.lineHeight()) / 2);
             int left = getX();
             int right = getX() + getWidth();
             TidalUiValidator.recordClip(left, outerY + 2, right, outerY + outerHeight - 2);
@@ -1241,7 +1241,7 @@ final class TidalUi {
                         TidalTheme.Radius.CONTROL);
             }
             Font font = net.minecraft.client.Minecraft.getInstance().font;
-            int textY = getY() + (getHeight() - font.lineHeight) / 2;
+            int textY = getY() + Math.max(0, (getHeight() - TidalTextRenderer.lineHeight(textScale)) / 2);
             String sourceLabel = getMessage().getString();
             if (!sourceLabel.equals(cachedSourceLabel)) {
                 cachedSourceLabel = sourceLabel;
@@ -1291,8 +1291,8 @@ final class TidalUi {
             if (style == Style.TAB) {
                 color = mix(SECONDARY, PRIMARY, Math.max(highlightProgress, hover * 0.35f));
             }
-            int textX = icon == null
-                    ? getX() + (getWidth() - cachedLabelTextWidth) / 2
+            float textX = icon == null
+                    ? getX() + (getWidth() - TidalTextRenderer.exactWidth(label, textScale)) / 2.0f
                     : navigationItem
                     ? getX() + horizontalInset + iconSize + iconGap
                     : getX() + Math.max(0, (getWidth()

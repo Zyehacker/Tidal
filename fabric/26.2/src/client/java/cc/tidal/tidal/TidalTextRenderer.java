@@ -97,43 +97,38 @@ final class TidalTextRenderer {
                     color, TidalUiValidator.textScale(),
                     pixelHeight * TidalUiValidator.textScale());
         }
-        float cursor = x;
+        float deviceCursor = Math.round(x * scaleX);
+        int baselineY = (int) Math.round(y * scaleY) + ascent;
         for (int index = 0; index < layout.codePoints.length; index++) {
             int codePoint = layout.codePoints[index];
             Glyph glyph = GLYPHS.get(codePoint);
             if (glyph == null) {
                 String missing = MISSING_GLYPHS.computeIfAbsent(
                         codePoint, value -> new String(Character.toChars(value)));
-                int textX = Math.round(cursor);
+                float guiCursor = (float) (deviceCursor / scaleX);
+                int textX = Math.round(guiCursor);
                 int textY = y;
                 var pose = graphics.pose();
                 pose.pushMatrix();
-                pose.translate((float) (Math.round(cursor * scaleX) / scaleX - textX),
+                pose.translate(guiCursor - textX,
                         (float) (Math.round(y * scaleY) / scaleY - textY));
                 graphics.text(fallback, missing, textX, textY, color, false);
                 pose.popMatrix();
-                cursor += layout.advances[index] / (float) scaleX;
+                deviceCursor += layout.advances[index];
                 continue;
             }
             if (glyph.width > 0 && glyph.height > 0) {
-                float deviceX = (float) (cursor * scaleX) + glyph.xOffset;
-                float deviceY = (float) (y * scaleY) + ascent + glyph.yOffset;
-                int left = Math.round(deviceX);
-                int top = Math.round(deviceY);
+                int left = Math.round(deviceCursor) + glyph.xOffset;
+                int top = baselineY + glyph.yOffset;
                 var pose = graphics.pose();
                 pose.pushMatrix();
                 pose.scale((float) (1.0 / scaleX), (float) (1.0 / scaleY));
                 graphics.blit(RenderPipelines.GUI_TEXTURED, textureId, left, top,
                         glyph.x, glyph.y, glyph.width, glyph.height, glyph.width,
                         glyph.height, ATLAS_SIZE, ATLAS_SIZE, color);
-                if (bold) {
-                    graphics.blit(RenderPipelines.GUI_TEXTURED, textureId, left + 1, top,
-                            glyph.x, glyph.y, glyph.width, glyph.height, glyph.width,
-                            glyph.height, ATLAS_SIZE, ATLAS_SIZE, color);
-                }
                 pose.popMatrix();
             }
-            cursor += layout.advances[index] / (float) scaleX;
+            deviceCursor += layout.advances[index];
         }
     }
 
@@ -158,7 +153,25 @@ final class TidalTextRenderer {
 
     static int width(String text) {
         ensureBaked();
-        return Math.round(layout(text).width / (float) deviceScaleX());
+        return (int) Math.ceil(layout(text).width / (float) deviceScaleX());
+    }
+
+    static float exactWidth(String text) {
+        ensureBaked();
+        return layout(text).width / (float) deviceScaleX();
+    }
+
+    static float exactWidth(String text, float scale) {
+        return exactWidth(text) * scale;
+    }
+
+    static int lineHeight() {
+        ensureBaked();
+        return Math.max(BASE_TEXT_SIZE, Math.round(pixelHeight / (float) deviceScaleY()));
+    }
+
+    static int lineHeight(float scale) {
+        return Math.max(1, Math.round(lineHeight() * scale));
     }
 
     static int width(String text, float scale) {
@@ -281,7 +294,7 @@ final class TidalTextRenderer {
         if (textureId != null) Minecraft.getInstance().getTextureManager().release(textureId);
         bakedScaleX = scaleX;
         bakedScaleY = scaleY;
-        pixelHeight = Math.max(1,
+        pixelHeight = Math.max(11,
                 (int) Math.ceil(BASE_TEXT_SIZE * Math.max(scaleX, scaleY)));
         bakeAtlas();
         LAYOUTS.clear();
