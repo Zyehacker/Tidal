@@ -60,7 +60,15 @@ function Get-SessionManager {
 }
 
 function Get-CurrentState($Manager) {
-    $session = $Manager.GetCurrentSession()
+    # Spotify desktop only (desktop and Store builds): ignore browsers and other players.
+    $session = $null
+    foreach ($candidate in $Manager.GetSessions()) {
+        $appId = [string]$candidate.SourceAppUserModelId
+        if ($appId -match 'Spotify') {
+            $session = $candidate
+            break
+        }
+    }
     if ($null -eq $session) {
         return @{
             title = ''; artist = ''; album = ''; app = ''; playing = $false

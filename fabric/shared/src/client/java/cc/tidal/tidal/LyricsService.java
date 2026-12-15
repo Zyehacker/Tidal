@@ -11,6 +11,7 @@
 
 package cc.tidal.tidal;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -28,15 +29,27 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public final class LyricsService {
     private static final URI API = URI.create("https://lrclib.net/api/get");
+    private static final URI SEARCH = URI.create("https://lrclib.net/api/search");
+    private static final String USER_AGENT =
+            "Tidal/1.0 (https://github.com/Zyehacker/Tidal)";
     private static final int MAX_RESPONSE_BYTES = 262_144;
+    private static final long REQUEST_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(1);
+    private static final long CACHE_TTL_MILLIS = TimeUnit.DAYS.toMillis(30);
+    private static final int CACHE_MAX_ENTRIES = 200;
+    private static final long CACHE_MAX_BYTES = 20L * 1024 * 1024;
+    private static final Object RATE_LOCK = new Object();
+    private static long nextRequestNanos;
     private static final ExecutorService IO = Executors.newFixedThreadPool(2, task -> {
         Thread thread = new Thread(task, "Tidal-Lyrics");
         thread.setDaemon(true);
@@ -63,13 +76,39 @@ public final class LyricsService {
         String key = cacheKey(track);
         return requests.computeIfAbsent(key, ignored -> CompletableFuture
                 .supplyAsync(() -> readCache(key), IO)
-                .thenCompose(cached -> cached.isEmpty() ? fetch(track, key)
+                .thenCompose(cached -> cached.isEmpty()
+                        ? CompletableFuture.supplyAsync(() -> fetch(track, key), IO)
                         : CompletableFuture.completedFuture(cached))
                 .exceptionally(failure -> SyncedLyrics.EMPTY)
                 .whenComplete((result, failure) -> requests.remove(key)));
     }
 
-    private CompletableFuture<SyncedLyrics> fetch(NowPlayingTrack track, String key) {
+    /** Blocking fetch with one retry; always runs on the IO executor. */
+    private SyncedLyrics fetch(NowPlayingTrack track, String key) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (attempt > 0) {
+                try {
+                    Thread.sleep(500L * attempt);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    return SyncedLyrics.EMPTY;
+                }
+            }
+            try {
+                String synced = requestSynced(track);
+                if (synced == null) return SyncedLyrics.EMPTY;
+                SyncedLyrics lyrics = SyncedLyrics.parse(synced);
+                if (!lyrics.isEmpty()) writeCache(key, synced);
+                return lyrics;
+            } catch (IOException | RuntimeException exception) {
+                // Retry once with backoff.
+            }
+        }
+        return SyncedLyrics.EMPTY;
+    }
+
+    /** Returns the synced lyrics text, or null when the track has no entry. */
+    private String requestSynced(NowPlayingTrack track) throws IOException {
         StringBuilder query = new StringBuilder("track_name=")
                 .append(encode(track.title()))
                 .append("&artist_name=").append(encode(track.artist()));
@@ -80,46 +119,98 @@ public final class LyricsService {
         if (durationSeconds >= 1 && durationSeconds <= 3600) {
             query.append("&duration=").append(durationSeconds);
         }
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create(API + "?" + query))
+        HttpResponse<byte[]> response = send(URI.create(API + "?" + query));
+        if (response.statusCode() == 200) {
+            JsonElement parsed = parseJson(response);
+            return parsed != null && parsed.isJsonObject()
+                    ? syncedText(parsed.getAsJsonObject()) : "";
+        }
+        if (response.statusCode() != 404) {
+            throw new IOException("LRCLIB get failed: " + response.statusCode());
+        }
+        String searchQuery = "track_name=" + encode(track.title())
+                + "&artist_name=" + encode(track.artist());
+        HttpResponse<byte[]> search = send(URI.create(SEARCH + "?" + searchQuery));
+        if (search.statusCode() != 200) {
+            throw new IOException("LRCLIB search failed: " + search.statusCode());
+        }
+        JsonElement parsed = parseJson(search);
+        if (parsed == null || !parsed.isJsonArray()) return null;
+        JsonArray results = parsed.getAsJsonArray();
+        double expected = track.durationMs() / 1000.0;
+        for (JsonElement element : results) {
+            if (!element.isJsonObject()) continue;
+            JsonObject record = element.getAsJsonObject();
+            JsonElement duration = record.get("duration");
+            if (track.durationMs() > 0 && duration != null && duration.isJsonPrimitive()
+                    && Math.abs(duration.getAsDouble() - expected) > 3.0) {
+                continue;
+            }
+            String synced = syncedText(record);
+            if (!synced.isBlank()) return synced;
+        }
+        return null;
+    }
+
+    private static String syncedText(JsonObject record) {
+        JsonElement synced = record.get("syncedLyrics");
+        if (synced == null || synced.isJsonNull() || !synced.isJsonPrimitive()
+                || !synced.getAsJsonPrimitive().isString()) {
+            return "";
+        }
+        return synced.getAsString();
+    }
+
+    private static JsonElement parseJson(HttpResponse<byte[]> response) {
+        if (response.body().length > MAX_RESPONSE_BYTES) return null;
+        try {
+            return JsonParser.parseString(new String(response.body(), StandardCharsets.UTF_8));
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    private static HttpResponse<byte[]> send(URI uri) throws IOException {
+        throttle();
+        HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(5))
                 .header("Accept", "application/json")
-                .header("User-Agent",
-                        "Tidal/1.0 (https://github.com/Zyehacker/Tidal)")
+                .header("User-Agent", USER_AGENT)
                 .GET()
                 .build();
-        return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray())
-                .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                .thenApplyAsync(response -> {
-                    if (response.statusCode() != 200
-                            || response.body().length > MAX_RESPONSE_BYTES) {
-                        return SyncedLyrics.EMPTY;
-                    }
-                    try {
-                        JsonElement parsed = JsonParser.parseString(
-                                new String(response.body(), StandardCharsets.UTF_8));
-                        if (!parsed.isJsonObject()) return SyncedLyrics.EMPTY;
-                        JsonObject record = parsed.getAsJsonObject();
-                        JsonElement synced = record.get("syncedLyrics");
-                        if (synced == null || synced.isJsonNull()
-                                || !synced.isJsonPrimitive()
-                                || !synced.getAsJsonPrimitive().isString()) {
-                            return SyncedLyrics.EMPTY;
-                        }
-                        SyncedLyrics lyrics = SyncedLyrics.parse(synced.getAsString());
-                        if (!lyrics.isEmpty()) writeCache(key, synced.getAsString());
-                        return lyrics;
-                    } catch (RuntimeException exception) {
-                        return SyncedLyrics.EMPTY;
-                    }
-                }, IO)
-                .exceptionally(failure -> SyncedLyrics.EMPTY);
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while fetching lyrics", exception);
+        }
+    }
+
+    /** At most one LRCLIB request per second across both worker threads. */
+    private static void throttle() {
+        synchronized (RATE_LOCK) {
+            long wait = nextRequestNanos - System.nanoTime();
+            if (wait > 0) {
+                try {
+                    TimeUnit.NANOSECONDS.sleep(wait);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            nextRequestNanos = System.nanoTime() + REQUEST_INTERVAL_NANOS;
+        }
     }
 
     private SyncedLyrics readCache(String key) {
         Path file = cacheDirectory.resolve(key + ".lrc");
         try {
             if (!Files.isRegularFile(file) || Files.size(file) > MAX_RESPONSE_BYTES) {
+                return SyncedLyrics.EMPTY;
+            }
+            if (System.currentTimeMillis() - Files.getLastModifiedTime(file).toMillis()
+                    > CACHE_TTL_MILLIS) {
+                Files.deleteIfExists(file);
                 return SyncedLyrics.EMPTY;
             }
             return SyncedLyrics.parse(Files.readString(file, StandardCharsets.UTF_8));
@@ -140,12 +231,63 @@ public final class LyricsService {
             } catch (IOException exception) {
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             }
+            pruneCache();
         } catch (IOException | RuntimeException ignored) {
             try {
                 Files.deleteIfExists(temporary);
             } catch (IOException ignoredCleanup) {
                 // Cache failures do not affect lyrics rendering.
             }
+        }
+    }
+
+    /** Keeps the cache under 200 entries and 20 MB, dropping the oldest first. */
+    private void pruneCache() {
+        List<Path> entries = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        try (var stream = Files.list(cacheDirectory)) {
+            for (Path path : (Iterable<Path>) stream.filter(
+                    file -> file.getFileName().toString().endsWith(".lrc"))::iterator) {
+                try {
+                    if (now - Files.getLastModifiedTime(path).toMillis() > CACHE_TTL_MILLIS) {
+                        Files.deleteIfExists(path);
+                        continue;
+                    }
+                    entries.add(path);
+                } catch (IOException exception) {
+                    // Skip entries that cannot be inspected.
+                }
+            }
+        } catch (IOException exception) {
+            return;
+        }
+        entries.sort(java.util.Comparator.comparingLong(LyricsService::lastModified));
+        long totalBytes = 0;
+        for (Path path : entries) {
+            try {
+                totalBytes += Files.size(path);
+            } catch (IOException exception) {
+                // Treat unreadable entries as empty.
+            }
+        }
+        int index = 0;
+        while ((entries.size() - index > CACHE_MAX_ENTRIES || totalBytes > CACHE_MAX_BYTES)
+                && index < entries.size()) {
+            Path path = entries.get(index++);
+            try {
+                totalBytes -= Files.size(path);
+                Files.deleteIfExists(path);
+            } catch (IOException exception) {
+                // Keep going; a stuck entry must not block pruning.
+            }
+        }
+    }
+
+    private static long lastModified(Path path) {
+        try {
+            return Files.getLastModifiedTime(path).toMillis();
+        } catch (IOException exception) {
+            return 0L;
         }
     }
 
