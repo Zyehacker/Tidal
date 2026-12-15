@@ -54,7 +54,7 @@ public final class TidalScreen extends Screen {
     }
 
     private enum SettingsSection {
-        GENERAL("General"), INPUT("Input");
+        GENERAL("General"), INPUT("Input"), AUDIO("Audio");
 
         private final String label;
 
@@ -104,8 +104,9 @@ public final class TidalScreen extends Screen {
     }
 
     private static final SettingsSection[] SETTINGS_SECTIONS = {
-            SettingsSection.GENERAL, SettingsSection.INPUT
+            SettingsSection.GENERAL, SettingsSection.INPUT, SettingsSection.AUDIO
     };
+    private static final int[] SOUND_VOLUMES = {0, 30, 50, 70, 100};
     private static final int HEADER_TOP = 12;
     private static final int HEADER_HEIGHT = 40;
     private static final int CLOSE_BUTTON_SIZE = 36;
@@ -255,6 +256,15 @@ public final class TidalScreen extends Screen {
         return new TidalScreen(Tab.COSMETICS, "", null, returnScreen);
     }
 
+    static TidalScreen sectionScreen(String section, Screen returnScreen) {
+        Tab target = switch (section) {
+            case TidalRadialScreen.SETTINGS -> Tab.SETTINGS;
+            case TidalRadialScreen.CLOSET -> Tab.COSMETICS;
+            default -> Tab.MODULES;
+        };
+        return new TidalScreen(target, "", null, returnScreen);
+    }
+
     static TidalScreen createForUiTest(String tabName, String subSection) {
         Tab targetTab = Tab.valueOf(tabName);
         TidalScreen screen = new TidalScreen(targetTab, "", null, true);
@@ -295,6 +305,7 @@ public final class TidalScreen extends Screen {
         tab = initialTab;
         searchValue = initialSearch;
         selected = initialSelection;
+        TidalSounds.playOpen();
     }
 
     static TidalModule selectedModule() {
@@ -433,7 +444,7 @@ public final class TidalScreen extends Screen {
         addMainNavigationButton("Socials", () ->
                 switchTab(Tab.SOCIALS), tab == Tab.SOCIALS, y, itemHeight);
         y += pitch;
-        addMainNavigationButton("Cosmetics", () ->
+        addMainNavigationButton("Closet", () ->
                 switchTab(Tab.COSMETICS), tab == Tab.COSMETICS, y, itemHeight);
         y += pitch;
         addMainNavigationButton("Settings", () -> switchTab(Tab.SETTINGS),
@@ -543,6 +554,7 @@ public final class TidalScreen extends Screen {
         searchValue = search == null ? searchValue : search.getValue();
         tab = target;
         tabTransition = new TidalMotion.Spring(0.0f);
+        TidalSounds.playClick("tab/" + target.name());
         page = 0;
         if (target == Tab.FRAMEGEN) frameGenScrollOffset = 0;
         selected = null;
@@ -770,6 +782,47 @@ public final class TidalScreen extends Screen {
                 "Open Tidal keybinds", TidalUi.ActionButton.Style.PRIMARY,
                 () -> minecraft.gui.setScreen(new TidalKeybindScreen(this))),
                 SettingsSection.INPUT);
+        addSettingsControl(new TidalUi.CheckOption(x, gridY + 62, width, 28,
+                "Interface sounds", null, TidalConfig.uiSoundsEnabled, () -> {
+                    TidalConfig.uiSoundsEnabled = !TidalConfig.uiSoundsEnabled;
+                    TidalConfig.save();
+                    TidalSounds.playToggle(TidalConfig.uiSoundsEnabled);
+                }), SettingsSection.AUDIO);
+        addSettingsControl(new TidalUi.Segmented(x, gridY + 98, width, 54,
+                "UI sound volume", null, List.of("Off", "30", "50", "70", "100"),
+                () -> soundVolumeIndex(TidalConfig.uiSoundVolume),
+                index -> {
+                    TidalConfig.uiSoundVolume = SOUND_VOLUMES[index];
+                    TidalConfig.save();
+                    TidalSounds.playClick("volume-preview");
+                }), SettingsSection.AUDIO);
+        addSettingsControl(new TidalUi.CheckOption(x, gridY + 160, width, 28,
+                "Ambient music", null, TidalConfig.ambientEnabled, () -> {
+                    TidalConfig.ambientEnabled = !TidalConfig.ambientEnabled;
+                    TidalConfig.save();
+                    if (TidalConfig.ambientEnabled) {
+                        TidalSounds.startAmbient();
+                    } else {
+                        TidalSounds.stopAmbient();
+                    }
+                }), SettingsSection.AUDIO);
+        addSettingsControl(new TidalUi.Segmented(x, gridY + 196, width, 54,
+                "Ambient volume", null, List.of("Off", "15", "30", "50", "100"),
+                () -> soundVolumeIndex(TidalConfig.ambientVolume),
+                index -> {
+                    TidalConfig.ambientVolume = SOUND_VOLUMES[index];
+                    TidalConfig.save();
+                    if (TidalConfig.ambientVolume > 0) TidalSounds.startAmbient();
+                }), SettingsSection.AUDIO);
+    }
+
+    private static int soundVolumeIndex(int volume) {
+        int best = 0;
+        for (int i = 1; i < SOUND_VOLUMES.length; i++) {
+            if (Math.abs(SOUND_VOLUMES[i] - volume)
+                    < Math.abs(SOUND_VOLUMES[best] - volume)) best = i;
+        }
+        return best;
     }
 
     private void createFrameGenControls() {
@@ -1292,7 +1345,7 @@ public final class TidalScreen extends Screen {
                 case MODS -> "Mods";
                 case FRAMEGEN -> "FrameGen";
                 case SOCIALS -> "Socials";
-                case COSMETICS -> "Cosmetics";
+                case COSMETICS -> "Closet";
                 case SETTINGS -> "Settings";
                 default -> "";
             });
@@ -1958,7 +2011,7 @@ public final class TidalScreen extends Screen {
                 ? OPEN_TRANSITION_MILLIS : CLOSE_TRANSITION_MILLIS;
         float raw = Math.max(0.0f, Math.min(1.0f,
                 (TidalUi.nowMillis() - start) / (float) duration));
-        float eased = 1.0f - (float) Math.pow(1.0f - raw, 3.0);
+        float eased = TidalMotion.easeStandard(raw);
         return closingAt == 0 ? eased : 1.0f - eased;
     }
 
@@ -1968,6 +2021,7 @@ public final class TidalScreen extends Screen {
         String description = switch (settingsSection) {
             case GENERAL -> "Back up, copy, or restore your Tidal configuration.";
             case INPUT -> "Open Minecraft Controls or Tidal keybinds to change shortcuts.";
+            case AUDIO -> "Interface and ambient sound levels. Minecraft master volume still applies.";
         };
         TidalUi.strongLabel(graphics, font, title, contentX, gridY + 12, TidalUi.PRIMARY);
         TidalUi.label(graphics, font, description, contentX, gridY + 30,
@@ -1994,6 +2048,7 @@ public final class TidalScreen extends Screen {
     private void startClosing() {
         NAVIGATION_BACK_STACK.clear();
         closingAt = TidalUi.nowMillis();
+        TidalSounds.playClose();
         closeInspector();
     }
 

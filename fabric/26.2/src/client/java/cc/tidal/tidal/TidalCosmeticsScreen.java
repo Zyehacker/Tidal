@@ -77,7 +77,7 @@ final class TidalCosmeticsScreen extends Screen {
     private int panelHeight;
 
     TidalCosmeticsScreen(Screen returnScreen) {
-        super(Component.literal("Tidal Cosmetics"));
+        super(Component.literal("Closet"));
         this.returnScreen = returnScreen;
     }
 
@@ -576,7 +576,7 @@ final class TidalCosmeticsScreen extends Screen {
         tickPreviews();
         graphics.fill(0, 0, width, height, 0xAA000000);
         TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight, TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
-        TidalUi.titleLabel(graphics, font, "COSMETICS", panelX + 24, panelY + 14,
+        TidalUi.titleLabel(graphics, font, "CLOSET", panelX + 24, panelY + 14,
                 TidalUi.PRIMARY);
         TidalUi.captionLabel(graphics, font, "Owned capes", panelX + 24, panelY + 36,
                 TidalUi.SECONDARY);
@@ -588,7 +588,7 @@ final class TidalCosmeticsScreen extends Screen {
                                     float delta) {
         if (!embedded) return;
         tickPreviews();
-        TidalUi.titleLabel(graphics, font, "COSMETICS", panelX + 8, panelY + 2,
+        TidalUi.titleLabel(graphics, font, "CLOSET", panelX + 8, panelY + 2,
                 TidalUi.PRIMARY);
         TidalUi.captionLabel(graphics, font, "Owned capes", panelX + 8, panelY + 24,
                 TidalUi.SECONDARY);

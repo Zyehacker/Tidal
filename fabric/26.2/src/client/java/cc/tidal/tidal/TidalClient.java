@@ -35,6 +35,7 @@ import cc.tidal.tidal.mixin.KeyMappingAccessor;
 public final class TidalClient implements ClientModInitializer {
     private static final boolean CEF_ENABLED = false;
     private static KeyMapping openDrawer;
+    private static boolean drawerWasDown;
     private static KeyMapping openHudEditor;
     private static KeyMapping toggleUiValidator;
     private static TidalAquaIntegration aquaIntegration;
@@ -143,7 +144,7 @@ public final class TidalClient implements ClientModInitializer {
                 if (!openDrawer.matches(event)
                         || currentScreen.getFocused() instanceof EditBox) return true;
                 if (currentScreen instanceof TidalScreen) return true;
-                openTidal(client, currentScreen);
+                client.gui.setScreen(new TidalRadialScreen(currentScreen));
                 return false;
             });
         });
@@ -156,6 +157,7 @@ public final class TidalClient implements ClientModInitializer {
             }
             TidalMainThreadProfiler.tick();
             TidalHeapGuard.tick();
+            TidalSounds.tick();
             TidalDiscordPresence.update(client);
             TidalNowPlayingHud.tick(client);
             TidalLyricsHud.tick();
@@ -182,10 +184,14 @@ public final class TidalClient implements ClientModInitializer {
                 }
             }
             while (openDrawer.consumeClick()) {
-                if (client.gui.screen() == null) {
-                    openTidal(client, null);
-                }
+                // Right Shift opens the radial on press; drain the queued click so the
+                // old hub shortcut cannot fire a second time on release.
             }
+            boolean drawerDown = openDrawer.isDown();
+            if (drawerDown && !drawerWasDown && client.gui.screen() == null) {
+                client.gui.setScreen(new TidalRadialScreen(null));
+            }
+            drawerWasDown = drawerDown;
             if (client.level != null && client.level.getGameTime() % 10 == 0) {
                 TidalData.refresh(client);
             }
@@ -202,6 +208,7 @@ public final class TidalClient implements ClientModInitializer {
     }
 
     private static void openTidal(Minecraft client, Screen previousScreen) {
+        TidalSounds.playOpen();
         client.gui.setScreen(new TidalScreen(previousScreen));
     }
 
