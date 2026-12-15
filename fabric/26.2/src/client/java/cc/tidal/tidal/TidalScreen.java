@@ -411,9 +411,11 @@ public final class TidalScreen extends Screen {
     }
 
     private void createSidebarWidgets() {
-        int startY = menuY + (menuHeight < 280 ? 52 : 66);
+        int startY = menuY + (menuHeight < 280 ? 46 : 66);
         int navCount = 7;
-        int available = Math.max(0, footerY - 38 - startY);
+        int chipHeight = menuHeight < 260 ? 29 : 33;
+        int chipY = footerY - chipHeight - 3;
+        int available = Math.max(0, chipY - 4 - startY);
         int pitch = Math.max(18, Math.min(44, available / navCount));
         int itemHeight = Math.max(18, pitch - 2);
         int y = startY;
@@ -436,8 +438,8 @@ public final class TidalScreen extends Screen {
         y += pitch;
         addMainNavigationButton("Settings", () -> switchTab(Tab.SETTINGS),
                 tab == Tab.SETTINGS, y, itemHeight);
-        accountChip = addRenderableWidget(new AccountChip(menuX + 10, footerY - 35,
-                Math.max(1, sidebarWidth - 20), 32));
+        accountChip = addRenderableWidget(new AccountChip(menuX + 10, chipY,
+                Math.max(1, sidebarWidth - 20), chipHeight));
     }
 
     private void createContextNavigation() {
@@ -1861,11 +1863,11 @@ public final class TidalScreen extends Screen {
         int toggleWidth = Math.max(90, Math.min(170, width / 3));
         int textWidth = Math.max(1, width - (textX - x) - toggleWidth - 30);
         TidalUi.strongLabel(graphics, font, "FPS Boost", textX, y + 14, TidalUi.PRIMARY);
-        TidalUi.wrappedLabel(graphics, font,
+        int wrappedBottom = TidalUi.wrappedLabel(graphics, font,
                 "Caches Tidal HUD values for up to 100 ms so repeated per-frame work is skipped.",
                 textX, y + 32, textWidth, TidalUi.SECONDARY);
         TidalUi.label(graphics, font, "Tidal feature · applies instantly",
-                textX, y + 64, TidalUi.MUTED);
+                textX, Math.max(y + 66, wrappedBottom + 2), TidalUi.MUTED);
     }
 
     private void drawModsEmptyState(GuiGraphicsExtractor graphics, String title, String detail) {
@@ -1932,7 +1934,7 @@ public final class TidalScreen extends Screen {
                     textX, getY() + 4, TidalUi.PRIMARY);
             TidalUi.label(graphics, font,
                     TidalUi.fitText(font, accountStatusText(status), textWidth),
-                    textX, getY() + 16, dotColor == TidalUi.MUTED
+                    textX, getY() + (getHeight() <= 29 ? 15 : 18), dotColor == TidalUi.MUTED
                             ? TidalUi.SECONDARY : dotColor);
             TidalUi.roundedRect(graphics, dotX, getY() + (getHeight() - dotSize) / 2,
                     dotSize, dotSize, 0, dotColor, dotSize / 2);
@@ -1967,8 +1969,8 @@ public final class TidalScreen extends Screen {
             case GENERAL -> "Back up, copy, or restore your Tidal configuration.";
             case INPUT -> "Open Minecraft Controls or Tidal keybinds to change shortcuts.";
         };
-        TidalUi.strongLabel(graphics, font, title, contentX, gridY + 8, TidalUi.PRIMARY);
-        TidalUi.label(graphics, font, description, contentX, gridY + 26,
+        TidalUi.strongLabel(graphics, font, title, contentX, gridY + 12, TidalUi.PRIMARY);
+        TidalUi.label(graphics, font, description, contentX, gridY + 30,
                 TidalUi.SECONDARY);
         String query = search == null ? searchValue.trim().toLowerCase(Locale.ROOT)
                 : search.getValue().trim().toLowerCase(Locale.ROOT);

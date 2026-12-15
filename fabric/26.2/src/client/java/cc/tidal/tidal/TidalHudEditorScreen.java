@@ -908,6 +908,7 @@ public final class TidalHudEditorScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
         TidalMotion.beginFrame();
+        TidalUi.setFrameAlpha(1.0f);
         clampSelection();
         clampPanelPosition();
         TidalHud.renderEditorPreview(graphics, selected);
@@ -967,7 +968,7 @@ public final class TidalHudEditorScreen extends Screen {
             drawInspectorSection(graphics, "LAYOUT", layoutSectionY, panelHeight);
             int selectedY = panelY + 62 - panelScrollOffset;
             int bodyBottom = panelY + panelHeight - CONTROL_HEIGHT - 22;
-            if (selectedY >= panelY + 48 && selectedY + 24 <= bodyBottom) {
+            if (selectedY >= panelY + 52 && selectedY + 24 <= bodyBottom) {
                 TidalUi.drawAsset(graphics, selectedIconPath,
                         panelX + contentX, selectedY + 4, 16, 16);
                 TidalUi.label(graphics, font,

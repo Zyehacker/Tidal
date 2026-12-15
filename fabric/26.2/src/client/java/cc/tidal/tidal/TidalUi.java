@@ -2014,6 +2014,7 @@ final class TidalUi {
                                                 int mouseY, float delta) {
             long now = TidalUi.nowMillis();
             float appear = appearance.step(TidalConfig.uiAnimations
+                    && !TidalUiTestRunner.isActive()
                     && now < appearanceDelayUntil ? 0.0f : 1.0f, 190.0f, 0.92f);
             float previousAlpha = frameAlpha;
             setFrameAlpha(previousAlpha * appear);
