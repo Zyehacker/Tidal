@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.FloatBuffer;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -82,6 +83,7 @@ public final class GlassRenderer {
     private static int targetHeight = -1;
     private static int targetDivider = -1;
     private static int capturedMainTexture;
+    private static int wallpaperTexture;
     private static int capturedDivider = -1;
     private static boolean frameCaptured;
     private static Object capturedScreen;
@@ -111,10 +113,10 @@ public final class GlassRenderer {
     /** Starts a new render before world extraction; the world hook fills this frame. */
     public static void beginCaptureFrame() {
         Object screen = Minecraft.getInstance().gui.screen();
+        frameCaptured = false;
+        capturedMainTexture = 0;
         if (screen != capturedScreen) {
             capturedScreen = screen;
-            frameCaptured = false;
-            capturedMainTexture = 0;
         }
     }
 
@@ -215,13 +217,23 @@ public final class GlassRenderer {
             int height = main.height;
             int divider = TidalConfig.glassQuality >= QUALITY_HIGH ? 1 : 2;
             int mainTexture = FrameGenRenderTargets.textureId(main.getColorTexture());
+            ensureTargets(width, height, divider);
+            GlPostCore post = GlPostCore.get();
+            Object screen = client.gui.screen();
+            if (isMainWallpaperScreen(screen)) {
+                ensureWallpaperTexture();
+                post.runPass(post.program("glass_wallpaper"),
+                        FrameGenRenderTargets.framebuffer(main), width, height,
+                        new String[]{"uWallpaper"}, new int[]{wallpaperTexture},
+                        true, false, program -> GL20.glUniform1f(
+                                GL20.glGetUniformLocation(program, "uScreenAspect"),
+                                width / (float) height));
+            }
             if (frameCaptured && width == sourceWidth && height == sourceHeight
                     && divider == capturedDivider && mainTexture == capturedMainTexture) return;
             frameCaptured = false;
             ensureTargets(width, height, divider);
 
-            GlPostCore post = GlPostCore.get();
-            Object screen = client.gui.screen();
             if (screen != debugDumpScreen) {
                 debugDumpScreen = screen;
                 debugDumpWritten = false;
@@ -377,6 +389,10 @@ public final class GlassRenderer {
             shapeDataTexture = 0;
             shapeDataAllocated = false;
         }
+        if (wallpaperTexture != 0) {
+            GL11.glDeleteTextures(wallpaperTexture);
+            wallpaperTexture = 0;
+        }
         java.util.Arrays.fill(blurPyramid, null);
         if (luminanceDiagnostic != null) luminanceDiagnostic.destroy();
         luminanceDiagnostic = null;
@@ -517,6 +533,68 @@ public final class GlassRenderer {
 
     public static boolean isTidalGlassScreen(Object screen) {
         return screen != null && screen.getClass().getName().startsWith("cc.tidal.tidal.");
+    }
+
+    private static boolean isMainWallpaperScreen(Object screen) {
+        return screen instanceof TidalTitleScreen || screen instanceof TidalScreen
+                || screen instanceof TidalProfileScreen;
+    }
+
+    private static void ensureWallpaperTexture() throws Exception {
+        if (wallpaperTexture != 0) return;
+        BufferedImage image;
+        try (var input = GlassRenderer.class.getResourceAsStream(
+                "/assets/tidal/textures/gui/background/main.png")) {
+            if (input == null) throw new IllegalStateException("main.png wallpaper is missing");
+            image = ImageIO.read(input);
+        }
+        if (image == null) throw new IllegalStateException("main.png wallpaper is invalid");
+        int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int previousAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
+        int previousRowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
+        int previousSkipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
+        int previousSkipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
+        int previousUnpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
+        try {
+            ByteBuffer pixels = BufferUtils.createByteBuffer(image.getWidth()
+                    * image.getHeight() * 4).order(ByteOrder.nativeOrder());
+            for (int y = image.getHeight() - 1; y >= 0; y--) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    int argb = image.getRGB(x, y);
+                    pixels.put((byte) (argb >>> 16));
+                    pixels.put((byte) (argb >>> 8));
+                    pixels.put((byte) argb);
+                    pixels.put((byte) (argb >>> 24));
+                }
+            }
+            pixels.flip();
+            wallpaperTexture = GL11.glGenTextures();
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, wallpaperTexture);
+            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER,
+                    GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER,
+                    GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S,
+                    GL12.GL_CLAMP_TO_EDGE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T,
+                    GL12.GL_CLAMP_TO_EDGE);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8,
+                    image.getWidth(), image.getHeight(), 0, GL11.GL_RGBA,
+                    GL11.GL_UNSIGNED_BYTE, pixels);
+        } finally {
+            image.flush();
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, previousAlignment);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, previousRowLength);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, previousSkipPixels);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, previousSkipRows);
+            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, previousUnpackBuffer);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
+        }
     }
 
     private static boolean isTidalGlassScreen(Minecraft client) {

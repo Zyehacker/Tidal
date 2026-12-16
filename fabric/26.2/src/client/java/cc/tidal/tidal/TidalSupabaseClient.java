@@ -41,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class TidalSupabaseClient implements AutoCloseable {
+    private static final System.Logger LOGGER = System.getLogger("Tidal Supabase");
     private static final String PROJECT_URL = "https://utdljwcrvilnytizejyv.supabase.co";
     private static final URI ENDPOINT = URI.create(
             PROJECT_URL + "/functions/v1/tidal-presence");
@@ -54,29 +55,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
 
     public record RankBadge(String rankId, String rankName, Integer color) {}
 
-    public enum NameEffect {
-        ANIMATED_GRADIENT("animated_gradient"),
-        RAINBOW("rainbow"),
-        SHIMMER("shimmer"),
-        GLOW("glow"),
-        PULSE("pulse");
-
-        private final String wireValue;
-
-        NameEffect(String wireValue) {
-            this.wireValue = wireValue;
-        }
-
-        public static NameEffect fromWireValue(String value) {
-            for (NameEffect effect : values()) {
-                if (effect.wireValue.equals(value)) return effect;
-            }
-            return null;
-        }
-    }
-
-    private record CacheEntry(boolean online, RankBadge badge, NameEffect effect,
-                              long expiresAtNanos) {}
+    private record CacheEntry(boolean online, RankBadge badge, long expiresAtNanos) {}
 
     private enum Status {
         PRESENCE_OFF,
@@ -102,7 +81,6 @@ public final class TidalSupabaseClient implements AutoCloseable {
     private volatile boolean capePresenceRequired;
     private volatile boolean presenceActive;
     private volatile boolean rankDisplayEnabled;
-    private volatile boolean nameEffectsEnabled;
     private volatile boolean presenceBlocked;
     private volatile boolean closed;
     private volatile Status status = Status.AQUA_SESSION_REQUIRED;
@@ -196,8 +174,8 @@ public final class TidalSupabaseClient implements AutoCloseable {
         if (rankDisplayEnabled == enabled) return;
         rankDisplayEnabled = enabled;
         if (!enabled) {
-            if (!nameEffectsEnabled) rankCache.clear();
-            nextLookupNanos = nameEffectsEnabled ? 0 : Long.MAX_VALUE;
+            rankCache.clear();
+            nextLookupNanos = Long.MAX_VALUE;
             if (!presenceActive) status = Status.PRESENCE_OFF;
         } else {
             nextLookupNanos = 0;
@@ -208,19 +186,8 @@ public final class TidalSupabaseClient implements AutoCloseable {
         }
     }
 
-    public void setNameEffectsEnabled(boolean enabled) {
-        if (nameEffectsEnabled == enabled) return;
-        nameEffectsEnabled = enabled;
-        if (enabled) {
-            nextLookupNanos = 0;
-        } else if (!rankDisplayEnabled) {
-            rankCache.clear();
-            nextLookupNanos = Long.MAX_VALUE;
-        }
-    }
-
     public void refreshRanks(Collection<UUID> relevantPlayers) {
-        if ((!rankDisplayEnabled && !nameEffectsEnabled) || closed) {
+        if (!rankDisplayEnabled || closed) {
             rankCache.clear();
             return;
         }
@@ -257,17 +224,6 @@ public final class TidalSupabaseClient implements AutoCloseable {
             return null;
         }
         return entry.badge();
-    }
-
-    public NameEffect nameEffect(UUID playerId) {
-        if (!nameEffectsEnabled || playerId == null) return null;
-        CacheEntry entry = rankCache.get(playerId);
-        if (entry == null) return null;
-        if (entry.expiresAtNanos() <= System.nanoTime()) {
-            rankCache.remove(playerId, entry);
-            return null;
-        }
-        return entry.effect();
     }
 
     public boolean isTidalPlayer(UUID playerId) {
@@ -345,10 +301,12 @@ public final class TidalSupabaseClient implements AutoCloseable {
                     status = Status.CONNECTED;
                     return;
                 }
+                logResponseFailure("heartbeat", response);
                 handleHeartbeatFailure(response.statusCode());
             }
         } catch (IOException | InterruptedException | RuntimeException exception) {
             if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+            logFailure("heartbeat", exception);
             handleHeartbeatFailure(0);
         } finally {
             heartbeatInFlight.set(false);
@@ -377,7 +335,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
 
     private void lookupRanks(List<UUID> players) {
         try {
-            if (closed || (!rankDisplayEnabled && !nameEffectsEnabled)) return;
+            if (closed || !rankDisplayEnabled) return;
             TidalAquaIntegration.SupabaseSession session = aquaIntegration.supabaseSession();
             if (session == null) {
                 rankCache.clear();
@@ -387,10 +345,9 @@ public final class TidalSupabaseClient implements AutoCloseable {
                 return;
             }
             Map<UUID, RankBadge> results = new HashMap<>();
-            Map<UUID, NameEffect> effects = new HashMap<>();
             Set<UUID> onlinePlayers = new HashSet<>();
             for (int offset = 0; offset < players.size(); offset += MAX_BATCH_SIZE) {
-                if (closed || (!rankDisplayEnabled && !nameEffectsEnabled)) {
+                if (closed || !rankDisplayEnabled) {
                     rankCache.clear();
                     return;
                 }
@@ -398,27 +355,25 @@ public final class TidalSupabaseClient implements AutoCloseable {
                         Math.min(players.size(), offset + MAX_BATCH_SIZE));
                 JsonObject body = new JsonObject();
                 body.addProperty("action", "lookup");
-                body.addProperty("include_name_effects", nameEffectsEnabled);
                 JsonArray uuids = new JsonArray();
                 batch.forEach(uuid -> uuids.add(uuid.toString()));
                 body.add("minecraft_uuids", uuids);
                 HttpResponse<String> response = post(body, session);
                 if (response.statusCode() != 200) {
+                    logResponseFailure("rank_lookup", response);
                     handleLookupFailure(response.statusCode());
                     return;
                 }
-                parsePlayers(response.body(), new HashSet<>(batch), results, effects,
-                        onlinePlayers);
+                parsePlayers(response.body(), new HashSet<>(batch), results, onlinePlayers);
             }
-            if (closed || (!rankDisplayEnabled && !nameEffectsEnabled)) {
+            if (closed || !rankDisplayEnabled) {
                 rankCache.clear();
                 return;
             }
             long expiresAt = System.nanoTime() + CACHE_TTL_NANOS;
             for (UUID player : players) {
                 rankCache.put(player, new CacheEntry(
-                        onlinePlayers.contains(player), results.get(player),
-                        effects.get(player), expiresAt));
+                        onlinePlayers.contains(player), results.get(player), expiresAt));
             }
             if (rankCache.size() > MAX_RELEVANT_PLAYERS) rankCache.clear();
             lookupFailures = 0;
@@ -426,6 +381,7 @@ public final class TidalSupabaseClient implements AutoCloseable {
             if (!presenceBlocked) status = Status.CONNECTED;
         } catch (IOException | InterruptedException | RuntimeException exception) {
             if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+            logFailure("rank_lookup", exception);
             handleLookupFailure(0);
         } finally {
             lookupInFlight.set(false);
@@ -466,17 +422,51 @@ public final class TidalSupabaseClient implements AutoCloseable {
                     synchronized (presenceRequestLock) {
                         JsonObject body = new JsonObject();
                         body.addProperty("action", "leave");
-                        post(body, session);
+                        HttpResponse<String> response = post(body, session);
+                        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                            logResponseFailure("presence_leave", response);
+                        }
                     }
                 } catch (IOException | InterruptedException | RuntimeException exception) {
                     if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+                    logFailure("presence_leave", exception);
                 } finally {
                     leaveInFlight.set(false);
                 }
             });
         } catch (RejectedExecutionException exception) {
             leaveInFlight.set(false);
+            logFailure("presence_leave_queue", exception);
         }
+    }
+
+    private static void logResponseFailure(String operation, HttpResponse<String> response) {
+        String code = "unknown";
+        String body = response.body();
+        if (body != null && !body.isBlank()) {
+            try {
+                JsonElement parsed = JsonParser.parseString(body);
+                if (parsed.isJsonObject()) {
+                    JsonElement value = parsed.getAsJsonObject().get("error");
+                    if (value != null && value.isJsonPrimitive()
+                            && value.getAsJsonPrimitive().isString()) {
+                        code = value.getAsString();
+                    }
+                }
+            } catch (RuntimeException exception) {
+                code = "invalid_response";
+            }
+        }
+        String requestId = response.headers().firstValue("x-request-id").orElse("unavailable");
+        LOGGER.log(System.Logger.Level.WARNING,
+                "Tidal backend request failed: operation={0}, status={1}, code={2}, requestId={3}",
+                operation, response.statusCode(), code, requestId);
+    }
+
+    private static void logFailure(String operation, Throwable failure) {
+        LOGGER.log(System.Logger.Level.WARNING,
+                "Tidal backend request failed: operation={0}, failureType={1}",
+                operation, failure.getClass().getSimpleName());
     }
 
     private void sessionChanged() {
@@ -506,7 +496,6 @@ public final class TidalSupabaseClient implements AutoCloseable {
 
     private static void parsePlayers(String responseBody, Set<UUID> requested,
                                      Map<UUID, RankBadge> results,
-                                     Map<UUID, NameEffect> effects,
                                      Set<UUID> onlinePlayers) {
         JsonObject root = JsonParser.parseString(responseBody).getAsJsonObject();
         JsonElement element = root.get("players");
@@ -520,12 +509,6 @@ public final class TidalSupabaseClient implements AutoCloseable {
             UUID uuid = UUID.fromString(requiredString(player, "minecraft_uuid", 36));
             if (!requested.contains(uuid)) continue;
             onlinePlayers.add(uuid);
-            JsonElement nameEffect = player.get("name_effect");
-            if (nameEffect != null && nameEffect.isJsonPrimitive()
-                    && nameEffect.getAsJsonPrimitive().isString()) {
-                NameEffect effect = NameEffect.fromWireValue(nameEffect.getAsString());
-                if (effect != null) effects.put(uuid, effect);
-            }
             if (!player.has("rank_id") && !player.has("rank_name")) continue;
             String rankId = requiredString(player, "rank_id", 40);
             String rankName = cleanRankName(requiredString(player, "rank_name", 40));

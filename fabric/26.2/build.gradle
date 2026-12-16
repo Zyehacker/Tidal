@@ -35,6 +35,18 @@ loom {
             ideConfigGenerated = false
             name = "UI Test"
             property "tidal.uitest", "true"
+            if (project.hasProperty("uiTestScreens")) {
+                property "tidal.uitest.screens", project.property("uiTestScreens").toString()
+            }
+            if (project.hasProperty("uiTestWindowSize")) {
+                property "tidal.uitest.windowSize", project.property("uiTestWindowSize").toString()
+            }
+            if (project.hasProperty("uiTestGuiScale")) {
+                property "tidal.uitest.guiScale", project.property("uiTestGuiScale").toString()
+            }
+            if (project.hasProperty("uiTestReportDir")) {
+                property "tidal.uitest.reportDir", project.property("uiTestReportDir").toString()
+            }
             vmArg "--enable-native-access=ALL-UNNAMED"
         }
     }
@@ -69,6 +81,10 @@ processResources {
     filesMatching('fabric.mod.json') {
         expand 'version': project.version
     }
+}
+
+processClientResources {
+    exclude '**/__pycache__/**', '**/*.pyc'
 }
 
 tasks.named('runClient') {
@@ -151,6 +167,20 @@ tasks.register('verifyNowPlaying', JavaExec) {
     jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
 }
 
+tasks.register('verifyUserErrors', JavaExec) {
+    dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
+    classpath = sourceSets.liquidGlassTest.runtimeClasspath
+    mainClass.set('cc.tidal.tidal.TidalUserErrorVerifier')
+    jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
+}
+
+tasks.register('verifySocials', JavaExec) {
+    dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
+    classpath = sourceSets.liquidGlassTest.runtimeClasspath
+    mainClass.set('cc.tidal.tidal.TidalSocialsVerifier')
+    jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
+}
+
 tasks.register('verifyFrameGenPacing', JavaExec) {
     dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
     classpath = sourceSets.liquidGlassTest.runtimeClasspath
@@ -168,5 +198,6 @@ tasks.register('verifyCapeImages', JavaExec) {
 
 tasks.named('check') {
     dependsOn tasks.named('verifyLiquidGlassAssets'), tasks.named('verifyNowPlaying'),
-            tasks.named('verifyFrameGenPacing'), tasks.named('verifyCapeImages')
+            tasks.named('verifyFrameGenPacing'), tasks.named('verifyCapeImages'),
+            tasks.named('verifyUserErrors'), tasks.named('verifySocials')
 }

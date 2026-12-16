@@ -38,7 +38,7 @@ public final class GlPostCore {
    private int ubo;
    private int linearSampler;
    private int nearestSampler;
-   private final FloatBuffer uboScratch = BufferUtils.createFloatBuffer(32);
+   private final FloatBuffer uboScratch = BufferUtils.createFloatBuffer(40);
    public static GlPostCore get() {
       if (instance == null) {
          instance = new GlPostCore();
@@ -52,7 +52,7 @@ public final class GlPostCore {
       GL30.glBindVertexArray(0);
       this.ubo = GL15.glGenBuffers();
       GL15.glBindBuffer(35345, this.ubo);
-      GL15.glBufferData(35345, 128L, 35048);
+      GL15.glBufferData(35345, 160L, 35048);
       GL15.glBindBuffer(35345, 0);
       this.linearSampler = this.createSampler(GL11.GL_LINEAR);
       this.nearestSampler = this.createSampler(GL11.GL_NEAREST);

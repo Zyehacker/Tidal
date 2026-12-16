@@ -43,6 +43,7 @@ public final class TidalConfig {
     private static final Set<String> BUILTIN_LAYOUTS =
             Set.of("Default", "Minimal", "Performance", "PvP", "Custom");
     private static final Set<String> FAVORITE_MODS = new LinkedHashSet<>();
+    private static JsonObject preservedConfigData = new JsonObject();
     public static boolean snapToGrid = true;
     public static boolean snapToEdges = true;
     public static boolean hudEnabled = true;
@@ -51,6 +52,8 @@ public final class TidalConfig {
     public static boolean uiAnimations = true;
     public static boolean uiSoundsEnabled = true;
     public static int uiSoundVolume = 60;
+    public static boolean notificationSoundsEnabled = true;
+    public static int notificationSoundVolume = 50;
     public static boolean ambientEnabled = true;
     public static int ambientVolume = 15;
     public static boolean uiTextShadow;
@@ -98,6 +101,7 @@ public final class TidalConfig {
         HUD_LAYOUTS.clear();
         CONFIG_PROFILES.clear();
         FAVORITE_MODS.clear();
+        preservedConfigData = new JsonObject();
         fpsBoostEnabled = false;
         enableAquaCosmetics = false;
         showEquippedSkinIntegration = false;
@@ -107,6 +111,8 @@ public final class TidalConfig {
         showTidalRankBadges = true;
         showTidalRankNametags = true;
         TidalDropBeamSettings.reset();
+        notificationSoundsEnabled = true;
+        notificationSoundVolume = 50;
         loadFrameGenSettings(new JsonObject());
         loadArmorHudSettings(new JsonObject());
         loadNowPlayingSettings(new JsonObject());
@@ -114,7 +120,8 @@ public final class TidalConfig {
         if (Files.exists(FILE)) {
             try (Reader reader = Files.newBufferedReader(FILE)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-                TidalConfigMigration.removeLegacyCrosshairState(root);
+                TidalConfigMigration.migrate(root);
+                preservedConfigData = root.deepCopy();
                 snapToGrid = root.has("snapToGrid") && root.get("snapToGrid").getAsBoolean();
                 snapToEdges = !root.has("snapToEdges") || root.get("snapToEdges").getAsBoolean();
                 hudEnabled = !root.has("hudEnabled") || root.get("hudEnabled").getAsBoolean();
@@ -130,6 +137,13 @@ public final class TidalConfig {
                 }
                 if (root.has("uiSoundVolume")) {
                     uiSoundVolume = Math.clamp(root.get("uiSoundVolume").getAsInt(), 0, 100);
+                }
+                if (root.has("notificationSoundsEnabled")) {
+                    notificationSoundsEnabled = root.get("notificationSoundsEnabled").getAsBoolean();
+                }
+                if (root.has("notificationSoundVolume")) {
+                    notificationSoundVolume = Math.clamp(
+                            root.get("notificationSoundVolume").getAsInt(), 0, 100);
                 }
                 if (root.has("ambientEnabled")) {
                     ambientEnabled = root.get("ambientEnabled").getAsBoolean();
@@ -356,7 +370,12 @@ public final class TidalConfig {
     }
 
     private static int migrateLegacyAccent(int color) {
-        return color == 0xFF385BFF ? TidalTheme.DEFAULT_ACCENT : color;
+        return switch (color) {
+            case 0xFF9BAAE8 -> TidalTheme.DEFAULT_ACCENT;
+            case 0xFF385BFF, 0xFF2B52FB, 0xFF3B60FF, 0xFF2243D6 ->
+                    TidalTheme.DEFAULT_ACCENT;
+            default -> color;
+        };
     }
 
     private static void loadArmorHudSettings(JsonObject source) {
@@ -477,7 +496,69 @@ public final class TidalConfig {
             } else module.surfaceGroupId = 0;
             if (state.has("intensity")) module.intensity =
                     Math.max(0, Math.min(100, state.get("intensity").getAsInt()));
+            loadNewModuleSettings(state, module, includeKeybinds);
         }
+    }
+
+    private static void loadNewModuleSettings(JsonObject state, TidalModule module,
+                                              boolean includeKeybinds) {
+        if (state.has("opacity")) module.opacity =
+                Math.clamp(state.get("opacity").getAsInt(), 0, 100);
+        if (state.has("textShadow")) module.textShadow =
+                state.get("textShadow").getAsBoolean();
+        if (state.has("backgroundRadius")) module.backgroundRadius =
+                Math.clamp(state.get("backgroundRadius").getAsInt(), 0, 16);
+        if (state.has("padding")) module.padding =
+                Math.clamp(state.get("padding").getAsInt(), 0, 20);
+        if (state.has("textAlignment")) {
+            String alignment = state.get("textAlignment").getAsString();
+            if (Set.of("left", "center", "right").contains(alignment)) {
+                module.textAlignment = alignment;
+            }
+        }
+        if (state.has("hideInF1")) module.hideInF1 = state.get("hideInF1").getAsBoolean();
+        if (state.has("hideWhenChatOpen")) {
+            module.hideWhenChatOpen = state.get("hideWhenChatOpen").getAsBoolean();
+        }
+        if (state.has("hideWhenGuiOpen")) {
+            module.hideWhenGuiOpen = state.get("hideWhenGuiOpen").getAsBoolean();
+        }
+        if (state.has("fpsMode")) {
+            String mode = state.get("fpsMode").getAsString();
+            if (List.of("current", "average", "1% lows").contains(mode)) {
+                module.fpsMode = mode;
+            }
+        }
+        if (state.has("fpsUpdateInterval")) module.fpsUpdateInterval =
+                Math.clamp(state.get("fpsUpdateInterval").getAsInt(), 100, 1000);
+        if (state.has("fpsShowLabel")) module.fpsShowLabel =
+                state.get("fpsShowLabel").getAsBoolean();
+        if (state.has("fpsColorThresholds")) {
+            String thresholds = state.get("fpsColorThresholds").getAsString();
+            if (TidalSettings.validThresholds(thresholds)) {
+                module.fpsColorThresholds = thresholds;
+            }
+        }
+        if (state.has("fpsDecimals")) {
+            module.fpsDecimals = Math.clamp(state.get("fpsDecimals").getAsInt(), 0, 2);
+        }
+        if (!state.has("settings") || !state.get("settings").isJsonObject()) return;
+        JsonObject settings = state.getAsJsonObject("settings");
+        for (TidalSetting setting : module.settings) {
+            if (!includeKeybinds && setting.type == TidalSetting.Type.KEYBIND) continue;
+            setting.read(settings.get(setting.id));
+        }
+        if (includeKeybinds) TidalKeybinds.applyConfiguredKey(module);
+    }
+
+    private static void writeModuleSettings(TidalModule module, JsonObject state,
+                                            boolean includeKeybinds) {
+        JsonObject settings = new JsonObject();
+        for (TidalSetting setting : module.settings) {
+            if (!includeKeybinds && setting.type == TidalSetting.Type.KEYBIND) continue;
+            settings.add(setting.id, setting.jsonValue());
+        }
+        state.add("settings", settings);
     }
 
     private static boolean enabled(JsonElement value) {
@@ -535,6 +616,7 @@ public final class TidalConfig {
             state.addProperty("backgroundColor", module.backgroundColor);
             state.addProperty("backgroundOpacity", module.backgroundOpacity);
             state.addProperty("backgroundEnabled", module.backgroundEnabled);
+            writeModuleSettings(module, state, false);
             if (module.id.equals("keystrokes")) {
                 state.addProperty("keyCapsFill", module.backgroundEnabled);
             }
@@ -687,7 +769,6 @@ public final class TidalConfig {
             }
             JsonObject profile = exported.getAsJsonObject("profile");
             if (!profile.has("modules") || !profile.get("modules").isJsonObject()) return false;
-            TidalConfigMigration.removeLegacyCrosshairState(profile);
             String name = normalizeLayoutName(exported.has("name")
                     ? exported.get("name").getAsString() : "Imported");
             if (name.isEmpty()) name = "Imported";
@@ -832,6 +913,8 @@ public final class TidalConfig {
         try {
             Files.createDirectories(FILE.getParent());
             JsonObject root = new JsonObject();
+            root.addProperty("configVersion",
+                    TidalConfigMigration.versionForSave(preservedConfigData));
             root.addProperty("snapToGrid", snapToGrid);
             root.addProperty("snapToEdges", snapToEdges);
             root.addProperty("hudEnabled", hudEnabled);
@@ -840,6 +923,8 @@ public final class TidalConfig {
             root.addProperty("uiAnimations", uiAnimations);
             root.addProperty("uiSoundsEnabled", uiSoundsEnabled);
             root.addProperty("uiSoundVolume", uiSoundVolume);
+            root.addProperty("notificationSoundsEnabled", notificationSoundsEnabled);
+            root.addProperty("notificationSoundVolume", notificationSoundVolume);
             root.addProperty("ambientEnabled", ambientEnabled);
             root.addProperty("ambientVolume", ambientVolume);
             root.addProperty("uiTextShadow", uiTextShadow);
@@ -887,6 +972,20 @@ public final class TidalConfig {
                 state.addProperty("backgroundColor", module.backgroundColor);
                 state.addProperty("backgroundOpacity", module.backgroundOpacity);
                 state.addProperty("backgroundEnabled", module.backgroundEnabled);
+                state.addProperty("opacity", module.opacity);
+                state.addProperty("textShadow", module.textShadow);
+                state.addProperty("backgroundRadius", module.backgroundRadius);
+                state.addProperty("padding", module.padding);
+                state.addProperty("textAlignment", module.textAlignment);
+                state.addProperty("hideInF1", module.hideInF1);
+                state.addProperty("hideWhenChatOpen", module.hideWhenChatOpen);
+                state.addProperty("hideWhenGuiOpen", module.hideWhenGuiOpen);
+                state.addProperty("fpsMode", module.fpsMode);
+                state.addProperty("fpsUpdateInterval", module.fpsUpdateInterval);
+                state.addProperty("fpsShowLabel", module.fpsShowLabel);
+                state.addProperty("fpsColorThresholds", module.fpsColorThresholds);
+                state.addProperty("fpsDecimals", module.fpsDecimals);
+                writeModuleSettings(module, state, true);
                 if (module.id.equals("keystrokes")) {
                     state.addProperty("keyCapsFill", module.backgroundEnabled);
                 }
@@ -908,6 +1007,7 @@ public final class TidalConfig {
             }
             root.add("configProfiles", profiles);
             root.addProperty("activeConfigProfile", activeConfigProfile);
+            TidalConfigMigration.preserveMissingData(root, preservedConfigData);
             Path temp = FILE.resolveSibling("tidal.json.tmp");
             try (Writer writer = Files.newBufferedWriter(temp)) {
                 writer.write(root.toString());

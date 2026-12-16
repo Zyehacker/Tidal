@@ -33,24 +33,26 @@ final class TidalRadialScreen extends Screen {
     private static final float[] CENTERS = {270.0f, 30.0f, 150.0f};
     private static final float SECTOR_HALF = 60.0f;
     private static final float GAP_DEGREES = 1.4f;
-    private static final int BASE_COLOR = 0xE614171E;
-    private static final int HOVER_COLOR = 0xE62B3340;
-    private static final int DIVIDER_COLOR = 0x99101419;
+    private static final int BASE_COLOR = 0xE51A1F28;
+    private static final int HOVER_COLOR = 0xF02B3847;
+    private static final int DIVIDER_COLOR = 0xB01A2029;
+    private static final int RING_EDGE = 0x805E6B7B;
     private static final int HUB_COLOR = 0xE6171B24;
     private static final int HUB_BORDER = 0xFF2E3440;
     private static final int HINT_BAR = 0xD90E1116;
     private static final long HOLD_THRESHOLD_NANOS = 200_000_000L;
+    private static final long OPEN_TRANSITION_NANOS = 220_000_000L;
+    private static final long CLOSE_TRANSITION_NANOS = 150_000_000L;
 
     private final Screen returnScreen;
     private final long pressedAtNanos = System.nanoTime();
-    private final TidalMotion.Spring ringScale = new TidalMotion.Spring(0.85f);
-    private final TidalMotion.Spring hubScale = new TidalMotion.Spring(0.92f);
     private int hoveredSector = -1;
     private int centerX;
     private int centerY;
     private int ringOuter;
     private int hubRadius;
     private byte[] mask;
+    private long closingAtNanos;
 
     TidalRadialScreen(Screen returnScreen) {
         super(Component.literal("Tidal Radial"));
@@ -61,7 +63,7 @@ final class TidalRadialScreen extends Screen {
     protected void init() {
         centerX = width / 2;
         centerY = height / 2;
-        ringOuter = Math.max(110, Math.min(190, Math.min(width, height) / 3));
+        ringOuter = Math.max(44, Math.min(190, Math.min(width, height) / 3));
         hubRadius = Math.round(ringOuter * 0.56f);
         rebuildMask();
     }
@@ -103,18 +105,35 @@ final class TidalRadialScreen extends Screen {
             hoveredSector = sector;
             if (sector >= 0) TidalSounds.playHover();
         }
-        float scale = ringScale.step(1.0f, 260.0f, 0.9f);
-        float hub = hubScale.step(1.0f, 380.0f, 0.7f);
+        long now = System.nanoTime();
+        float progress = closingAtNanos == 0
+                ? Math.min(1.0f, (now - pressedAtNanos) / (float) OPEN_TRANSITION_NANOS)
+                : 1.0f - Math.min(1.0f,
+                        (now - closingAtNanos) / (float) CLOSE_TRANSITION_NANOS);
+        float eased = progress * progress * (3.0f - 2.0f * progress);
+        float scale = 0.76f + eased * 0.24f;
 
-        graphics.fill(0, 0, width, height, 0x33000000);
+        graphics.fill(0, 0, width, height, Math.round(0x33 * eased) << 24);
         drawRing(graphics, scale);
-        drawHub(graphics, hub);
+        drawHub(graphics, scale);
         drawHintBar(graphics);
     }
 
+    @Override
+    public void tick() {
+        if (closingAtNanos != 0
+                && System.nanoTime() - closingAtNanos >= CLOSE_TRANSITION_NANOS) {
+            minecraft.gui.setScreen(returnScreen);
+        }
+    }
+
     private void drawRing(GuiGraphicsExtractor graphics, float scale) {
-        int radius = Math.round(ringOuter * scale);
         int size = ringOuter * 2;
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        pose.translate(centerX, centerY);
+        pose.scale(scale, scale);
+        pose.translate(-centerX, -centerY);
         for (int dy = 0; dy < size; dy++) {
             int rowBase = dy * size;
             int y = centerY - ringOuter + dy;
@@ -137,9 +156,12 @@ final class TidalRadialScreen extends Screen {
                 }
             }
         }
+        pose.popMatrix();
+        drawCircle(graphics, centerX, centerY, Math.round(ringOuter * scale), RING_EDGE);
+        drawCircle(graphics, centerX, centerY, Math.round(hubRadius * scale), DIVIDER_COLOR);
 
         Font font = Minecraft.getInstance().font;
-        int midRadius = (radius + hubRadius) / 2;
+        int midRadius = Math.round((ringOuter + hubRadius) * 0.5f * scale);
         for (int i = 0; i < SECTIONS.length; i++) {
             double radians = Math.toRadians(CENTERS[i]);
             int iconX = centerX + (int) Math.round(Math.cos(radians) * midRadius);
@@ -155,6 +177,25 @@ final class TidalRadialScreen extends Screen {
                     iconX - TidalTextRenderer.width(label, TidalTheme.TypeScale.CAPTION) / 2,
                     iconY + 14 + lift,
                     hovered ? TidalUi.PRIMARY : TidalUi.MUTED);
+        }
+    }
+
+    private static void drawCircle(GuiGraphicsExtractor graphics, int cx, int cy, int radius, int color) {
+        int x = radius;
+        int y = 0;
+        int error = 1 - radius;
+        while (x >= y) {
+            graphics.fill(cx - x, cy + y, cx - x + 1, cy + y + 1, color);
+            graphics.fill(cx + x, cy + y, cx + x + 1, cy + y + 1, color);
+            graphics.fill(cx - x, cy - y, cx - x + 1, cy - y + 1, color);
+            graphics.fill(cx + x, cy - y, cx + x + 1, cy - y + 1, color);
+            graphics.fill(cx - y, cy + x, cx - y + 1, cy + x + 1, color);
+            graphics.fill(cx + y, cy + x, cx + y + 1, cy + x + 1, color);
+            graphics.fill(cx - y, cy - x, cx - y + 1, cy - x + 1, color);
+            graphics.fill(cx + y, cy - x, cx + y + 1, cy - x + 1, color);
+            y++;
+            if (error < 0) error += 2 * y + 1;
+            else { x--; error += 2 * (y - x) + 1; }
         }
     }
 
@@ -201,13 +242,19 @@ final class TidalRadialScreen extends Screen {
         minecraft.gui.setScreen(TidalScreen.sectionScreen(SECTIONS[sector], returnScreen));
     }
 
+    void cancelFromToggle() {
+        cancel();
+    }
+
     private void cancel() {
+        if (closingAtNanos != 0) return;
+        closingAtNanos = System.nanoTime();
         TidalSounds.playClose();
-        minecraft.gui.setScreen(returnScreen);
     }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (closingAtNanos != 0) return true;
         if (event.key() == InputConstants.KEY_ESCAPE
                 || event.key() == InputConstants.KEY_RSHIFT) {
             cancel();
@@ -218,6 +265,7 @@ final class TidalRadialScreen extends Screen {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
+        if (closingAtNanos != 0) return true;
         if (event.key() == InputConstants.KEY_RSHIFT) {
             boolean held = System.nanoTime() - pressedAtNanos >= HOLD_THRESHOLD_NANOS;
             if (held && hoveredSector >= 0) {

@@ -18,13 +18,14 @@ public final class NowPlayingVerifier {
         verifyTrackValidationAndProgress();
         verifyCommands();
         verifySyncedLyrics();
+        verifyMultilingualLyricsRasterization();
     }
 
     private static void verifyTrackValidationAndProgress() {
         String title = "x".repeat(600);
         NowPlayingTrack playing = NowPlayingTrack.parse(
                 "{\"title\":\"" + title + "\",\"artist\":\" A\\nB \","
-                        + "\"album\":\"Album\",\"app\":\"Player\",\"playing\":true,"
+                + "\"album\":\"Album\",\"app\":\"Spotify.exe\",\"playing\":true,"
                         + "\"position_ms\":90000000,\"duration_ms\":900000000}",
                 1000, NowPlayingTrack.empty());
         require(playing.title().length() == 512, "Title length was not bounded");
@@ -38,9 +39,16 @@ public final class NowPlayingVerifier {
 
         NowPlayingTrack paused = NowPlayingTrack.parse(
                 "{\"title\":\"Paused\",\"playing\":false,\"position_ms\":5000,"
-                        + "\"duration_ms\":10000}", 1000, NowPlayingTrack.empty());
+                        + "\"duration_ms\":10000,\"app\":\"Spotify\"}",
+                1000, NowPlayingTrack.empty());
         require(paused.isVisibleAt(301000), "A recent paused track was hidden");
         require(!paused.isVisibleAt(301001), "A long-paused track remained visible");
+        NowPlayingTrack repeatedPaused = NowPlayingTrack.parse(
+                "{\"title\":\"Paused\",\"playing\":false,\"position_ms\":5000,"
+                        + "\"duration_ms\":10000,\"app\":\"Spotify\"}",
+                200_000, paused);
+        require(!repeatedPaused.isVisibleAt(301001),
+                "Repeated paused updates extended stale media retention");
 
         boolean invalidFlagRejected = false;
         try {
@@ -50,6 +58,20 @@ public final class NowPlayingVerifier {
             invalidFlagRejected = true;
         }
         require(invalidFlagRejected, "A non-boolean playback flag was accepted");
+
+        require(NowPlayingTrack.isSpotifyApplication("Spotify.exe")
+                        && NowPlayingTrack.isSpotifyApplication(
+                        "SpotifyAB.SpotifyMusic_test!Spotify")
+                        && NowPlayingTrack.isSpotifyApplication("spotify"),
+                "A supported Spotify session identity was rejected");
+        require(!NowPlayingTrack.isSpotifyApplication("chrome.exe")
+                        && !NowPlayingTrack.isSpotifyApplication("Spotify Web Player"),
+                "A non-Spotify application was accepted");
+        NowPlayingTrack unrelated = NowPlayingTrack.parse(
+                "{\"title\":\"Unrelated\",\"artist\":\"Other\",\"app\":\"vlc\","
+                        + "\"playing\":true}", 1000, playing);
+        require(!unrelated.hasTrack(),
+                "A non-Spotify media session was exposed as Now Playing");
     }
 
     private static void verifyCommands() {
@@ -82,6 +104,23 @@ public final class NowPlayingVerifier {
         require(lyrics.currentLine(1200) == 0, "The current lyric line was not selected");
         require(SyncedLyrics.parse("[00:01.00]\n[00:60.00]bad").isEmpty(),
         "Timestamp-only or invalid LRC lines were accepted");
+    }
+
+    private static void verifyMultilingualLyricsRasterization() {
+        for (String text : new String[] {
+                "こんにちは、世界",
+                "안녕하세요 세계",
+                "你好，世界",
+                "مرحبا بالعالم",
+                "שלום עולם",
+                "नमस्ते दुनिया",
+                "สวัสดีชาวโลก",
+                "Привет, мир",
+                "Γειά σου κόσμε"
+        }) {
+            require(TidalLyricsRasterizer.verifyTextCoverage(text),
+                    "Lyrics renderer could not rasterize multilingual text: " + text);
+        }
     }
 
     private static void require(boolean condition, String message) {

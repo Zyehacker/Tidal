@@ -90,6 +90,10 @@ public final class TidalData {
     private static long lastFrameSampleNanos;
     private static long lastFrameTimeFormatNanos;
     private static double smoothedFrameTimeNanos;
+    private static long nextPingRefreshNanos;
+    private static String cachedPing = "Offline";
+    private record FpsSample(long sampledAt, double framesPerSecond) {}
+    private static final ArrayDeque<FpsSample> FPS_SAMPLES = new ArrayDeque<>();
 
     private TidalData() {}
 
@@ -104,8 +108,23 @@ public final class TidalData {
             long dayTime = client.level.getDayTime() % 24000L;
             int hour = (int) ((dayTime / 1000L + 6L) % 24L);
             int minute = (int) (dayTime % 1000L * 60L / 1000L);
-            inGameClock = String.format(java.util.Locale.ROOT, "%02d:%02d", hour, minute);
-            dayCounter = Long.toString(client.level.getDayTime() / 24000L + 1);
+            TidalModule clockModule = TidalModules.byId("in_game_clock");
+            boolean clock24 = clockModule == null || TidalSettings.stringValue(
+                    clockModule, "format", clockModule.clockFormat).equals("24h");
+            int displayHour = clock24 ? hour : (hour % 12 == 0 ? 12 : hour % 12);
+            int second = (int) ((dayTime % 1000L) * 3600L / 1000L % 60L);
+            inGameClock = String.format(Locale.ROOT, clockModule != null
+                            && TidalSettings.booleanValue(clockModule, "showSeconds",
+                            clockModule.clockShowSeconds) ? "%02d:%02d:%02d" : "%02d:%02d",
+                    displayHour, minute, second);
+            if (!clock24) inGameClock += hour < 12 ? " AM" : " PM";
+            long worldDay = client.level.getDayTime() / 24000L;
+            TidalModule dayModule = TidalModules.byId("day_counter");
+            int offset = dayModule == null ? 1 : TidalSettings.integerValue(
+                    dayModule, "dayOffset", dayModule.dayCounterOffset);
+            boolean zeroBased = dayModule != null && TidalSettings.booleanValue(
+                    dayModule, "zeroBased", dayModule.dayCounterZeroBased);
+            dayCounter = Long.toString(Math.max(zeroBased ? 0 : 1, worldDay + offset));
         } else {
             inGameClock = dayCounter = "";
         }
@@ -148,9 +167,45 @@ public final class TidalData {
             previousX = player.getX();
             previousZ = player.getZ();
         }
-        coordinates = String.format(java.util.Locale.ROOT, "%.1f, %.1f, %.1f",
-                player.getX(), player.getY(), player.getZ());
-        direction = player.getDirection().getName();
+        TidalModule coordinateModule = TidalModules.byId("coordinates");
+        int coordinateDecimals = coordinateModule == null ? 1 : TidalSettings.integerValue(
+                coordinateModule, "decimals", coordinateModule.coordinateDecimals);
+        double coordinateX = player.getX(), coordinateY = player.getY(), coordinateZ = player.getZ();
+        String converted = "";
+        if (coordinateModule != null && TidalSettings.booleanValue(coordinateModule,
+                "netherConversion", coordinateModule.coordinatesNetherConversion)) {
+            boolean nether = client.level != null
+                    && client.level.dimension().identifier().getPath().equals("the_nether");
+            double factor = nether ? 8.0 : 0.125;
+            converted = String.format(Locale.ROOT, " (%s %." + coordinateDecimals + "f, %."
+                    + coordinateDecimals + "f)", nether ? "Overworld:" : "Nether:",
+                    coordinateX * factor, coordinateZ * factor);
+        }
+        String numberFormat = "%." + coordinateDecimals + "f";
+        String coords = String.format(Locale.ROOT, numberFormat + ", " + numberFormat + ", "
+                + numberFormat, coordinateX, coordinateY, coordinateZ).trim();
+        String coordinateLayout = coordinateModule == null ? "xyz" : TidalSettings.stringValue(
+                coordinateModule, "layout", coordinateModule.coordinateLayout);
+        coordinates = coordinateLayout.equals("labeled")
+                ? String.format(Locale.ROOT, "X %s  Y %s  Z %s", formatCoordinate(coordinateX,
+                        coordinateDecimals), formatCoordinate(coordinateY, coordinateDecimals),
+                        formatCoordinate(coordinateZ, coordinateDecimals)) + converted
+                : coordinateLayout.equals("separated")
+                ? String.format(Locale.ROOT, "X %s · Y %s · Z %s", formatCoordinate(coordinateX,
+                        coordinateDecimals), formatCoordinate(coordinateY, coordinateDecimals),
+                        formatCoordinate(coordinateZ, coordinateDecimals)) + converted
+                : coords + converted;
+        TidalModule directionModule = TidalModules.byId("direction");
+        int directionPoints = directionModule == null ? 16 : Integer.parseInt(TidalSettings.stringValue(
+                directionModule, "points", Integer.toString(directionModule.directionPoints)));
+        direction = directionHeading(player.getYRot(), directionPoints);
+        String directionFormat = directionModule == null ? "cardinal" : TidalSettings.stringValue(
+                directionModule, "format", directionModule.directionFormat);
+        boolean directionShowDegrees = directionModule != null && TidalSettings.booleanValue(
+                directionModule, "showDegrees", directionModule.directionShowDegrees);
+        if (directionFormat.equals("degrees") || directionShowDegrees) {
+            direction += String.format(Locale.ROOT, " %.0f°", (player.getYRot() % 360 + 360) % 360);
+        }
         armor = Integer.toString(player.getArmorValue());
         potions = Integer.toString(player.getActiveEffects().size());
         potionTimers = player.getActiveEffects().stream()
@@ -174,20 +229,55 @@ public final class TidalData {
                 player.getFoodData().getFoodLevel(), player.getFoodData().getSaturationLevel());
         absorption = String.format(Locale.ROOT, "%.1f", player.getAbsorptionAmount());
         yawPitch = String.format(Locale.ROOT, "%.1f°, %.1f°", player.getYRot(), player.getXRot());
-        compass = compassHeading(player.getYRot());
+        TidalModule compassModule = TidalModules.byId("compass");
+        int compassPoints = compassModule == null ? 16 : Integer.parseInt(TidalSettings.stringValue(
+                compassModule, "points", Integer.toString(compassModule.compassPoints)));
+        String compassCardinal = directionHeading(player.getYRot(), compassPoints);
+        String degrees = String.format(Locale.ROOT, "%.0f°", (player.getYRot() % 360 + 360) % 360);
+        String compassFormat = compassModule == null ? "cardinal" : TidalSettings.stringValue(
+                compassModule, "format", compassModule.compassFormat);
+        compass = compassModule == null || compassFormat.equals("cardinal")
+                ? compassCardinal : compassFormat.equals("degrees")
+                ? degrees : compassCardinal + " " + degrees;
+        if (compassModule != null && TidalSettings.booleanValue(compassModule, "showMarker",
+                compassModule.compassShowMarker)) {
+            compass = compassMarker(player.getYRot()) + " " + compass;
+        }
         if (client.level == null) {
             biome = dimension = "";
         } else {
-            biome = client.level.getBiome(player.blockPosition()).unwrapKey()
-                    .map(key -> TidalUi.displayWords(key.identifier().getPath()))
+            TidalModule biomeModule = TidalModules.byId("biome");
+            boolean biomeNamespace = biomeModule != null && TidalSettings.booleanValue(
+                    biomeModule, "showNamespace", biomeModule.biomeShowNamespace);
+            String biomeId = client.level.getBiome(player.blockPosition()).unwrapKey()
+                    .map(key -> (biomeNamespace
+                            ? key.identifier().toString() : key.identifier().getPath()))
                     .orElse("Unknown");
+            if (biomeModule == null || TidalSettings.booleanValue(
+                    biomeModule, "compactName", biomeModule.biomeCompactName)) {
+                biomeId = TidalUi.displayWords(biomeId.replace('_', ' '));
+            }
+            biome = biomeId;
             String dimensionId = client.level.dimension().identifier().getPath();
-            dimension = switch (dimensionId) {
+            String readableDimension = switch (dimensionId) {
                 case "overworld" -> "Overworld";
                 case "the_nether" -> "The Nether";
                 case "the_end" -> "The End";
                 default -> TidalUi.displayWords(dimensionId);
             };
+            TidalModule dimensionModule = TidalModules.byId("dimension");
+            String dimensionFormat = dimensionModule == null ? "name" : TidalSettings.stringValue(
+                    dimensionModule, "format", dimensionModule.dimensionFormat);
+            boolean dimensionNamespace = dimensionModule != null && TidalSettings.booleanValue(
+                    dimensionModule, "showNamespace", dimensionModule.dimensionShowNamespace);
+            boolean dimensionShort = dimensionModule != null && TidalSettings.booleanValue(
+                    dimensionModule, "shortName", dimensionModule.dimensionShortName);
+            dimension = dimensionFormat.equals("id")
+                    ? (dimensionNamespace ? "minecraft:" : "") + dimensionId
+                    : dimensionFormat.equals("short") || dimensionShort
+                    ? dimensionId.replace("the_", "") : readableDimension;
+            if (biomeModule != null && TidalSettings.booleanValue(biomeModule,
+                    "showDimension", biomeModule.biomeShowDimension)) biome += " · " + dimension;
         }
         xpLevel = String.format(Locale.ROOT, "%d · %d%%",
                 player.experienceLevel, Math.round(player.experienceProgress * 100));
@@ -214,7 +304,14 @@ public final class TidalData {
         var connection = client.getConnection();
         var playerInfo = connection == null || server == null
                 ? null : connection.getPlayerInfo(player.getUUID());
-        ping = playerInfo == null ? "Offline" : playerInfo.getLatency() + " ms";
+        TidalModule pingModule = TidalModules.byId("ping");
+        int pingInterval = pingModule == null ? 1000 : TidalSettings.integerValue(
+                pingModule, "updateInterval", pingModule.pingUpdateInterval);
+        if (now >= nextPingRefreshNanos) {
+            cachedPing = playerInfo == null ? "Offline" : playerInfo.getLatency() + " ms";
+            ping = cachedPing;
+            nextPingRefreshNanos = now + pingInterval * 1_000_000L;
+        }
         playerCount = connection == null ? "1" : Integer.toString(
                 Math.max(1, connection.getOnlinePlayers().size()));
     }
@@ -224,17 +321,62 @@ public final class TidalData {
         if (lastFrameSampleNanos != 0) {
             long elapsed = now - lastFrameSampleNanos;
             if (elapsed > 0 && elapsed < 1_000_000_000L) {
+                FPS_SAMPLES.addLast(new FpsSample(now, 1_000_000_000.0 / elapsed));
+                TidalModule frameModule = TidalModules.byId("frame_time");
+                int smoothingMs = frameModule == null ? 250 : TidalSettings.integerValue(
+                        frameModule, "smoothing", frameModule.frameTimeSmoothingMs);
+                double alpha = smoothingMs <= 0 ? 0.0
+                        : Math.exp(-elapsed / (smoothingMs * 1_000_000.0));
                 smoothedFrameTimeNanos = smoothedFrameTimeNanos == 0
-                        ? elapsed : smoothedFrameTimeNanos * 0.9 + elapsed * 0.1;
+                        ? elapsed : smoothedFrameTimeNanos * alpha + elapsed * (1.0 - alpha);
                 if (lastFrameTimeFormatNanos == 0
                         || now - lastFrameTimeFormatNanos >= 100_000_000L) {
-                    frameTime = String.format(Locale.ROOT, "%.1f ms",
+                    frameTime = String.format(Locale.ROOT, "%." +
+                                    (frameModule == null ? 1 : TidalSettings.integerValue(
+                                            frameModule, "decimals", frameModule.frameTimeDecimals))
+                                    + "f ms",
                             smoothedFrameTimeNanos / 1_000_000.0);
                     lastFrameTimeFormatNanos = now;
                 }
             }
         }
+        while (!FPS_SAMPLES.isEmpty()
+                && now - FPS_SAMPLES.peekFirst().sampledAt() > 1_000_000_000L) {
+            FPS_SAMPLES.removeFirst();
+        }
         lastFrameSampleNanos = now;
+    }
+
+    static String fpsHudValue(TidalModule module, int currentFps) {
+        long now = System.nanoTime();
+        if (!module.cachedFpsHudValue.isEmpty() && now < module.nextFpsHudUpdateNanos) {
+            return module.cachedFpsHudValue;
+        }
+        int updateInterval = TidalSettings.integerValue(
+                module, "updateInterval", module.fpsUpdateInterval);
+        String mode = TidalSettings.stringValue(module, "mode", module.fpsMode);
+        int decimals = TidalSettings.integerValue(module, "decimals", module.fpsDecimals);
+        long windowNanos = updateInterval * 1_000_000L;
+        double value = currentFps;
+        if (!mode.equals("current")) {
+            double[] samples = FPS_SAMPLES.stream()
+                    .filter(sample -> now - sample.sampledAt() <= windowNanos)
+                    .mapToDouble(FpsSample::framesPerSecond).sorted().toArray();
+            if (samples.length > 0) {
+                value = mode.equals("average")
+                        ? java.util.Arrays.stream(samples).average().orElse(currentFps)
+                        : lowestOnePercentAverage(samples);
+            }
+        }
+        module.cachedFpsHudValue = String.format(Locale.ROOT,
+                "%." + decimals + "f", value);
+        module.nextFpsHudUpdateNanos = now + windowNanos;
+        return module.cachedFpsHudValue;
+    }
+
+    private static double lowestOnePercentAverage(double[] sortedSamples) {
+        int sampleCount = Math.max(1, (int) Math.ceil(sortedSamples.length * 0.01));
+        return java.util.Arrays.stream(sortedSamples, 0, sampleCount).average().orElse(0.0);
     }
 
     public static String value(String id) {
@@ -242,8 +384,23 @@ public final class TidalData {
             long now = System.nanoTime();
             trimClicks(LEFT_CLICKS, now);
             trimClicks(RIGHT_CLICKS, now);
-            int left = LEFT_CLICKS.size();
-            int right = RIGHT_CLICKS.size();
+            TidalModule module = TidalModules.byId("cps");
+            String buttons = module == null ? "both" : TidalSettings.stringValue(
+                    module, "buttons", module.cpsButtons);
+            int rollingWindow = module == null ? 1000 : TidalSettings.integerValue(
+                    module, "rollingWindow", module.cpsWindowMs);
+            boolean leftEnabled = module == null || !buttons.equals("right");
+            boolean rightEnabled = module == null || !buttons.equals("left");
+            double cpsMultiplier = 1000.0 / rollingWindow;
+            int left = leftEnabled ? (int) Math.round(LEFT_CLICKS.size() * cpsMultiplier) : 0;
+            int right = rightEnabled ? (int) Math.round(RIGHT_CLICKS.size() * cpsMultiplier) : 0;
+            boolean showLabels = module == null || TidalSettings.booleanValue(
+                    module, "showLabels", module.cpsShowLabels);
+            if (module != null && !buttons.equals("both")) {
+                return buttons.equals("left") ? (showLabels ? "L " : "") + left
+                        : (showLabels ? "R " : "") + right;
+            }
+            if (!showLabels) return left + " · " + right;
             if (left != cachedLeftCps || right != cachedRightCps) {
                 cachedLeftCps = left;
                 cachedRightCps = right;
@@ -254,13 +411,13 @@ public final class TidalData {
         return switch (id) {
             case "keystrokes" -> "Keystrokes";
             case "fps" -> fps;
-            case "frame_time" -> frameTime;
+            case "frame_time" -> frameTimeValue();
             case "ping" -> ping;
             case "memory_usage" -> memory;
             case "server_address" -> serverAddress;
             case "player_count" -> playerCount;
             case "coordinates" -> coordinates;
-            case "direction" -> direction;
+            case "direction" -> directionValue();
             case "armor_status" -> armor;
             case "armor_durability" -> armorDurability;
             case "potion_effects" -> potions + " active";
@@ -283,9 +440,19 @@ public final class TidalData {
             case "ender_pearl_counter" -> pearls;
             case "golden_apple_counter" -> goldenApples;
             case "movement_speed" -> movementSpeed;
-            case "day_counter" -> dayCounter;
+            case "day_counter" -> {
+                TidalModule module = TidalModules.byId("day_counter");
+                yield module != null && TidalSettings.booleanValue(
+                        module, "showLabel", module.dayCounterShowLabel)
+                        ? "Day " + dayCounter : dayCounter;
+            }
             case "session_timer" -> sessionElapsed;
-            case "in_game_clock" -> inGameClock;
+            case "in_game_clock" -> {
+                TidalModule module = TidalModules.byId("in_game_clock");
+                yield module != null && TidalSettings.booleanValue(
+                        module, "showDay", module.clockShowDay) && !dayCounter.isEmpty()
+                        ? inGameClock + " · Day " + dayCounter : inGameClock;
+            }
             case "real_world_clock" -> realWorldClock;
             default -> "";
         };
@@ -327,8 +494,11 @@ public final class TidalData {
     }
 
     private static void trimClicks(ArrayDeque<Long> clicks, long now) {
+        TidalModule module = TidalModules.byId("cps");
+        long window = module == null ? 1000L : TidalSettings.integerValue(
+                module, "rollingWindow", module.cpsWindowMs);
         while (!clicks.isEmpty()
-                && now - clicks.peekFirst() >= 1_000_000_000L) clicks.removeFirst();
+                && now - clicks.peekFirst() >= window * 1_000_000L) clicks.removeFirst();
     }
 
     private static String armorDurability(LocalPlayer player) {
@@ -369,5 +539,58 @@ public final class TidalData {
         if (degrees < 0) degrees += 360.0f;
         int index = Math.round(degrees / 22.5f) & 15;
         return String.format(Locale.ROOT, "%s %.0f°", COMPASS_HEADINGS[index], degrees);
+    }
+
+    private static String formatCoordinate(double value, int decimals) {
+        return String.format(Locale.ROOT, "%." + decimals + "f", value);
+    }
+
+    private static String directionHeading(float yaw, int points) {
+        int count = Math.max(4, Math.min(16, points));
+        float degrees = (yaw + 180.0f) % 360.0f;
+        if (degrees < 0) degrees += 360.0f;
+        int index = Math.round(degrees / 360.0f * count) % count;
+        return COMPASS_HEADINGS[index * 16 / count];
+    }
+
+    private static String compassMarker(float yaw) {
+        String[] markers = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
+        float degrees = (yaw + 180.0f) % 360.0f;
+        if (degrees < 0) degrees += 360.0f;
+        return markers[Math.round(degrees / 45.0f) & 7];
+    }
+
+    private static String directionValue() {
+        TidalModule module = TidalModules.byId("direction");
+        Minecraft client = Minecraft.getInstance();
+        if (module == null || client.player == null) return direction;
+        String format = TidalSettings.stringValue(module, "format", module.directionFormat);
+        if (format.equals("degrees")) {
+            return String.format(Locale.ROOT, "%.0f°",
+                    (client.player.getYRot() % 360 + 360) % 360);
+        }
+        int points = format.equals("cardinal") ? 4 : Integer.parseInt(TidalSettings.stringValue(
+                module, "points", Integer.toString(module.directionPoints)));
+        String heading = directionHeading(client.player.getYRot(), points);
+        return TidalSettings.booleanValue(module, "showDegrees", module.directionShowDegrees)
+                ? heading + String.format(Locale.ROOT, " %.0f°",
+                        (client.player.getYRot() % 360 + 360) % 360)
+                : heading;
+    }
+
+    private static String frameTimeValue() {
+        TidalModule module = TidalModules.byId("frame_time");
+        if (module == null) return frameTime;
+        try {
+            double milliseconds = Double.parseDouble(frameTime.replace(" ms", ""));
+            int decimals = TidalSettings.integerValue(module, "decimals", module.frameTimeDecimals);
+            if (TidalSettings.stringValue(module, "unit", module.frameTimeUnit).equals("frames")) {
+                return String.format(Locale.ROOT, "%." + decimals + "f FPS",
+                        milliseconds > 0 ? 1000.0 / milliseconds : 0.0);
+            }
+            return String.format(Locale.ROOT, "%." + decimals + "f ms", milliseconds);
+        } catch (NumberFormatException ignored) {
+            return frameTime;
+        }
     }
 }

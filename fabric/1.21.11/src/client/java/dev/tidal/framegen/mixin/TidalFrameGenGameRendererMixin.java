@@ -1,5 +1,6 @@
 package dev.tidal.framegen.mixin;
 
+import cc.tidal.tidal.TidalMotionBlur;
 import dev.tidal.framegen.client.render.TidalFrameGenRenderer;
 import dev.tidal.framegen.client.render.TidalFsrUpscaler;
 import net.minecraft.client.Minecraft;
@@ -21,6 +22,7 @@ public abstract class TidalFrameGenGameRendererMixin {
     private void tidal$finishFsrAndCapture(DeltaTracker deltaTracker, CallbackInfo ci) {
         Minecraft client = Minecraft.getInstance();
         TidalFsrUpscaler.INSTANCE.endFrame(client);
+        TidalMotionBlur.INSTANCE.render(client);
         TidalFrameGenRenderer.INSTANCE.onRenderLevelEnd(client);
     }
 }

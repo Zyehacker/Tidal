@@ -40,15 +40,17 @@ final class TidalUiTestRunner {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final boolean ENABLED = Boolean.getBoolean("tidal.uitest");
 
-    private static final int[][] WINDOW_SIZES = {
-            {960, 540},
+    private static final int[][] DEFAULT_WINDOW_SIZES = {
+            {1600, 900},
             {1280, 720},
             {1920, 1080},
             {2560, 1440}
     };
-    private static final int[] GUI_SCALES = {0, 1, 2, 3, 4};
+    private static final int[][] WINDOW_SIZES = selectWindowSizes();
+    private static final int[] DEFAULT_GUI_SCALES = {0, 1, 2, 3, 4};
+    private static final int[] GUI_SCALES = selectGuiScales();
 
-    private static final List<ScreenSpec> SCREENS = List.of(
+    private static final List<ScreenSpec> ALL_SCREENS = List.of(
             new ScreenSpec("title", Mode.TITLE, null, null),
             new ScreenSpec("hub_hud", Mode.HUB, "HUD", "ELEMENTS"),
             new ScreenSpec("hub_modules_all", Mode.HUB, "MODULES", "ALL"),
@@ -66,18 +68,72 @@ final class TidalUiTestRunner {
             new ScreenSpec("hub_cosmetics", Mode.HUB, "COSMETICS", null),
             new ScreenSpec("hub_settings_general", Mode.HUB, "SETTINGS", "GENERAL"),
             new ScreenSpec("hub_settings_input", Mode.HUB, "SETTINGS", "INPUT"),
+            new ScreenSpec("hub_settings_audio", Mode.HUB, "SETTINGS", "AUDIO"),
             new ScreenSpec("module_gear_popover", Mode.GEAR_POPOVER, "MODULES", "ALL"),
             new ScreenSpec("hud_edit", Mode.HUD_EDIT, null, null),
             new ScreenSpec("loading", Mode.LOADING, null, null),
             new ScreenSpec("select_world", Mode.SELECT_WORLD, null, null),
-            new ScreenSpec("multiplayer", Mode.MULTIPLAYER, null, null)
+            new ScreenSpec("multiplayer", Mode.MULTIPLAYER, null, null),
+            new ScreenSpec("radial_menu", Mode.RADIAL, null, null),
+            new ScreenSpec("profile_account", Mode.PROFILE, null, null),
+            new ScreenSpec("keybinds", Mode.KEYBINDS, null, null)
     );
+    private static final List<ScreenSpec> SCREENS = selectScreens();
 
     private enum Mode {
-        TITLE, HUB, SOCIALS, GEAR_POPOVER, HUD_EDIT, LOADING, SELECT_WORLD, MULTIPLAYER
+        TITLE, HUB, SOCIALS, GEAR_POPOVER, HUD_EDIT, LOADING, SELECT_WORLD, MULTIPLAYER,
+        RADIAL, PROFILE, KEYBINDS
     }
 
     private record ScreenSpec(String name, Mode mode, String arg1, String arg2) {}
+
+    private static int[][] selectWindowSizes() {
+        String selection = System.getProperty("tidal.uitest.windowSize");
+        if (selection == null || selection.isBlank()) return DEFAULT_WINDOW_SIZES;
+        String requested = selection.strip();
+        for (int[] size : DEFAULT_WINDOW_SIZES) {
+            if (requested.equalsIgnoreCase(size[0] + "x" + size[1])) {
+                return new int[][]{size};
+            }
+        }
+        throw new IllegalArgumentException("Unsupported UI test window size: " + requested);
+    }
+
+    private static int[] selectGuiScales() {
+        String selection = System.getProperty("tidal.uitest.guiScale");
+        if (selection == null || selection.isBlank()) return DEFAULT_GUI_SCALES;
+        final int requested;
+        try {
+            requested = Integer.parseInt(selection.strip());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid UI test GUI scale: " + selection, e);
+        }
+        for (int scale : DEFAULT_GUI_SCALES) {
+            if (requested == scale) return new int[]{scale};
+        }
+        throw new IllegalArgumentException("Unsupported UI test GUI scale: " + requested);
+    }
+
+    private static List<ScreenSpec> selectScreens() {
+        String selection = System.getProperty("tidal.uitest.screens");
+        if (selection == null || selection.isBlank()) return ALL_SCREENS;
+        Map<String, ScreenSpec> available = new LinkedHashMap<>();
+        for (ScreenSpec screen : ALL_SCREENS) available.put(screen.name(), screen);
+        Map<String, ScreenSpec> selected = new LinkedHashMap<>();
+        for (String requested : selection.split(",")) {
+            String name = requested.strip();
+            if (name.isEmpty()) continue;
+            ScreenSpec screen = available.get(name);
+            if (screen == null) {
+                throw new IllegalArgumentException("Unknown UI test screen: " + name);
+            }
+            selected.put(name, screen);
+        }
+        if (selected.isEmpty()) {
+            throw new IllegalArgumentException("UI test screen selection is empty");
+        }
+        return List.copyOf(selected.values());
+    }
 
     private enum Phase {
         WAIT_RESOURCES,
@@ -114,7 +170,12 @@ final class TidalUiTestRunner {
     static void register() {
         if (!ENABLED) return;
         running = true;
-        reportDir = FabricLoader.getInstance().getGameDir().resolve("ui-report");
+        String requestedReportDir = System.getProperty("tidal.uitest.reportDir");
+        Path selectedReportDir = requestedReportDir == null || requestedReportDir.isBlank()
+                ? FabricLoader.getInstance().getGameDir().resolve("ui-report")
+                : Path.of(requestedReportDir);
+        reportDir = selectedReportDir.isAbsolute() ? selectedReportDir
+                : FabricLoader.getInstance().getGameDir().resolve(selectedReportDir);
         try {
             Files.createDirectories(reportDir);
         } catch (IOException e) {
@@ -220,6 +281,9 @@ final class TidalUiTestRunner {
                     LevelLoadingScreen.Reason.OTHER);
             case SELECT_WORLD -> new SelectWorldScreen(new TidalTitleScreen());
             case MULTIPLAYER -> new JoinMultiplayerScreen(new TidalTitleScreen());
+            case RADIAL -> new TidalRadialScreen(new TidalTitleScreen());
+            case PROFILE -> new TidalProfileScreen(new TidalTitleScreen());
+            case KEYBINDS -> new TidalKeybindScreen(new TidalTitleScreen());
         };
     }
 

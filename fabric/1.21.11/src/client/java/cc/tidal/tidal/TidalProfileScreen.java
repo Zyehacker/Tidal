@@ -105,7 +105,7 @@ final class TidalProfileScreen extends Screen {
         launcherButton = addRenderableWidget(new TidalUi.ActionButton(contentX, 0,
                 contentWidth, launcherButtonHeight, "Open Aqua launcher",
                 TidalUi.ActionButton.Style.CONTROL,
-                () -> Util.getPlatform().openUri(java.net.URI.create("aqua://"))));
+                this::openAquaLauncher));
         backButton = addRenderableWidget(new TidalUi.ActionButton(contentX, 0,
                 contentWidth, 24, "Back", TidalUi.ActionButton.Style.CONTROL,
                 this::close));
@@ -214,6 +214,15 @@ final class TidalProfileScreen extends Screen {
         Minecraft.getInstance().setScreen(returnScreen);
     }
 
+    private void openAquaLauncher() {
+        try {
+            Util.getPlatform().openUri(java.net.URI.create("aqua://open"));
+        } catch (RuntimeException exception) {
+            inlineMessage = "Could not open Aqua launcher. Start it manually and try again.";
+            layoutForm();
+        }
+    }
+
     private void signOutAndReturn() {
         TidalClient.signOutAquaLocal();
         Minecraft.getInstance().setScreen(new TidalProfileScreen(returnScreen));
@@ -246,8 +255,7 @@ final class TidalProfileScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        if (minecraft.level == null) renderPanorama(graphics, delta);
-        else renderTransparentBackground(graphics);
+        TidalUi.drawMainWallpaperFallback(graphics, width, height);
         graphics.fill(0, 0, width, height, 0x7000070D);
         TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight,
                 TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);

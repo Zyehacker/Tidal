@@ -1,7 +1,7 @@
 {
   "patch_name": "Tidal OneClient Clean Surface & Icon Patch v4",
   "version": "4.0.0",
-  "accent_color": "#2B52FB",
+  "accent_color": "#B2A9D9",
   "design_notes": [
     "All card/window SVGs use clean single-tone or subtle linear gradients without radial blotches; frosted glass translucency/blur is applied in code.",
     "Includes missing Preferences sidebar icons (Appearance, Graphics, Text & Fonts, Input, Advanced) to replace fallback gear/droplet glyphs."

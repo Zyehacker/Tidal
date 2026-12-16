@@ -37,7 +37,8 @@ public final class TidalNowPlayingHud {
     private static final int COMPACT_HEIGHT = 74;
     private static final long EXIT_RETENTION_MS = 400L;
     private static final NowPlayingBridge BRIDGE = new NowPlayingBridge(
-            FabricLoader.getInstance().getConfigDir(), TidalNowPlayingHud::acceptTrack);
+            FabricLoader.getInstance().getConfigDir(), TidalNowPlayingHud::acceptTrack,
+            TidalLyricsHud::acceptServiceLyrics);
     private static final AtomicLong ART_REVISION = new AtomicLong();
     private static volatile NowPlayingTrack track = NowPlayingTrack.empty();
     private static volatile boolean active;
@@ -51,13 +52,15 @@ public final class TidalNowPlayingHud {
     private TidalNowPlayingHud() {}
 
     static int width(TidalModule module) {
-        return (int) Math.ceil((TidalConfig.nowPlayingCompact ? COMPACT_WIDTH : WIDTH)
-                * module.scale);
+        int padding = TidalHud.modulePadding(module);
+        return (int) Math.ceil(((TidalConfig.nowPlayingCompact ? COMPACT_WIDTH : WIDTH)
+                + padding * 2) * TidalHud.moduleScale(module));
     }
 
     static int height(TidalModule module) {
-        return (int) Math.ceil((TidalConfig.nowPlayingCompact ? COMPACT_HEIGHT : HEIGHT)
-                * module.scale);
+        int padding = TidalHud.modulePadding(module);
+        return (int) Math.ceil(((TidalConfig.nowPlayingCompact ? COMPACT_HEIGHT : HEIGHT)
+                + padding * 2) * TidalHud.moduleScale(module));
     }
 
     static void tick(Minecraft client) {
@@ -171,13 +174,15 @@ public final class TidalNowPlayingHud {
         int y = TidalHud.y(module, viewportHeight);
         int baseWidth = TidalConfig.nowPlayingCompact ? COMPACT_WIDTH : WIDTH;
         int baseHeight = TidalConfig.nowPlayingCompact ? COMPACT_HEIGHT : HEIGHT;
-        int scaledWidth = (int) Math.ceil(baseWidth * module.scale);
-        int scaledHeight = (int) Math.ceil(baseHeight * module.scale);
+        int padding = TidalHud.modulePadding(module);
+        float scale = TidalHud.moduleScale(module);
+        int scaledWidth = (int) Math.ceil((baseWidth + padding * 2) * scale);
+        int scaledHeight = (int) Math.ceil((baseHeight + padding * 2) * scale);
         TidalHud.drawModuleBackground(graphics, module, x, y, scaledWidth, scaledHeight);
         var pose = graphics.pose();
         pose.pushMatrix();
-        pose.translate(x, y);
-        pose.scale(module.scale, module.scale);
+        pose.translate(x + Math.round(padding * scale), y + Math.round(padding * scale));
+        pose.scale(scale, scale);
         if (TidalConfig.nowPlayingCompact) {
             drawCompact(graphics, client, module, current, baseWidth, baseHeight, now);
         } else {
@@ -186,26 +191,38 @@ public final class TidalNowPlayingHud {
         pose.popMatrix();
         panelX = x;
         panelY = y;
-        panelScale = module.scale;
+        panelScale = scale;
         panelWasDrawn = true;
     }
 
     private static void drawStandard(GuiGraphicsExtractor graphics, Minecraft client,
                                      TidalModule module, NowPlayingTrack current,
                                      int width, int height, long now) {
+        int padding = TidalHud.modulePadding(module);
         int side = TidalConfig.nowPlayingShowCover ? 76 : 0;
-        int left = side == 0 ? 12 : 100;
-        int right = width - 12;
-        if (side > 0) drawCover(graphics, client, module, 12, 16, side);
+        int left = padding + (side == 0 ? 0 : side + 12);
+        int right = width - padding;
+        if (side > 0) drawCover(graphics, client, module, padding, 16, side);
         int contentWidth = Math.max(1, right - left);
-        TidalUi.strongLabel(graphics, client.font,
-                TidalUi.fitText(client.font, current.title(), contentWidth),
-                left, 16, module.textColor);
+        float titleWidth = TidalTextRenderer.exactWidth(current.title());
+        int titleX = switch (TidalHud.moduleTextAlignment(module)) {
+            case "left" -> left + Math.round(titleWidth / 2);
+            case "right" -> right - Math.round(titleWidth / 2);
+            default -> left + contentWidth / 2;
+        };
+        TidalLyricsRasterizer.draw(graphics, current.title(),
+                titleX + Math.round(titleWidth / 2), 16, contentWidth, 18,
+                TidalHud.moduleTextColor(module));
         if (!current.artist().isEmpty()) {
-            TidalUi.label(graphics, client.font,
-                    TidalUi.fitText(client.font, current.artist(), contentWidth),
-                    left, 34, module.textColor == TidalTheme.PRIMARY
-                            ? TidalTheme.SECONDARY : module.textColor);
+            int textColor = TidalHud.moduleTextColor(module);
+            float artistWidth = TidalTextRenderer.exactWidth(current.artist());
+            int artistX = TidalHud.moduleTextAlignment(module).equals("left") ? left
+                    : TidalHud.moduleTextAlignment(module).equals("right")
+                    ? right - Math.round(artistWidth) : left + (contentWidth
+                    - Math.round(artistWidth)) / 2;
+            TidalLyricsRasterizer.draw(graphics, current.artist(),
+                    artistX + Math.round(artistWidth / 2), 34, contentWidth, 14,
+                    textColor == TidalTheme.PRIMARY ? TidalTheme.SECONDARY : textColor);
         }
         if (TidalConfig.nowPlayingShowControls) {
             drawControls(graphics, module, left + 10, 58, 24, 10, current.playing());
@@ -218,19 +235,31 @@ public final class TidalNowPlayingHud {
     private static void drawCompact(GuiGraphicsExtractor graphics, Minecraft client,
                                     TidalModule module, NowPlayingTrack current,
                                     int width, int height, long now) {
+        int padding = TidalHud.modulePadding(module);
         int side = TidalConfig.nowPlayingShowCover ? 50 : 0;
-        int left = side == 0 ? 10 : 70;
-        int right = width - 10;
-        if (side > 0) drawCover(graphics, client, module, 10, 12, side);
+        int left = padding + (side == 0 ? 0 : side + 10);
+        int right = width - padding;
+        if (side > 0) drawCover(graphics, client, module, padding, 12, side);
         int contentWidth = Math.max(1, right - left);
-        TidalUi.strongLabel(graphics, client.font,
-                TidalUi.fitText(client.font, current.title(), contentWidth),
-                left, 11, module.textColor);
+        float titleWidth = TidalTextRenderer.exactWidth(current.title());
+        int titleX = switch (TidalHud.moduleTextAlignment(module)) {
+            case "left" -> left + Math.round(titleWidth / 2);
+            case "right" -> right - Math.round(titleWidth / 2);
+            default -> left + contentWidth / 2;
+        };
+        TidalLyricsRasterizer.draw(graphics, current.title(),
+                titleX + Math.round(titleWidth / 2), 11, contentWidth, 16,
+                TidalHud.moduleTextColor(module));
         if (!current.artist().isEmpty()) {
-            TidalUi.label(graphics, client.font,
-                    TidalUi.fitText(client.font, current.artist(), contentWidth),
-                    left, 27, module.textColor == TidalTheme.PRIMARY
-                            ? TidalTheme.SECONDARY : module.textColor);
+            int textColor = TidalHud.moduleTextColor(module);
+            float artistWidth = TidalTextRenderer.exactWidth(current.artist());
+            int artistX = TidalHud.moduleTextAlignment(module).equals("left") ? left
+                    : TidalHud.moduleTextAlignment(module).equals("right")
+                    ? right - Math.round(artistWidth) : left
+                    + (contentWidth - Math.round(artistWidth)) / 2;
+            TidalLyricsRasterizer.draw(graphics, current.artist(),
+                    artistX + Math.round(artistWidth / 2), 27, contentWidth, 12,
+                    textColor == TidalTheme.PRIMARY ? TidalTheme.SECONDARY : textColor);
         }
         if (TidalConfig.nowPlayingShowControls) {
             drawControls(graphics, module, left + 8, 48, 18, 8, current.playing());
@@ -243,7 +272,8 @@ public final class TidalNowPlayingHud {
     private static void drawCover(GuiGraphicsExtractor graphics, Minecraft client,
                                   TidalModule module, int x, int y, int size) {
         TidalUi.roundedSdfFill(graphics, x, y, size, size,
-                TidalUi.withOpacity(module.backgroundColor, 0.62f),
+                TidalUi.withOpacity(TidalHud.moduleBackgroundColor(module),
+                        TidalHud.moduleBackgroundOpacity(module) / 100.0f),
                 TidalHud.cornerRadius(module, size, size));
         if (coverTexture != null) {
             graphics.blit(RenderPipelines.GUI_TEXTURED, COVER_TEXTURE,
@@ -274,12 +304,13 @@ public final class TidalNowPlayingHud {
 
     private static void drawControl(GuiGraphicsExtractor graphics, TidalModule module,
                                     int x, int y, int size, int kind) {
-        int fill = TidalUi.withOpacity(module.backgroundColor, 0.75f);
+        int fill = TidalUi.withOpacity(TidalHud.moduleBackgroundColor(module),
+                TidalHud.moduleBackgroundOpacity(module) / 100.0f);
         TidalUi.roundedSdfFill(graphics, x, y, size, size, fill,
                 Math.min(size / 2, TidalHud.cornerRadius(module, size, size)));
         int centerX = x + size / 2;
         int centerY = y + size / 2;
-        int color = animatedColor(module.textColor);
+        int color = animatedColor(TidalHud.moduleTextColor(module));
         if (kind == 0) {
             graphics.fill(centerX + 2, centerY - 5, centerX + 4, centerY + 5, color);
             graphics.fill(centerX - 4, centerY - 1, centerX + 2, centerY + 1, color);
@@ -344,8 +375,12 @@ public final class TidalNowPlayingHud {
         }
         NowPlayingTrack current = track;
         if (!current.isVisibleAt(System.currentTimeMillis())) return false;
-        double x = (client.mouseHandler.xpos() - panelX) / panelScale;
-        double y = (client.mouseHandler.ypos() - panelY) / panelScale;
+        TidalModule module = TidalModules.byId("now_playing");
+        if (module == null) return false;
+        double x = (client.mouseHandler.xpos() - panelX) / panelScale
+                - TidalHud.modulePadding(module);
+        double y = (client.mouseHandler.ypos() - panelY) / panelScale
+                - TidalHud.modulePadding(module);
         int left = TidalConfig.nowPlayingCompact
                 ? (TidalConfig.nowPlayingShowCover ? 70 : 10)
                 : (TidalConfig.nowPlayingShowCover ? 100 : 12);
@@ -372,6 +407,7 @@ public final class TidalNowPlayingHud {
         NowPlayingTrack previous = track;
         boolean mediaChanged = previous == null || !previous.sameMedia(updated);
         boolean artChanged = mediaChanged || !previous.sameArtwork(updated);
+        if (mediaChanged) TidalLyricsRasterizer.clear();
         track = updated;
         if (!artChanged) return;
         long revision = ART_REVISION.incrementAndGet();

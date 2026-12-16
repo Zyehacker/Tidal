@@ -11,6 +11,7 @@
 
 package cc.tidal.tidal;
 
+import java.util.List;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 
@@ -76,8 +77,63 @@ public final class TidalModule {
     public int accentColor = TidalTheme.ACCENT;
     public int backgroundColor = TidalTheme.SURFACE;
     public int backgroundOpacity = 86;
+    public boolean backgroundEnabled = true;
+    public int opacity = 100;
+    public boolean textShadow = true;
+    public int backgroundRadius = 8;
+    public int padding = 8;
+    public String textAlignment = "left";
+    public boolean hideInF1 = true;
+    public boolean hideWhenChatOpen = true;
+    public boolean hideWhenGuiOpen;
+    public String fpsMode = "current";
+    public int fpsUpdateInterval = 500;
+    public boolean fpsShowLabel = true;
+    public String fpsColorThresholds = "30,60";
+    public int fpsDecimals;
+    public String cpsButtons = "both";
+    public int cpsWindowMs = 1000;
+    public boolean cpsShowLabels = true;
+    public int coordinateDecimals = 1;
+    public boolean coordinatesNetherConversion;
+    public String coordinateLayout = "xyz";
+    public String keystrokesLayout = "classic";
+    public boolean keystrokesMouseButtons = true;
+    public boolean keystrokesShowCps = true;
+    public int keystrokesPressedColor = TidalTheme.ACCENT;
+    public boolean keystrokesNoContainerBackground;
+    public int pingUpdateInterval = 1000;
+    public int pingWarnMs = 150;
+    public int pingCriticalMs = 250;
+    public String clockFormat = "24h";
+    public boolean clockShowSeconds;
+    public boolean clockShowDay = true;
+    public int dayCounterOffset = 1;
+    public boolean dayCounterShowLabel = true;
+    public boolean dayCounterZeroBased;
+    public String compassFormat = "cardinal";
+    public int compassPoints = 16;
+    public boolean compassShowMarker = true;
+    public String directionFormat = "cardinal";
+    public int directionPoints = 16;
+    public boolean directionShowDegrees;
+    public boolean biomeShowNamespace;
+    public boolean biomeCompactName = true;
+    public boolean biomeShowDimension;
+    public int frameTimeDecimals = 1;
+    public int frameTimeSmoothingMs = 250;
+    public String frameTimeUnit = "ms";
+    public String dimensionFormat = "name";
+    public boolean dimensionShowNamespace;
+    public boolean dimensionShortName;
+    public final List<TidalSetting> settings;
+    long nextFpsHudUpdateNanos;
+    String cachedFpsHudValue = "";
     public int surfaceGroupId;
     public int intensity = 100;
+    public double motionBlurStrength = 45.0;
+    public String motionBlurSampleQuality = "medium";
+    public double motionBlurSensitivity = 100.0;
     boolean wasDown;
     private static final Set<String> PARTIAL_FEATURES = Set.of(
             "armor_status", "armor_durability", "hunger", "saturation",
@@ -97,11 +153,11 @@ public final class TidalModule {
             case "memory_usage" -> "Shows used and maximum Java heap memory.";
             case "now_playing" -> "Shows media playing on this device.";
             case "lyrics" -> "Shows synchronized lyrics for the current media session.";
-            case "username_effects" -> "Applies equipped Tidal name effects to nearby players.";
             case "fullbright" -> "Brightens the world.";
             case "ddrop_beam" -> "Shows rarity-colored beams above dropped items.";
             case "custom_crosshair" -> "Replaces the vanilla crosshair.";
             case "view_bobbing" -> "Disables view bobbing.";
+            case "motion_blur" -> "Blurs the 3D world using camera motion; HUD and GUI stay sharp.";
             case "server_address" -> "Shows the connected multiplayer server address.";
             case "resource_pack_display" -> "Shows the names of currently selected resource packs.";
             case "player_count" -> "Shows the number of online players reported by the server.";
@@ -157,6 +213,14 @@ public final class TidalModule {
         this.serverRestricted = SERVER_RESTRICTED_FEATURES.contains(id);
         this.status = !implemented ? Status.PLANNED
                 : PARTIAL_FEATURES.contains(id) ? Status.PARTIAL : Status.IMPLEMENTED;
+        this.settings = TidalSettings.forModule(this);
+    }
+
+    TidalSetting setting(String id) {
+        for (TidalSetting setting : settings) {
+            if (setting.id.equals(id)) return setting;
+        }
+        return null;
     }
 
     public boolean blockedByServerSafeMode() {

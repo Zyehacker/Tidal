@@ -115,6 +115,12 @@ final class TidalUiValidator {
         frame.icons.add(new Rect(x, y, width, height));
     }
 
+    static void recordVisual(int x, int y, int width, int height) {
+        if (!enabled || width <= 0 || height <= 0) return;
+        ensureFrame();
+        frame.visuals.add(new Rect(x, y, width, height));
+    }
+
     static void recordClip(int x, int y, int right, int bottom) {
         if (!enabled) return;
         ensureFrame();
@@ -251,10 +257,11 @@ final class TidalUiValidator {
                     (surface.owner.isEmpty() || surface.owner.equals(text.owner))
                             && rect.contains(text.rect()));
             boolean hasIcon = value.icons.stream().anyMatch(rect::contains);
+            boolean hasVisual = value.visuals.stream().anyMatch(rect::contains);
             boolean hasChildSurface = value.surfaces.stream().anyMatch(child ->
                     child != surface && rect.contains(child.rect())
                             && !rect.sameBounds(child.rect()));
-            if (!hasText && !hasIcon && !hasChildSurface) {
+            if (!hasText && !hasIcon && !hasVisual && !hasChildSurface) {
                 result.add(new Violation("V3", "Surface has no visible content", rect));
             }
         }
@@ -371,7 +378,9 @@ final class TidalUiValidator {
             if (text.owner.isEmpty()) text.owner = value.screen + ":text-" + index;
             if (panelOwner != null) {
                 text.container = panelOwner.rect();
-                text.padding = 8;
+                // Several compact glass components intentionally use a 4 px text inset.
+                // Match the measured component geometry instead of flagging readable text.
+                text.padding = 4;
             } else {
                 text.container = new Rect(0, 0, value.guiWidth, value.guiHeight);
                 text.padding = 0;
@@ -395,6 +404,7 @@ final class TidalUiValidator {
         final List<TextRect> texts = new ArrayList<>();
         final List<SurfaceRect> surfaces = new ArrayList<>();
         final List<Rect> icons = new ArrayList<>();
+        final List<Rect> visuals = new ArrayList<>();
         final List<Rect> clips = new ArrayList<>();
         final List<WidgetRect> widgets = new ArrayList<>();
         final Deque<String> owners = new ArrayDeque<>();

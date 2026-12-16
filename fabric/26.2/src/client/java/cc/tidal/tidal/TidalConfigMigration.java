@@ -11,30 +11,36 @@
 
 package cc.tidal.tidal;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import java.util.List;
-import java.util.Map;
-
 final class TidalConfigMigration {
+    static final int CURRENT_VERSION = 1;
+
     private TidalConfigMigration() {}
 
-    static void removeLegacyCrosshairState(JsonObject settings) {
-        for (String key : List.of("crosshairSize", "crosshairGap", "crosshairThickness",
-                "crosshairColor", "crosshairShape", "crosshairOutline", "dynamicCrosshair")) {
-            settings.remove(key);
-        }
-        if (settings.has("modules") && settings.get("modules").isJsonObject()) {
-            settings.getAsJsonObject("modules").remove("custom_crosshair");
-        }
-        for (String key : List.of("hudLayouts", "configProfiles")) {
-            JsonElement entries = settings.get(key);
-            if (entries == null || !entries.isJsonObject()) continue;
-            for (Map.Entry<String, JsonElement> entry : entries.getAsJsonObject().entrySet()) {
-                if (entry.getValue().isJsonObject()) {
-                    removeLegacyCrosshairState(entry.getValue().getAsJsonObject());
-                }
+    static void migrate(JsonObject settings) {
+        int version = settings.has("configVersion")
+                ? settings.get("configVersion").getAsInt() : 0;
+        if (version < 0) throw new IllegalArgumentException("Invalid Tidal config version");
+        if (version < CURRENT_VERSION) version = CURRENT_VERSION;
+        settings.addProperty("configVersion", version);
+    }
+
+    static int versionForSave(JsonObject preservedSettings) {
+        int preservedVersion = preservedSettings.has("configVersion")
+                ? preservedSettings.get("configVersion").getAsInt() : CURRENT_VERSION;
+        return Math.max(CURRENT_VERSION, preservedVersion);
+    }
+
+    static void preserveMissingData(JsonObject serialized, JsonObject original) {
+        for (var entry : original.entrySet()) {
+            String key = entry.getKey();
+            var previousValue = entry.getValue();
+            if (!serialized.has(key)) {
+                serialized.add(key, previousValue.deepCopy());
+            } else if (serialized.get(key).isJsonObject() && previousValue.isJsonObject()) {
+                preserveMissingData(serialized.getAsJsonObject(key),
+                        previousValue.getAsJsonObject());
             }
         }
     }

@@ -19,71 +19,93 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
+import java.lang.ref.WeakReference;
+import java.util.Map;
+import java.util.WeakHashMap;
+
 final class TidalLoadingOverlay extends AbstractWidget {
-    private static final Identifier BACKGROUND = Identifier.fromNamespaceAndPath(
-            "tidal", "textures/gui/loading/loadingbg.png");
-    private static final int TEXTURE_WIDTH = 1920;
-    private static final int TEXTURE_HEIGHT = 1017;
-    private final String label;
-    private final Screen loadingScreen;
+    private static final Identifier BRAND_LOGO = Identifier.fromNamespaceAndPath(
+            "tidal", "textures/gui/liquid-glass/tidal/brand/logo.png");
+    private static final Map<Screen, TidalLoadingOverlay> OVERLAYS = new WeakHashMap<>();
+    private static final long COMPLETION_FADE_NANOS = 320_000_000L;
+    private final WeakReference<Screen> loadingScreen;
+    private final String stage;
+    private boolean registered;
     private long readyAtNanos;
 
     TidalLoadingOverlay(int width, int height, Screen loadingScreen) {
         super(0, 0, width, height, Component.literal("Tidal loading overlay"));
-        this.loadingScreen = loadingScreen;
-        String screenName = loadingScreen.getClass().getSimpleName();
-        this.label = screenName.equals("ConnectScreen") ? "Connecting"
-                : screenName.equals("ReceivingLevelScreen")
-                ? "Joining world" : "Loading terrain";
+        this.loadingScreen = new WeakReference<>(loadingScreen);
+        this.stage = stageFor(loadingScreen);
         active = false;
+    }
+
+    static TidalLoadingOverlay forScreen(Screen screen, int width, int height) {
+        synchronized (OVERLAYS) {
+            TidalLoadingOverlay overlay = OVERLAYS.get(screen);
+            if (overlay == null) {
+                overlay = new TidalLoadingOverlay(width, height, screen);
+                OVERLAYS.put(screen, overlay);
+            }
+            return overlay;
+        }
+    }
+
+    boolean markRegistered() {
+        if (registered) return false;
+        registered = true;
+        return true;
+    }
+
+    private static String stageFor(Screen screen) {
+        return switch (screen.getClass().getSimpleName()) {
+            case "ConnectScreen" -> "Connecting to server";
+            case "ReceivingLevelScreen" -> "Receiving world data";
+            default -> "Loading terrain";
+        };
     }
 
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
-                                            int mouseY, float delta) {
+                                             int mouseY, float delta) {
         float alpha = 1.0f;
-        if (loadingScreen instanceof LevelLoadingScreen levelLoading
+        Screen screen = loadingScreen.get();
+        if (screen instanceof LevelLoadingScreen levelLoading
                 && ((cc.tidal.tidal.mixin.TidalLevelLoadingScreenAccessor) levelLoading)
                 .tidal$getLoadTracker().isLevelReady()) {
             if (readyAtNanos == 0) readyAtNanos = System.nanoTime();
-            alpha = Math.max(0.0f, 1.0f
-                    - (System.nanoTime() - readyAtNanos) / 300_000_000.0f);
+            float t = Math.min(1.0f, (System.nanoTime() - readyAtNanos)
+                    / (float) COMPLETION_FADE_NANOS);
+            alpha = 1.0f - TidalMotion.easeStandard(t);
         } else {
             readyAtNanos = 0;
         }
-        double sourceAspect = TEXTURE_WIDTH / (double) TEXTURE_HEIGHT;
-        double targetAspect = getWidth() / (double) Math.max(1, getHeight());
-        int sourceX = 0;
-        int sourceY = 0;
-        int sourceWidth = TEXTURE_WIDTH;
-        int sourceHeight = TEXTURE_HEIGHT;
-        if (sourceAspect > targetAspect) {
-            sourceWidth = (int) Math.round(TEXTURE_HEIGHT * targetAspect);
-            sourceX = (TEXTURE_WIDTH - sourceWidth) / 2;
-        } else {
-            sourceHeight = (int) Math.round(TEXTURE_WIDTH / targetAspect);
-            sourceY = (TEXTURE_HEIGHT - sourceHeight) / 2;
-        }
-        graphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND,
-                0, 0, sourceX, sourceY, getWidth(), getHeight(),
-                sourceWidth, sourceHeight, TEXTURE_WIDTH, TEXTURE_HEIGHT,
-                TidalUi.withAlpha(0xFFFFFFFF, Math.round(alpha * 255)));
-        graphics.fill(0, 0, getWidth(), getHeight(),
-                TidalUi.withAlpha(0x42000000, Math.round(alpha * 0x42)));
-        int centerX = getWidth() / 2;
-        int centerY = getHeight() / 2;
+        int screenWidth = net.minecraft.client.Minecraft.getInstance()
+                .getWindow().getGuiScaledWidth();
+        int screenHeight = net.minecraft.client.Minecraft.getInstance()
+                .getWindow().getGuiScaledHeight();
+        graphics.fill(0, 0, screenWidth, screenHeight,
+                TidalUi.withAlpha(0xFF07090E, Math.round(alpha * 255)));
+        int centerX = screenWidth / 2;
+        int centerY = screenHeight / 2;
         var font = net.minecraft.client.Minecraft.getInstance().font;
-        TidalUi.centeredLabel(graphics, font, "TIDAL", centerX, centerY - 25,
+        int logoSize = 48;
+        graphics.blit(RenderPipelines.GUI_TEXTURED, BRAND_LOGO,
+                centerX - logoSize / 2, centerY - 74, 0, 0,
+                logoSize, logoSize, 1920, 1920, 1920, 1920,
                 TidalUi.withAlpha(0xFFFFFFFF, Math.round(alpha * 255)));
-        TidalUi.centeredLabel(graphics, font, label, centerX, centerY - 7,
-                TidalUi.withAlpha(0xFFE0E6F3, Math.round(alpha * 255)));
+        TidalUi.centeredLabel(graphics, font, "TIDAL", centerX, centerY - 18,
+                TidalUi.withAlpha(0xFFF3F5F9, Math.round(alpha * 255)));
+        TidalUi.centeredLabel(graphics, font, stage, centerX, centerY + 1,
+                TidalUi.withAlpha(0xFFB8C0CC, Math.round(alpha * 255)));
 
-        int trackWidth = 96;
+        int trackWidth = Math.max(1, Math.min(screenWidth - 32,
+                Math.min(196, Math.max(112, screenWidth / 4))));
         int trackX = centerX - trackWidth / 2;
-        int trackY = centerY + 18;
+        int trackY = centerY + 29;
         graphics.fill(trackX, trackY, trackX + trackWidth, trackY + 2,
-                TidalUi.withAlpha(0x805FFFFF, Math.round(alpha * 0x80)));
-        if (loadingScreen instanceof LevelLoadingScreen levelLoading
+                TidalUi.withAlpha(0xFF29303D, Math.round(alpha * 255)));
+        if (screen instanceof LevelLoadingScreen levelLoading
                 && ((cc.tidal.tidal.mixin.TidalLevelLoadingScreenAccessor) levelLoading)
                 .tidal$getLoadTracker().hasProgress()) {
             float progress = Math.max(0.0f, Math.min(1.0f,
@@ -92,14 +114,14 @@ final class TidalLoadingOverlay extends AbstractWidget {
             graphics.fill(trackX, trackY, trackX + Math.round(trackWidth * progress),
                     trackY + 2,
                     TidalUi.withAlpha(TidalTheme.ACCENT, Math.round(alpha * 255)));
-            TidalUi.centeredLabel(graphics, font, Math.round(progress * 100) + "%",
-                    centerX, trackY + 7,
-                    TidalUi.withAlpha(0xFFE0E6F3, Math.round(alpha * 255)));
         } else {
-            int segmentWidth = 24;
+            int segmentWidth = Math.min(trackWidth, Math.max(24, trackWidth / 4));
             int travel = trackWidth - segmentWidth;
-            int position = (int) ((System.nanoTime() / 6_000_000L) % (travel * 2L));
-            int segmentX = trackX + (position <= travel ? position : travel * 2 - position);
+            int segmentX = trackX;
+            if (travel > 0) {
+                int position = (int) ((System.nanoTime() / 8_000_000L) % (travel * 2L));
+                segmentX += position <= travel ? position : travel * 2 - position;
+            }
             graphics.fill(segmentX, trackY, segmentX + segmentWidth, trackY + 2,
                     TidalUi.withAlpha(TidalTheme.ACCENT, Math.round(alpha * 255)));
         }

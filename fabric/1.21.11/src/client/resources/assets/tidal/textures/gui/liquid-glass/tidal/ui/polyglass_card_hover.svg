@@ -5,5 +5,5 @@
       <stop offset="100%" stop-color="#1B1F2B"/>
     </linearGradient>
   </defs>
-  <rect x="0.5" y="0.5" width="399" height="119" rx="8" fill="url(#cardHoverSmooth)" stroke="#2B52FB" stroke-opacity="0.60" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="399" height="119" rx="8" fill="url(#cardHoverSmooth)" stroke="#B2A9D9" stroke-opacity="0.60" stroke-width="1"/>
 </svg>

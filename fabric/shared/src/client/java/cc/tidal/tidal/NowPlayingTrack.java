@@ -16,6 +16,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.util.Base64;
+import java.util.regex.Pattern;
 
 public final class NowPlayingTrack {
     public static final long MAX_DURATION_MS = 86_400_000L;
@@ -23,6 +24,9 @@ public final class NowPlayingTrack {
     private static final int MAX_ART_BYTES = 2 * 1024 * 1024;
     private static final int MAX_ART_BASE64_LENGTH = ((MAX_ART_BYTES + 2) / 3) * 4;
     private static final long PAUSED_RETENTION_MS = 300_000L;
+    private static final Pattern SPOTIFY_APP = Pattern.compile(
+            "^(?:spotify(?:\\.exe|d)?|spotifyab\\.spotifymusic_[a-z0-9._-]+!spotify)$",
+            Pattern.CASE_INSENSITIVE);
 
     private static final NowPlayingTrack EMPTY =
             new NowPlayingTrack("", "", "", "", false, 0, 0, 0, null);
@@ -69,7 +73,12 @@ public final class NowPlayingTrack {
         String artist = text(state, "artist");
         String album = text(state, "album");
         String app = text(state, "app");
-        boolean playing = bool(state, "playing");
+        if (app.isBlank()) app = text(state, "player");
+        // Validate protocol types before filtering unrelated applications so malformed
+        // bridge state is still caught and reported by the bridge supervisor.
+        boolean playing = state.has("status")
+                ? "PLAYING".equalsIgnoreCase(text(state, "status")) : bool(state, "playing");
+        if (title.isBlank() || !isSpotifyApplication(app)) return EMPTY;
         long duration = boundedNumber(state, "duration_ms", MAX_DURATION_MS);
         long position = Math.min(boundedNumber(state, "position_ms", MAX_DURATION_MS),
                 duration == 0 ? MAX_DURATION_MS : duration);
@@ -78,8 +87,13 @@ public final class NowPlayingTrack {
         NowPlayingTrack result = new NowPlayingTrack(title, artist, album, app, playing,
                 position, duration, Math.max(0, receivedAtMs), artwork);
         if (artwork == null && previous != null && previous.sameMedia(result)) {
+            long receivedAt = !playing ? previous.receivedAtMs : Math.max(0, receivedAtMs);
             return new NowPlayingTrack(title, artist, album, app, playing, position, duration,
-                    Math.max(0, receivedAtMs), previous.artwork);
+                    receivedAt, previous.artwork);
+        }
+        if (!playing && previous != null && previous.sameMedia(result)) {
+            return new NowPlayingTrack(title, artist, album, app, false, position, duration,
+                    previous.receivedAtMs, artwork);
         }
         return result;
     }
@@ -154,6 +168,10 @@ public final class NowPlayingTrack {
 
     public boolean hasTrack() {
         return !title.isEmpty();
+    }
+
+    public static boolean isSpotifyApplication(String app) {
+        return app != null && SPOTIFY_APP.matcher(app.strip()).matches();
     }
 
     public boolean isVisibleAt(long nowMs) {

@@ -32,16 +32,18 @@ public final class LiquidGlassAssetVerifier {
 
     public static void main(String[] args) throws Exception {
         List<LiquidGlassAssets.Asset> assets = LiquidGlassAssets.all();
-        require(assets.size() == 191, "Expected 191 registered assets; found " + assets.size());
+        require(assets.size() == 142, "Expected 142 registered assets; found " + assets.size());
         long iconCount = assets.stream().filter(asset -> asset.path().startsWith("icons/")).count();
         require(iconCount == 71, "Expected 71 legacy icons; found " + iconCount);
         require(assets.stream().filter(asset -> asset.path().startsWith("tidal/")).count()
-                        == 91,
-                "Expected 91 Tidal assets");
+                        == 42,
+                "Expected 42 Tidal UI assets");
         verifyFpsBoostRefreshCadence();
+        verifyFpsSettingsApplyImmediately();
+        verifyModuleKeybindEdgeTrigger();
         verifyThemeTokens();
-        verifyTidalRegistry(assets);
-        verifyLegacyCrosshairConfigIgnored();
+        verifyTidalRegistry();
+        verifyLegacyConfigPreservation();
         verifyUiAssetAliases();
         verifyTitleScreenAssets();
 
@@ -68,7 +70,7 @@ public final class LiquidGlassAssetVerifier {
         verifyNineSlice("components/card_default", 420, 80);
         TidalModManagerVerifier.verify();
 
-        System.out.println("Verified 191 SVG assets, 71 legacy icons, 48 Tidal module icons, "
+        System.out.println("Verified 142 SVG assets, 71 legacy icons, 48 Lucide module icons, "
                 + "edge coverage at device scales 1-4, "
                 + "device-pixel snapping, premultiplied pixel packing, nine-slice output, "
                 + "STB text metrics/edge coverage/layout at scales 1-4, and cooperative mod "
@@ -88,6 +90,35 @@ public final class LiquidGlassAssetVerifier {
         require(TidalPerformanceEngine.shouldRefreshHudValues(
                         true, 1_100_000_000L, 1_000_000_000L, true),
                 "FPS Boost must refresh HUD values after 100 ms");
+    }
+
+    private static void verifyModuleKeybindEdgeTrigger() {
+        require(TidalKeybinds.shouldToggle(true, false),
+                "A fresh module key press must toggle");
+        require(!TidalKeybinds.shouldToggle(true, true),
+                "A held module key must not toggle repeatedly");
+        require(!TidalKeybinds.shouldToggle(false, false)
+                        && !TidalKeybinds.shouldToggle(false, true),
+                "A released module key must not toggle");
+    }
+
+    private static void verifyFpsSettingsApplyImmediately() {
+        TidalModule fps = TidalModules.all().stream()
+                .filter(module -> module.id.equals("fps"))
+                .findFirst().orElseThrow();
+        verifyFpsSettingInvalidatesCache(fps, "mode", "average");
+        verifyFpsSettingInvalidatesCache(fps, "updateInterval", 500.0);
+        verifyFpsSettingInvalidatesCache(fps, "decimals", 1.0);
+    }
+
+    private static void verifyFpsSettingInvalidatesCache(TidalModule module, String id,
+                                                          Object value) {
+        module.cachedFpsHudValue = "stale";
+        module.nextFpsHudUpdateNanos = Long.MAX_VALUE;
+        TidalSetting setting = java.util.Objects.requireNonNull(module.setting(id));
+        require(setting.set(value), "Could not update FPS setting " + id);
+        require(module.cachedFpsHudValue.isEmpty() && module.nextFpsHudUpdateNanos == 0,
+                "FPS setting did not invalidate its display cache: " + id);
     }
 
     private static void verifyUiAssetAliases() {
@@ -140,15 +171,12 @@ public final class LiquidGlassAssetVerifier {
                 "tidal/actions/folder_open",
                 "tidal/actions/liquid_glass_gallery",
                 "tidal/actions/project_page",
-                "tidal/actions/restore_defaults",
-                "tidal/modules/gameplay/fps_boost")) {
+                "tidal/actions/restore_defaults")) {
             require(LiquidGlassAssets.require(path).path().equals(path),
                     "Missing Clean Surface v4 asset " + path);
         }
-        LiquidGlassAssets.Asset fpsBoost =
-                LiquidGlassAssets.require("tidal/modules/gameplay/fps_boost");
-        require(fpsBoost.width() == 64 && fpsBoost.height() == 64,
-                "Unexpected FPS Boost icon dimensions");
+        require(TidalIcon.byModuleId("fps_boost") != null,
+                "Missing Lucide FPS Boost icon");
         require(LiquidGlassAssets.require("surfaces/window-bg").path()
                         .equals("tidal/ui/polyglass_window_frame"),
                 "Legacy window path does not resolve to the Tidal frame");
@@ -170,8 +198,7 @@ public final class LiquidGlassAssetVerifier {
                 "Small radio controls must resolve to a stretchable marker asset");
     }
 
-    private static void verifyTidalRegistry(List<LiquidGlassAssets.Asset> assets)
-            throws Exception {
+    private static void verifyTidalRegistry() throws Exception {
         JsonObject manifest;
         try (InputStream stream = LiquidGlassAssetVerifier.class.getResourceAsStream(
                 "/assets/tidal/textures/gui/liquid-glass/tidal/manifest.json")) {
@@ -189,12 +216,8 @@ public final class LiquidGlassAssetVerifier {
             String expectedIcon = "modules/" + type + "/" + id + ".svg";
             require(expectedIcon.equals(entry.get("icon").getAsString()),
                     "Manifest icon does not match module ID " + id);
-            LiquidGlassAssets.Asset icon = LiquidGlassAssets.require(
-                    "tidal/" + expectedIcon.substring(0, expectedIcon.length() - 4));
-            require(icon.width() == 24 && icon.height() == 24,
-                    "Unexpected icon dimensions for " + id);
-            require(icon.currentColorTint() == icon.scene().usesCurrentColor(),
-                    "Module icon currentColor metadata is inconsistent: " + id);
+            require(TidalIcon.byModuleId(id) != null,
+                    "Missing Lucide module icon for " + id);
             require(packIds.add(id), "Duplicate implemented module ID " + id);
         }
         Set<String> registryIds = new HashSet<>();
@@ -207,8 +230,8 @@ public final class LiquidGlassAssetVerifier {
             }
             registryIds.add(module.id);
             String iconPath = TidalUi.moduleIconPath(module);
-            require(LiquidGlassAssets.require(iconPath) != null,
-                    "Missing registered module icon for " + module.id);
+            require(TidalIcon.byLegacyName(iconPath) == TidalIcon.byModuleId(module.id),
+                    "Module icon path does not resolve to its Lucide icon: " + module.id);
             require(moduleIconPaths.add(iconPath),
                     "Module icon is shared by multiple modules: " + iconPath);
         }
@@ -226,49 +249,24 @@ public final class LiquidGlassAssetVerifier {
                         == packIds.size(),
                 "Tidal manifest implemented-module count is inconsistent");
 
-        BufferedImage accented = LiquidGlassAssets.require(
-                "tidal/modules/hud/cps").scene()
-                .rasterize(24, 24, 1, 0xFF8E95A5);
-        require(hasAccent(accented, 0),
-                "The CPS icon's static blue accent was not preserved");
-        accented.flush();
-        BufferedImage statusIcon = LiquidGlassAssets.require(
-                "tidal/modules/hud/xp_level").scene().rasterize(24, 24);
-        require(hasAccent(statusIcon, 1),
-                "Static success accent was not preserved in the XP icon");
-        statusIcon.flush();
-
-        LiquidGlassAssets.Asset health =
-                LiquidGlassAssets.require("tidal/modules/hud/health");
-        BufferedImage light = health.scene().rasterize(24, 24, 1, 0xFFF3F5F8);
-        BufferedImage muted = health.scene().rasterize(24, 24, 1, 0xFF8E95A5);
-        boolean colorChanged = false;
-        for (int y = 0; y < 24 && !colorChanged; y++) {
-            for (int x = 0; x < 24; x++) {
-                if (light.getRGB(x, y) != muted.getRGB(x, y)) {
-                    colorChanged = true;
-                    break;
-                }
-            }
-        }
-        light.flush();
-        muted.flush();
-        require(colorChanged, "currentColor tint did not change module icon strokes");
     }
 
     private static void verifyThemeTokens() {
         TidalTheme.apply(false, TidalTheme.DEFAULT_ACCENT);
-        require(TidalTheme.BACKGROUND == 0xE011141C
-                        && TidalTheme.SURFACE == 0xF00B0D12
-                        && TidalTheme.ELEVATED == 0xFF181B24
-                        && TidalTheme.INTERACTIVE == 0xFF232836
-                        && TidalTheme.HOVER == 0xFF1E222E
-                        && TidalTheme.BORDER == 0x99FFFFFF
+        require(TidalTheme.BACKGROUND == 0xE0121119
+                        && TidalTheme.SURFACE == 0xF0100E17
+                        && TidalTheme.ELEVATED == 0xFF1A1823
+                        && TidalTheme.INTERACTIVE == 0xFF262331
+                        && TidalTheme.HOVER == 0xFF302C3A
+                        && TidalTheme.BORDER == 0x72E1D9EE
                         && TidalTheme.BORDER_ELEVATED == 0xFFFFFFFF
-                        && TidalTheme.SECONDARY == 0xFFF2F4F7
-                        && TidalTheme.ACCENT == 0xFFFFFFFF
-                        && TidalTheme.ACCENT_HOVER == 0xFFFFFFFF
-                        && TidalTheme.ACCENT_PRESSED == 0xFFE8E8E8,
+                        && TidalTheme.SECONDARY == 0xFFE1DCE8
+                        && TidalTheme.ACCENT == 0xFFB2A9D9
+                        && TidalTheme.ACCENT_HOVER == 0xFFC6BFE8
+                        && TidalTheme.ACCENT_PRESSED == 0xFF9B91C4
+                        && TidalTheme.ACCENT_FOCUS != TidalTheme.ACCENT
+                        && (TidalTheme.ACCENT_BORDER >>> 24) == 128
+                        && (TidalTheme.ACCENT_SURFACE >>> 24) == 33,
                 "Tidal frosted-glass theme tokens are not applied");
         require(TidalTheme.Glass.SURFACE_OPACITY == 224
                         && TidalTheme.Glass.SIDEBAR_OPACITY == 240
@@ -312,8 +310,13 @@ public final class LiquidGlassAssetVerifier {
                                 + secondaryContrast + ", muted=" + mutedContrast);
                 int border = composite(panel, TidalTheme.BORDER_ELEVATED,
                         surface.borderAlpha);
-                require(contrastRatio(border, panel) >= TidalTheme.Contrast.BORDER_MINIMUM,
-                        "Surface border contrast is below target after glass compositing");
+                double borderContrast = contrastRatio(border, panel);
+                require(borderContrast >= TidalTheme.Contrast.BORDER_MINIMUM,
+                        "Surface border contrast is below target after glass compositing: "
+                                + "light=" + light + ", surface="
+                                + Integer.toHexString(surface.tintColor) + ", backdrop="
+                                + Integer.toHexString(backdrop) + ", contrast="
+                                + borderContrast);
             }
         }
     }
@@ -348,13 +351,17 @@ public final class LiquidGlassAssetVerifier {
                 : Math.pow((value + 0.055) / 1.055, 2.4);
     }
 
-    private static void verifyLegacyCrosshairConfigIgnored() {
+    private static void verifyLegacyConfigPreservation() {
         JsonObject legacy = new JsonObject();
+        legacy.addProperty("configVersion", 0);
         legacy.addProperty("crosshairSize", 8);
         legacy.addProperty("frameGenerationEnabled", true);
         JsonObject modules = new JsonObject();
         modules.add("custom_crosshair", new JsonObject());
-        modules.add("fps", new JsonObject());
+        JsonObject legacyFps = new JsonObject();
+        legacyFps.addProperty("enabled", false);
+        legacyFps.addProperty("legacyOption", 4);
+        modules.add("fps", legacyFps);
         legacy.add("modules", modules);
         JsonObject layout = new JsonObject();
         JsonObject layoutModules = new JsonObject();
@@ -372,36 +379,37 @@ public final class LiquidGlassAssetVerifier {
         profiles.add("Default", profile);
         legacy.add("configProfiles", profiles);
 
-        TidalConfigMigration.removeLegacyCrosshairState(legacy);
+        TidalConfigMigration.migrate(legacy);
+        JsonObject serialized = new JsonObject();
+        serialized.addProperty("configVersion", TidalConfigMigration.CURRENT_VERSION);
+        JsonObject currentModules = new JsonObject();
+        JsonObject currentFps = new JsonObject();
+        currentFps.addProperty("enabled", true);
+        currentModules.add("fps", currentFps);
+        serialized.add("modules", currentModules);
+        serialized.add("hudLayouts", new JsonObject());
+        serialized.add("configProfiles", new JsonObject());
+        TidalConfigMigration.preserveMissingData(serialized, legacy);
 
-        require(!legacy.has("crosshairSize")
-                        && legacy.has("frameGenerationEnabled")
-                        && !legacy.getAsJsonObject("modules").has("custom_crosshair")
-                        && legacy.getAsJsonObject("modules").has("fps")
-                        && !legacy.getAsJsonObject("hudLayouts").getAsJsonObject("PvP")
-                        .getAsJsonObject("modules").has("custom_crosshair")
-                        && !legacy.getAsJsonObject("configProfiles").getAsJsonObject("Default")
-                        .has("dynamicCrosshair")
-                        && !legacy.getAsJsonObject("configProfiles").getAsJsonObject("Default")
-                        .getAsJsonObject("modules").has("custom_crosshair"),
-                "Legacy crosshair config state was not discarded cleanly");
-    }
+        require(legacy.get("configVersion").getAsInt() == TidalConfigMigration.CURRENT_VERSION
+                        && serialized.get("crosshairSize").getAsInt() == 8
+                        && serialized.get("frameGenerationEnabled").getAsBoolean()
+                        && serialized.getAsJsonObject("modules").has("custom_crosshair")
+                        && serialized.getAsJsonObject("modules").getAsJsonObject("fps")
+                        .get("enabled").getAsBoolean()
+                        && serialized.getAsJsonObject("modules").getAsJsonObject("fps")
+                        .get("legacyOption").getAsInt() == 4
+                        && serialized.getAsJsonObject("hudLayouts").has("PvP")
+                        && serialized.getAsJsonObject("configProfiles")
+                        .getAsJsonObject("Default").get("dynamicCrosshair").getAsBoolean(),
+                "Legacy config values were lost during migration or serialization");
 
-    private static boolean hasAccent(BufferedImage image, int channel) {
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                int pixel = image.getRGB(x, y);
-                int red = (pixel >>> 16) & 255;
-                int green = (pixel >>> 8) & 255;
-                int blue = pixel & 255;
-                if ((pixel >>> 24) > 0 && switch (channel) {
-                    case 0 -> blue > red && blue > green;
-                    case 1 -> green > red && green > blue;
-                    default -> false;
-                }) return true;
-            }
-        }
-        return false;
+        JsonObject future = new JsonObject();
+        future.addProperty("configVersion", TidalConfigMigration.CURRENT_VERSION + 1);
+        TidalConfigMigration.migrate(future);
+        require(TidalConfigMigration.versionForSave(future)
+                        == TidalConfigMigration.CURRENT_VERSION + 1,
+                "Saving a newer config must not lower its version");
     }
 
     private static void verifyDeviceScaleEdges(String path) {

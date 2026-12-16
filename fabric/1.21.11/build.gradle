@@ -35,10 +35,23 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_1_21_11}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.6+1.21.11"
-    clientImplementation "com.github.hypfvieh:dbus-java-core:5.2.0"
-    clientImplementation "com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0"
-    include "com.github.hypfvieh:dbus-java-core:5.2.0"
-    include "com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0"
+    // junixsocket-core is a pom-only aggregator; Loom cannot remap it as a jar.
+    clientImplementation("com.github.hypfvieh:dbus-java-core:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    clientImplementation("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    clientImplementation "com.kohlschutter.junixsocket:junixsocket-common:2.10.1"
+    clientImplementation "com.kohlschutter.junixsocket:junixsocket-native-common:2.10.1"
+    include("com.github.hypfvieh:dbus-java-core:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    include("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0") {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    include "com.kohlschutter.junixsocket:junixsocket-common:2.10.1"
+    include "com.kohlschutter.junixsocket:junixsocket-native-common:2.10.1"
 }
 
 sourceSets {
@@ -50,8 +63,12 @@ sourceSets {
     }
 }
 
+processClientResources {
+    exclude '**/__pycache__/**', '**/*.pyc'
+}
+
 java {
-    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
     withSourcesJar()
 }
 

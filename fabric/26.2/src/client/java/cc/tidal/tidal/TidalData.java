@@ -84,6 +84,8 @@ public final class TidalData {
     private static long lastFrameSampleNanos;
     private static long lastFrameTimeFormatNanos;
     private static double smoothedFrameTimeNanos;
+    private record FpsSample(long sampledAt, double framesPerSecond) {}
+    private static final ArrayDeque<FpsSample> FPS_SAMPLES = new ArrayDeque<>();
 
     private TidalData() {}
 
@@ -216,6 +218,7 @@ public final class TidalData {
         if (lastFrameSampleNanos != 0) {
             long elapsed = now - lastFrameSampleNanos;
             if (elapsed > 0 && elapsed < 1_000_000_000L) {
+                FPS_SAMPLES.addLast(new FpsSample(now, 1_000_000_000.0 / elapsed));
                 smoothedFrameTimeNanos = smoothedFrameTimeNanos == 0
                         ? elapsed : smoothedFrameTimeNanos * 0.9 + elapsed * 0.1;
                 if (lastFrameTimeFormatNanos == 0
@@ -226,7 +229,43 @@ public final class TidalData {
                 }
             }
         }
+        while (!FPS_SAMPLES.isEmpty()
+                && now - FPS_SAMPLES.peekFirst().sampledAt() > 1_000_000_000L) {
+            FPS_SAMPLES.removeFirst();
+        }
         lastFrameSampleNanos = now;
+    }
+
+    static String fpsHudValue(TidalModule module, int currentFps) {
+        long now = System.nanoTime();
+        if (!module.cachedFpsHudValue.isEmpty() && now < module.nextFpsHudUpdateNanos) {
+            return module.cachedFpsHudValue;
+        }
+        int updateInterval = TidalSettings.integerValue(
+                module, "updateInterval", module.fpsUpdateInterval);
+        String mode = TidalSettings.stringValue(module, "mode", module.fpsMode);
+        int decimals = TidalSettings.integerValue(module, "decimals", module.fpsDecimals);
+        long windowNanos = updateInterval * 1_000_000L;
+        double value = currentFps;
+        if (!mode.equals("current")) {
+            double[] samples = FPS_SAMPLES.stream()
+                    .filter(sample -> now - sample.sampledAt() <= windowNanos)
+                    .mapToDouble(FpsSample::framesPerSecond).sorted().toArray();
+            if (samples.length > 0) {
+                value = mode.equals("average")
+                        ? java.util.Arrays.stream(samples).average().orElse(currentFps)
+                        : lowestOnePercentAverage(samples);
+            }
+        }
+        module.cachedFpsHudValue = String.format(Locale.ROOT,
+                "%." + decimals + "f", value);
+        module.nextFpsHudUpdateNanos = now + windowNanos;
+        return module.cachedFpsHudValue;
+    }
+
+    private static double lowestOnePercentAverage(double[] sortedSamples) {
+        int sampleCount = Math.max(1, (int) Math.ceil(sortedSamples.length * 0.01));
+        return java.util.Arrays.stream(sortedSamples, 0, sampleCount).average().orElse(0.0);
     }
 
     public static String value(String id) {

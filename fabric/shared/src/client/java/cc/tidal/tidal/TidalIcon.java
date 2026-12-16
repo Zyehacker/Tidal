@@ -41,6 +41,7 @@ public enum TidalIcon {
     COMBINED_CPS,
     COMBINED_HUNGER,
     COMPASS,
+    COPY,
     COORDINATES,
     DAMAGE_INDICATORS,
     DAY_COUNTER,
@@ -77,6 +78,7 @@ public enum TidalIcon {
     MEMORY_USAGE,
     MESSAGE,
     MINUS,
+    MOTION_BLUR,
     CPS,
     FPS,
     MOVEMENT_SPEED,
@@ -114,7 +116,6 @@ public enum TidalIcon {
     TOGGLE_SPRINT,
     TNT_COUNTDOWN,
     TOTEM_COUNTER,
-    USERNAME_EFFECTS,
     VIEW_BOBBING,
     XP_LEVEL,
     YAW_PITCH,
@@ -135,9 +136,15 @@ public enum TidalIcon {
         aliases.put("add", PLUS);
         aliases.put("collapse", MINUS);
         aliases.put("delete", DELETE);
+        aliases.put("restoredefaults", RESET);
         aliases.put("settings", NAV_SETTINGS);
         aliases.put("settingsgear", NAV_SETTINGS);
         aliases.put("navpreferences", NAV_SETTINGS);
+        aliases.put("prefappearance", COLOR);
+        aliases.put("prefgraphics", MOTION_BLUR);
+        aliases.put("preftypography", MESSAGE);
+        aliases.put("prefinput", NAV_KEYBINDS);
+        aliases.put("prefadvanced", ICON_OPTIONS);
         aliases.put("hidden", EYE_OFF);
         aliases.put("visibility", EYE);
         aliases.put("lock", LOCK);

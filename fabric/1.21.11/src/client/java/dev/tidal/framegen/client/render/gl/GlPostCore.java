@@ -31,7 +31,7 @@ public final class GlPostCore {
    private static final ByteBuffer COLOR_MASK_SCRATCH = BufferUtils.createByteBuffer(4);
    private int vao = GL30.glGenVertexArrays();
    private int ubo;
-   private final FloatBuffer uboScratch = BufferUtils.createFloatBuffer(32);
+   private final FloatBuffer uboScratch = BufferUtils.createFloatBuffer(40);
    private static final String VS_SRC = "#version 330\nout vec2 texCoord;\nvoid main() {\n    vec2 pos = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;\n    texCoord = pos * 0.5 + 0.5;\n    gl_Position = vec4(pos, 0.0, 1.0);\n}\n";
 
    public static GlPostCore get() {
@@ -51,7 +51,7 @@ public final class GlPostCore {
       GL30.glBindVertexArray(0);
       this.ubo = GL15.glGenBuffers();
       GL15.glBindBuffer(35345, this.ubo);
-      GL15.glBufferData(35345, 128L, 35048);
+      GL15.glBufferData(35345, 160L, 35048);
       GL15.glBindBuffer(35345, 0);
    }
 

@@ -42,7 +42,8 @@ final class TidalKeybinds {
             KeyMapping mapping = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                     "key.tidal.module." + module.id, defaultKey.getType(),
                     defaultKey.getValue(), CATEGORY));
-            mapping.setKey(inputKey(module.keyCode));
+            mapping.setKey(inputKey(TidalSettings.integerValue(
+                    module, "toggleKeybind", module.keyCode)));
             MODULE_KEYS.put(module, mapping);
         }
         KeyMapping.resetMapping();
@@ -85,9 +86,12 @@ final class TidalKeybinds {
         for (Map.Entry<TidalModule, KeyMapping> entry : MODULE_KEYS.entrySet()) {
             TidalModule module = entry.getKey();
             KeyMapping mapping = entry.getValue();
+            boolean pressed = mapping.isDown();
             int mappedCode = codeFor(((KeyMappingAccessor) (Object) mapping)
                     .tidal$getKey());
-            if (mappedCode != module.keyCode) {
+            int configuredKeyCode = TidalSettings.integerValue(
+                    module, "toggleKeybind", module.keyCode);
+            if (mappedCode != configuredKeyCode) {
                 module.keyCode = mappedCode;
                 configChanged = true;
             }
@@ -96,23 +100,32 @@ final class TidalKeybinds {
                 while (mapping.consumeClick()) {
                     // Zoom uses the held state rather than a queued toggle click.
                 }
+                module.wasDown = pressed;
                 continue;
             }
             if (client.player == null || client.gui.screen() != null) {
                 while (mapping.consumeClick()) {
                     // Prevent key presses made in menus from toggling modules later.
                 }
+                module.wasDown = pressed;
                 continue;
             }
-            while (mapping.consumeClick()) {
+            while (mapping.consumeClick()) {}
+            if (shouldToggle(pressed, module.wasDown)) {
                 module.enabled = !module.enabled;
                 if (module.enabled && module.group == TidalModule.Group.HUD) {
                     TidalHud.placeInAvailableSpace(module);
                 }
+                LOGGER.info("Module keybind toggled {} -> {}", module.id, module.enabled);
                 configChanged = true;
             }
+            module.wasDown = pressed;
         }
         if (configChanged) TidalConfig.save();
+    }
+
+    static boolean shouldToggle(boolean pressed, boolean wasDown) {
+        return pressed && !wasDown;
     }
 
     static boolean isDown(TidalModule module) {
@@ -155,7 +168,7 @@ final class TidalKeybinds {
                 keyCode == 0 ? GLFW.GLFW_KEY_UNKNOWN : keyCode);
     }
 
-    private static int defaultKeyCode(TidalModule module) {
+    static int defaultKeyCode(TidalModule module) {
         return module.id.equals("zoom") ? GLFW.GLFW_KEY_C : 0;
     }
 

@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -77,11 +78,17 @@ final class TidalSocialsClient implements AutoCloseable {
     static final class BackendException extends RuntimeException {
         private final String code;
         private final int statusCode;
+        private final String requestId;
 
         BackendException(String code, int statusCode) {
+            this(code, statusCode, null);
+        }
+
+        BackendException(String code, int statusCode, String requestId) {
             super(userMessage(code, statusCode));
             this.code = code;
             this.statusCode = statusCode;
+            this.requestId = requestId;
         }
 
         String code() {
@@ -90,6 +97,10 @@ final class TidalSocialsClient implements AutoCloseable {
 
         int statusCode() {
             return statusCode;
+        }
+
+        String requestId() {
+            return requestId;
         }
     }
 
@@ -213,23 +224,51 @@ final class TidalSocialsClient implements AutoCloseable {
                     .collect(java.util.stream.Collectors.toCollection(
                             java.util.LinkedHashSet::new));
             if (friendIds.isEmpty()) return input;
-            Map<UUID, JsonObject> presences = fetchRowsById(session, "social_presence",
-                    "user_id", friendIds, "user_id,status,activity,details");
             Map<UUID, JsonObject> settings = fetchRowsById(session, "account_settings",
                     "user_id", friendIds,
-                    "user_id,show_online_status,show_playing_status");
+                    "user_id,show_online_status");
+            String friendUserIds = String.join(",", friendIds.stream()
+                    .map(UUID::toString).toList());
+            List<JsonObject> links = getRows(session, "minecraft_links",
+                    "select=user_id,minecraft_uuid&user_id=in.(" + friendUserIds
+                            + ")&limit=" + MAX_FRIENDS);
+            Map<UUID, UUID> minecraftByUser = new HashMap<>();
+            JsonArray minecraftIds = new JsonArray();
+            for (JsonObject link : links) {
+                UUID userId = uuid(link, "user_id");
+                UUID minecraftId = uuid(link, "minecraft_uuid");
+                if (userId == null || minecraftId == null) continue;
+                minecraftByUser.put(userId, minecraftId);
+                minecraftIds.add(minecraftId.toString());
+            }
+            Set<UUID> onlineMinecraftIds = new HashSet<>();
+            if (!minecraftIds.isEmpty()) {
+                JsonObject lookup = new JsonObject();
+                lookup.addProperty("action", "lookup");
+                lookup.add("minecraft_uuids", minecraftIds);
+                JsonElement presenceResponse = requestJson(session, "POST",
+                        BASE_URL + "/functions/v1/tidal-presence", lookup);
+                if (!presenceResponse.isJsonObject()
+                        || !presenceResponse.getAsJsonObject().has("players")
+                        || !presenceResponse.getAsJsonObject().get("players").isJsonArray()) {
+                    throw new BackendException("invalid_response", 502);
+                }
+                for (JsonElement entry : presenceResponse.getAsJsonObject()
+                        .getAsJsonArray("players")) {
+                    if (!entry.isJsonObject()) continue;
+                    UUID minecraftId = uuid(entry.getAsJsonObject(), "minecraft_uuid");
+                    if (minecraftId != null) onlineMinecraftIds.add(minecraftId);
+                }
+            }
             List<Friend> enrichedFriends = new ArrayList<>();
             for (Friend friend : input) {
                 UUID id = friend.profile().id();
-                JsonObject presence = presences.get(id);
                 JsonObject privacy = settings.get(id);
                 boolean showOnline = bool(privacy, "show_online_status", true);
-                boolean showPlaying = bool(privacy, "show_playing_status", true);
-                String status = showOnline ? text(presence, "status", "offline") : "offline";
-                if (!Set.of("online", "in_game", "offline").contains(status)) status = "offline";
-                String activity = showPlaying ? text(presence, "activity", "") : "";
-                String details = showPlaying ? text(presence, "details", "") : "";
-                enrichedFriends.add(new Friend(friend.profile(), status, activity, details));
+                UUID minecraftId = minecraftByUser.get(id);
+                String status = !showOnline ? "hidden" : minecraftId == null ? "unknown"
+                        : onlineMinecraftIds.contains(minecraftId) ? "online" : "offline";
+                enrichedFriends.add(new Friend(friend.profile(), status, "", ""));
             }
             enrichedFriends.sort(Comparator.comparingInt(friend ->
                     friend.status().equals("offline") ? 1 : 0));
@@ -379,22 +418,6 @@ final class TidalSocialsClient implements AutoCloseable {
     CompletableFuture<Void> unblockUser(UUID userId) {
         return async(() -> {
             rpc(requireSession(), "unblock_social_user", object("p_user_id", userId.toString()));
-            return null;
-        });
-    }
-
-    CompletableFuture<Void> setPresence(String status, String activity, String details) {
-        if (!Set.of("online", "in_game", "offline").contains(status)) {
-            return CompletableFuture.failedFuture(
-                    new IllegalArgumentException("Unsupported presence status."));
-        }
-        String safeActivity = boundedText(activity, 80);
-        String safeDetails = boundedText(details, 120);
-        return async(() -> {
-            rpc(requireSession(), "set_social_presence", object(
-                    "p_status", status,
-                    "p_activity", safeActivity,
-                    "p_details", safeDetails));
             return null;
         });
     }
@@ -661,10 +684,12 @@ final class TidalSocialsClient implements AutoCloseable {
             String responseBody = response.body() == null ? "" : response.body();
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 String code = errorCode(responseBody, response.statusCode());
+                String requestId = response.headers().firstValue("x-request-id").orElse(null);
                 LOGGER.log(System.Logger.Level.WARNING,
-                        "Supabase request failed: {0} {1}, status={2}, code={3}, durationMs={4}",
-                        method, resource, response.statusCode(), code, elapsedMillis(startedNanos));
-                throw new BackendException(code, response.statusCode());
+                        "Supabase request failed: {0} {1}, status={2}, code={3}, requestId={4}, durationMs={5}",
+                        method, resource, response.statusCode(), code, requestId,
+                        elapsedMillis(startedNanos));
+                throw new BackendException(code, response.statusCode(), requestId);
             }
             if (responseBody.isBlank()) {
                 LOGGER.log(System.Logger.Level.DEBUG,
@@ -719,6 +744,7 @@ final class TidalSocialsClient implements AutoCloseable {
             future.whenComplete((unused, failure) -> {
                 if (failure != null) {
                     Throwable cause = rootCause(failure);
+                    if (cause instanceof CancellationException) return;
                     String code = cause instanceof BackendException backend
                             ? backend.code() : cause.getClass().getSimpleName();
                     LOGGER.log(System.Logger.Level.WARNING,

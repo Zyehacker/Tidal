@@ -129,7 +129,7 @@ final class TidalCefManager {
         try {
             rememberRequestedSize(logicalWidth, logicalHeight, scaleX, scaleY);
         } catch (IOException exception) {
-            failBeforeStart(exception.getMessage());
+            failBeforeStart(TidalUserError.message(exception));
             return false;
         }
         if (state == State.READY) {
@@ -488,15 +488,14 @@ final class TidalCefManager {
                 }
                 return;
             }
-            String message = conciseMessage(exception);
-            LOGGER.error("CEF initialization failed; retaining the native renderer: {}", message,
-                    exception);
-            detail = "CEF unavailable: " + message;
+            LOGGER.error("CEF initialization failed ({}) ; retaining the native renderer.",
+                    exception.getClass().getSimpleName());
+            detail = "Error 5 · Native interface remains available.";
             progress = 0;
             if (appCreated || cefApp != null) {
                 terminal = true;
                 shutdownRuntime(false);
-                detail = "CEF startup failed: " + message;
+                detail = "Error 5 · Native interface remains available.";
             } else {
                 state = State.FAILED;
             }
@@ -504,9 +503,7 @@ final class TidalCefManager {
     }
 
     private static String conciseMessage(Throwable exception) {
-        String message = exception.getMessage();
-        if (message == null || message.isBlank()) message = exception.getClass().getSimpleName();
-        return message.length() > 200 ? message.substring(0, 197) + "..." : message;
+        return TidalUserError.message(exception);
     }
 
     private static void armCefInitializationWatchdog() {
@@ -783,7 +780,7 @@ final class TidalCefManager {
             rememberRequestedSize(logicalWidth, logicalHeight, scaleX, scaleY);
         } catch (IOException exception) {
             boolean wasStarting = state == State.STARTING;
-            detail = exception.getMessage();
+            detail = TidalUserError.message(exception);
             state = State.FAILED;
             if (wasStarting) disableRequested = true;
             if (cefApp != null) {
@@ -824,7 +821,7 @@ final class TidalCefManager {
         try {
             rememberRequestedSize(logicalWidth, logicalHeight, scaleX, scaleY);
         } catch (IOException exception) {
-            failBeforeStart(exception.getMessage());
+            failBeforeStart(TidalUserError.message(exception));
             return;
         }
         if (!visible) beginDisplaySession();

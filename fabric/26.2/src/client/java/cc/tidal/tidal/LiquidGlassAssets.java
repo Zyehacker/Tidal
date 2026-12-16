@@ -499,8 +499,10 @@ final class LiquidGlassAssets {
             if (!file.endsWith("/" + id + ".svg")) {
                 throw new IOException("Tidal module icon does not match ID " + id);
             }
-            registerTidalAsset(loaded, "tidal/" + file.substring(0,
-                    file.length() - 4), file);
+            TidalIcon icon = TidalIcon.byModuleId(id);
+            if (icon == null || TidalIcon.byLegacyName("icons/modules/" + id) != icon) {
+                throw new IOException("Missing Lucide module icon for " + id);
+            }
         }
         if (implementedCount != counts.get("total_implemented_modules").getAsInt()) {
             throw new IOException("Tidal manifest declares "

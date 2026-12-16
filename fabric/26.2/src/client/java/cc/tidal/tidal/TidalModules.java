@@ -47,9 +47,9 @@ public final class TidalModules {
                 "Freelook", "Perspective Toggle", "Auto-jump Toggle",
                 "Sprint Key Customization", "Input Display Settings");
         add(TidalModule.Group.VISUAL, false,
-                "Drop Beam", "Fullbright", "View Bobbing", "Camera Shake", "Hand Animations",
+                "Drop Beam", "Fullbright", "View Bobbing", "Motion Blur", "Camera Shake", "Hand Animations",
                 "Weather Visibility", "Particle Density", "Damage Indicators", "Projectile Trail",
-                "TNT Countdown", "Username Effects");
+                "TNT Countdown");
         add(TidalModule.Group.INVENTORY, false,
                 "Inventory Sorting", "Item Reference", "Recipe Lookup", "Item Usage Lookup",
                 "Shulker Preview", "Container Search", "Durability Warnings", "Potion Reminder",
@@ -81,9 +81,9 @@ public final class TidalModules {
                         "last_death" -> true;
                 default -> false;
             } || switch (id) {
-                case "fullbright", "view_bobbing", "zoom", "toggle_sprint",
+                case "fullbright", "view_bobbing", "motion_blur", "zoom", "toggle_sprint",
                         "toggle_sneak", "ddrop_beam", "damage_indicators", "projectile_trail",
-                        "tnt_countdown", "username_effects" -> true;
+                        "tnt_countdown" -> true;
                 default -> false;
             };
             TidalModule module = new TidalModule(id, name, group, implemented);

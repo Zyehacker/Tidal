@@ -48,8 +48,8 @@ public final class TidalModules {
                 "Sprint Key Customization", "Input Display Settings");
         add(TidalModule.Group.VISUAL, false,
                 "Drop Beam", "Fullbright", "Custom Crosshair", "Crosshair Color", "Crosshair Size",
-                "Crosshair Gap/Thickness", "View Bobbing", "Camera Shake", "Hand Animations",
-                "Weather Visibility", "Particle Density", "Username Effects");
+                "Crosshair Gap/Thickness", "View Bobbing", "Motion Blur", "Camera Shake", "Hand Animations",
+                "Weather Visibility", "Particle Density");
         add(TidalModule.Group.INVENTORY, false,
                 "Inventory Sorting", "Item Reference", "Recipe Lookup", "Item Usage Lookup",
                 "Shulker Preview", "Container Search", "Durability Warnings", "Potion Reminder",
@@ -80,8 +80,8 @@ public final class TidalModules {
                         "compass", "resource_pack_display", "now_playing", "lyrics" -> true;
                 default -> false;
             } || switch (id) {
-                case "fullbright", "view_bobbing", "zoom", "custom_crosshair", "toggle_sprint",
-                        "toggle_sneak", "ddrop_beam", "username_effects" -> true;
+                case "fullbright", "view_bobbing", "motion_blur", "zoom", "custom_crosshair", "toggle_sprint",
+                        "toggle_sneak", "ddrop_beam" -> true;
                 default -> false;
             };
             TidalModule module = new TidalModule(id, name, group, implemented);

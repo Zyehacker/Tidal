@@ -16,6 +16,9 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
@@ -43,7 +46,6 @@ public final class TidalClient implements ClientModInitializer {
     private static TidalSocialsClient onlineFeatures;
     private static CapeBackendBridge capeBridge;
     private static boolean socialWorldActive;
-    private static boolean usernameEffectsActive;
     private static long nextRankRosterRefreshNanos;
     private static boolean viewBobbingWasEnabled;
     private static boolean originalViewBobbing;
@@ -54,6 +56,14 @@ public final class TidalClient implements ClientModInitializer {
         TidalDiscordPresence.start(TidalConfig.discordRichPresence);
         TidalKeybinds.register();
         TidalUiTestRunner.register();
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(LiteralArgumentBuilder
+                        .<FabricClientCommandSource>literal("tidal")
+                        .then(LiteralArgumentBuilder.<FabricClientCommandSource>literal("lyricstest")
+                                .executes(context -> {
+                            TidalLyricsHud.toggleTest();
+                            return 1;
+                        }))));
         if (!CEF_ENABLED) TidalConfig.useCefUi = false;
         Minecraft minecraft = Minecraft.getInstance();
         TidalData.refresh(minecraft);
@@ -75,6 +85,7 @@ public final class TidalClient implements ClientModInitializer {
             TidalDiscordPresence.close();
             TidalNowPlayingHud.close(client);
             TidalLyricsHud.close();
+            TidalMotionBlur.INSTANCE.close();
             restoreVisualOverrides(client);
             TidalSounds.stopAmbient();
             if (capeBridge != null) capeBridge.close();
@@ -121,10 +132,12 @@ public final class TidalClient implements ClientModInitializer {
             if (screenName.equals("ConnectScreen") || screenName.equals("ReceivingLevelScreen")
                     || screenName.equals("LevelLoadingScreen")) {
                 TidalLoadingOverlay overlay =
-                        new TidalLoadingOverlay(scaledWidth, scaledHeight, screen);
-                ScreenEvents.afterExtract(screen).register((currentScreen, graphics, mouseX,
-                                                            mouseY, tickProgress) ->
-                        overlay.extractRenderState(graphics, mouseX, mouseY, tickProgress));
+                        TidalLoadingOverlay.forScreen(screen, scaledWidth, scaledHeight);
+                if (overlay.markRegistered()) {
+                    ScreenEvents.afterExtract(screen).register((currentScreen, graphics,
+                            mouseX, mouseY, tickProgress) -> overlay.extractRenderState(
+                            graphics, mouseX, mouseY, tickProgress));
+                }
             }
             if (TidalWatermark.supports(screenName)) {
                 ScreenEvents.afterExtract(screen).register((currentScreen, graphics, mouseX,
@@ -143,6 +156,10 @@ public final class TidalClient implements ClientModInitializer {
             ScreenKeyboardEvents.allowKeyPress(screen).register((currentScreen, event) -> {
                 if (!openDrawer.matches(event)
                         || currentScreen.getFocused() instanceof EditBox) return true;
+                if (currentScreen instanceof TidalRadialScreen radial) {
+                    radial.cancelFromToggle();
+                    return false;
+                }
                 if (currentScreen instanceof TidalScreen) return true;
                 client.gui.setScreen(new TidalRadialScreen(currentScreen));
                 return false;
@@ -161,7 +178,6 @@ public final class TidalClient implements ClientModInitializer {
             TidalDiscordPresence.update(client);
             TidalNowPlayingHud.tick(client);
             TidalLyricsHud.tick();
-            updateSocialPresence(client);
             TidalKeybinds.tick(client);
             TidalModManager.tick();
             TidalDropBeamRenderer.tick(client);
@@ -208,7 +224,6 @@ public final class TidalClient implements ClientModInitializer {
     }
 
     private static void openTidal(Minecraft client, Screen previousScreen) {
-        TidalSounds.playOpen();
         client.gui.setScreen(new TidalScreen(previousScreen));
     }
 
@@ -266,31 +281,6 @@ public final class TidalClient implements ClientModInitializer {
         if (aquaIntegration != null) aquaIntegration.signOutLocally();
     }
 
-    private static String publishedPresenceStatus = "";
-    private static java.util.UUID publishedPresenceUser;
-    private static long nextPresenceUpdateNanos;
-
-    private static void updateSocialPresence(Minecraft client) {
-        if (onlineFeatures == null || aquaIntegration == null) return;
-        TidalAquaIntegration.SupabaseSession session = aquaIntegration.supabaseSession();
-        if (session == null || session.userId() == null) {
-            publishedPresenceStatus = "";
-            publishedPresenceUser = null;
-            nextPresenceUpdateNanos = 0;
-            return;
-        }
-        String status = client.level == null ? "online" : "in_game";
-        long now = System.nanoTime();
-        if (status.equals(publishedPresenceStatus)
-                && session.userId().equals(publishedPresenceUser)
-                && now < nextPresenceUpdateNanos) return;
-        publishedPresenceStatus = status;
-        publishedPresenceUser = session.userId();
-        nextPresenceUpdateNanos = now + java.util.concurrent.TimeUnit.SECONDS.toNanos(60);
-        onlineFeatures.setPresence(status, "Playing Tidal",
-                status.equals("in_game") ? "In a world" : "");
-    }
-
     static void refreshAquaIntegration() {
         if (aquaIntegration != null) aquaIntegration.refresh();
     }
@@ -329,10 +319,6 @@ public final class TidalClient implements ClientModInitializer {
         return socialClient == null ? null : socialClient.rank(playerId);
     }
 
-    static TidalSupabaseClient.NameEffect nameEffect(java.util.UUID playerId) {
-        return socialClient == null ? null : socialClient.nameEffect(playerId);
-    }
-
     public static boolean isTidalPlayer(java.util.UUID playerId) {
         if (playerId == null) return false;
         Minecraft client = Minecraft.getInstance();
@@ -343,13 +329,6 @@ public final class TidalClient implements ClientModInitializer {
     private static void updateSocialPlayers(Minecraft client) {
         if (socialClient == null) return;
         socialClient.setRankDisplayEnabled(true);
-        TidalModule usernameEffects = TidalModules.byId("username_effects");
-        boolean effectsEnabled = usernameEffects != null && usernameEffects.enabled;
-        if (usernameEffectsActive != effectsEnabled) {
-            usernameEffectsActive = effectsEnabled;
-            nextRankRosterRefreshNanos = 0;
-        }
-        socialClient.setNameEffectsEnabled(effectsEnabled);
         if (client.player == null || client.getConnection() == null) {
             if (socialWorldActive) socialClient.clearRankCache();
             socialWorldActive = false;

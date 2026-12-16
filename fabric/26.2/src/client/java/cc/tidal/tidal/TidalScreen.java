@@ -201,10 +201,13 @@ public final class TidalScreen extends Screen {
     private String footerPageLabel = "";
     private boolean capturingKey;
     private boolean inspectorOpen;
+    private boolean inspectorSettingsOpen;
+    private int inspectorSettingsScroll;
     private Screen returnScreen;
     private int page;
     private int pageCount = 1;
     private TidalModule bindingTarget;
+    private TidalSetting bindingSetting;
     private int menuX;
     private int menuY;
     private int menuWidth;
@@ -382,6 +385,17 @@ public final class TidalScreen extends Screen {
         modRowsPerPage = Math.max(1, (gridHeight - MODS_HERO_HEIGHT - 12 + 8) / 84);
     }
 
+    private String searchHint() {
+        return switch (tab) {
+            case HUD, MODULES -> "Search modules";
+            case MODS -> "Search mods";
+            case FRAMEGEN -> "Search FrameGen";
+            case SOCIALS -> "Search Socials";
+            case COSMETICS -> "Search cosmetics";
+            case SETTINGS -> "Search settings";
+        };
+    }
+
     private void createHeaderWidgets() {
         int headerY = menuY + HEADER_TOP;
         int closeX = menuX + menuWidth - HEADER_RIGHT_INSET - CLOSE_BUTTON_SIZE;
@@ -390,11 +404,13 @@ public final class TidalScreen extends Screen {
                 - HEADER_GAP * 2 - GRID_INSET);
         if (searchWidth >= SEARCH_MIN_WIDTH) {
             int searchX = closeX - searchWidth - HEADER_GAP;
-            search = addRenderableWidget(new TidalUi.SearchField(font, searchX, headerY,
-                    searchWidth, HEADER_HEIGHT, Component.literal("Search everything"),
+            int searchHeight = 28;
+            search = addRenderableWidget(new TidalUi.SearchField(font, searchX,
+                    headerY + (HEADER_HEIGHT - searchHeight) / 2, searchWidth, searchHeight,
+                    Component.literal(searchHint()),
                     searchWidth >= 112));
             search.setValue(searchValue);
-            search.setHint(Component.literal("Search anything..."));
+            search.setHint(Component.literal(searchHint()));
             search.setResponder(value -> {
                 searchValue = value;
                 if (tab == Tab.SETTINGS && !value.isBlank()) {
@@ -422,13 +438,15 @@ public final class TidalScreen extends Screen {
     }
 
     private void createSidebarWidgets() {
-        int startY = menuY + (menuHeight < 280 ? 46 : 66);
+        boolean compact = menuHeight < 260;
+        int startY = menuY + (compact ? 40 : menuHeight < 280 ? 46 : 66);
         int navCount = 7;
-        int chipHeight = menuHeight < 260 ? 29 : 33;
+        int chipHeight = compact ? 16 : 33;
         int chipY = footerY - chipHeight - 3;
         int available = Math.max(0, chipY - 4 - startY);
-        int pitch = Math.max(18, Math.min(44, available / navCount));
-        int itemHeight = Math.max(18, pitch - 2);
+        int minPitch = compact ? 10 : 18;
+        int pitch = Math.max(minPitch, Math.min(44, available / navCount));
+        int itemHeight = compact ? pitch : Math.max(18, pitch - 2);
         int y = startY;
         addMainNavigationButton("Edit HUD", () ->
                 minecraft.gui.setScreen(new TidalHudEditorScreen(this)), false, y, itemHeight);
@@ -461,7 +479,7 @@ public final class TidalScreen extends Screen {
             List<ModuleFilter> filters = new java.util.ArrayList<>();
             for (ModuleFilter filter : ModuleFilter.values()) {
                 if (filter != ModuleFilter.ALL && TidalModules.all().stream()
-                        .noneMatch(module -> module.implemented && !module.hidden
+                        .noneMatch(module -> module.implemented
                                 && matchesFilter(module, filter))) continue;
                 filters.add(filter);
             }
@@ -497,6 +515,7 @@ public final class TidalScreen extends Screen {
                 });
             }
         }
+
     }
 
     private int addContextButton(String label, int x, int y, boolean selected,
@@ -554,7 +573,6 @@ public final class TidalScreen extends Screen {
         searchValue = search == null ? searchValue : search.getValue();
         tab = target;
         tabTransition = new TidalMotion.Spring(0.0f);
-        TidalSounds.playClick("tab/" + target.name());
         page = 0;
         if (target == Tab.FRAMEGEN) frameGenScrollOffset = 0;
         selected = null;
@@ -786,7 +804,6 @@ public final class TidalScreen extends Screen {
                 "Interface sounds", null, TidalConfig.uiSoundsEnabled, () -> {
                     TidalConfig.uiSoundsEnabled = !TidalConfig.uiSoundsEnabled;
                     TidalConfig.save();
-                    TidalSounds.playToggle(TidalConfig.uiSoundsEnabled);
                 }), SettingsSection.AUDIO);
         addSettingsControl(new TidalUi.Segmented(x, gridY + 98, width, 54,
                 "UI sound volume", null, List.of("Off", "30", "50", "70", "100"),
@@ -794,9 +811,24 @@ public final class TidalScreen extends Screen {
                 index -> {
                     TidalConfig.uiSoundVolume = SOUND_VOLUMES[index];
                     TidalConfig.save();
-                    TidalSounds.playClick("volume-preview");
                 }), SettingsSection.AUDIO);
         addSettingsControl(new TidalUi.CheckOption(x, gridY + 160, width, 28,
+                "Notification sounds", null, TidalConfig.notificationSoundsEnabled, () -> {
+                    TidalConfig.notificationSoundsEnabled = !TidalConfig.notificationSoundsEnabled;
+                    TidalConfig.save();
+                    if (!TidalConfig.notificationSoundsEnabled) TidalSounds.stopNotification();
+                }), SettingsSection.AUDIO);
+        addSettingsControl(new TidalUi.Segmented(x, gridY + 196, width, 54,
+                "Notification volume", null, List.of("Off", "30", "50", "70", "100"),
+                () -> soundVolumeIndex(TidalConfig.notificationSoundVolume),
+                index -> {
+                    TidalConfig.notificationSoundVolume = SOUND_VOLUMES[index];
+                    TidalConfig.save();
+                    if (TidalConfig.notificationSoundVolume == 0) {
+                        TidalSounds.stopNotification();
+                    }
+                }), SettingsSection.AUDIO);
+        addSettingsControl(new TidalUi.CheckOption(x, gridY + 258, width, 28,
                 "Ambient music", null, TidalConfig.ambientEnabled, () -> {
                     TidalConfig.ambientEnabled = !TidalConfig.ambientEnabled;
                     TidalConfig.save();
@@ -806,7 +838,7 @@ public final class TidalScreen extends Screen {
                         TidalSounds.stopAmbient();
                     }
                 }), SettingsSection.AUDIO);
-        addSettingsControl(new TidalUi.Segmented(x, gridY + 196, width, 54,
+        addSettingsControl(new TidalUi.Segmented(x, gridY + 294, width, 54,
                 "Ambient volume", null, List.of("Off", "15", "30", "50", "100"),
                 () -> soundVolumeIndex(TidalConfig.ambientVolume),
                 index -> {
@@ -1137,7 +1169,7 @@ public final class TidalScreen extends Screen {
                 || (tab == Tab.HUD && hudSection == HudSection.ELEMENTS);
         if (gridTab) {
             for (TidalModule module : TidalModules.all()) {
-                if (!module.implemented || module.hidden) continue;
+                if (!module.implemented) continue;
                 if (!moduleSearch) {
                     if (tab == Tab.HUD) {
                         if (module.group != TidalModule.Group.HUD) continue;
@@ -1208,7 +1240,9 @@ public final class TidalScreen extends Screen {
         };
         String searchable = (module.name + " " + module.description + " "
                 + module.id.replace('_', ' ') + " " + TidalUi.displayName(module.group)
-                + " " + aliases).toLowerCase(Locale.ROOT);
+                + " " + aliases + " " + module.settings.stream()
+                .map(setting -> setting.label + " " + setting.id.replace('_', ' '))
+                .collect(java.util.stream.Collectors.joining(" "))).toLowerCase(Locale.ROOT);
         for (String token : query.split("\\s+")) {
             if (!searchable.contains(token)) return false;
         }
@@ -1525,6 +1559,8 @@ public final class TidalScreen extends Screen {
         selected = module;
         selectedForRender = module;
         inspectorOpen = true;
+        inspectorSettingsOpen = false;
+        inspectorSettingsScroll = 0;
         capturingKey = false;
         updateInspectorLayout();
         updateVisibleWidgets();
@@ -1536,6 +1572,27 @@ public final class TidalScreen extends Screen {
         if (module.enabled) TidalHud.placeInAvailableSpace(module);
         TidalConfig.save();
         updateVisibleWidgets();
+    }
+
+    private void updateModuleSetting(TidalModule module, TidalSetting setting, Object value) {
+        if (!setting.set(value)) return;
+        if (setting.type == TidalSetting.Type.KEYBIND) {
+            TidalKeybinds.setKeyCode(module, (Integer) setting.value());
+        } else {
+            TidalHud.settingsChanged(module);
+            TidalConfig.save();
+        }
+        updateInspectorLayout();
+    }
+
+    private void resetModuleSettings(TidalModule module) {
+        for (TidalSetting setting : module.settings) {
+            if (setting.type != TidalSetting.Type.KEYBIND) setting.reset();
+        }
+        TidalKeybinds.setKeyCode(module, TidalKeybinds.defaultKeyCode(module));
+        TidalHud.settingsChanged(module);
+        TidalConfig.save();
+        updateInspectorLayout();
     }
 
     private void updateInspectorLayout() {
@@ -1552,7 +1609,9 @@ public final class TidalScreen extends Screen {
                 menuWidth - GRID_INSET * 2));
         int descriptionLines = selected == null ? 1 : TidalUi.wrapText(font,
                 selected.description, inspectorWidth - INSPECTOR_INSET * 2).size();
-        int desiredHeight = selected != null && selected.implemented
+        int desiredHeight = inspectorSettingsOpen && selected != null
+                ? 78 + selected.settings.size() * 25
+                : selected != null && selected.implemented
                 ? selected.id.equals("armor_status") || selected.id.equals("armor_durability")
                 ? 330
                 : selected.id.equals("armor_durability_warning") ? 168
@@ -1579,7 +1638,8 @@ public final class TidalScreen extends Screen {
                 Math.min(x, menuX + menuWidth - inspectorWidth - INSPECTOR_INSET));
         y = Math.max(gridY, Math.min(y, footerY - inspectorHeight - 4));
         inspector.setContext(selected, inspectorOpen, x, y, inspectorWidth, inspectorHeight);
-        layoutModulePreferenceControls(selected, inspectorOpen, x, y, inspectorWidth);
+        layoutModulePreferenceControls(selected, inspectorOpen && !inspectorSettingsOpen,
+                x, y, inspectorWidth);
     }
 
     private void layoutModulePreferenceControls(TidalModule module, boolean open,
@@ -1650,6 +1710,8 @@ public final class TidalScreen extends Screen {
         if (inspector != null) {
             inspector.setContext(selected, false, inspector.getX(), inspector.getY(),
                     inspector.getWidth(), inspector.getHeight());
+            inspectorSettingsOpen = false;
+            bindingSetting = null;
             layoutModulePreferenceControls(selected, false, inspector.getX(), inspector.getY(),
                     inspector.getWidth());
         }
@@ -1672,6 +1734,9 @@ public final class TidalScreen extends Screen {
         float frameProgress = progress * tabProgress;
         TidalUi.setFrameAlpha(frameProgress);
         TidalUi.setHoverSuppressed(inspectorOpen);
+        if (!GlassRenderer.nativeMaterialsAvailable()) {
+            TidalUi.drawMainWallpaperFallback(graphics, width, height);
+        }
         TidalUi.drawBackdropDim(graphics, width, height,
                 Math.round(TidalTheme.Glass.BACKDROP_DIM_ALPHA * frameProgress));
         var pose = graphics.pose();
@@ -1752,7 +1817,8 @@ public final class TidalScreen extends Screen {
             for (TidalUi.ModuleRow card : moduleCards) {
                 if (card.visible && card.isMouseOver(mouseX, mouseY)) {
                     TidalUi.drawTooltip(graphics, font, card.getModule().description,
-                            card.getX(), card.getY(), card.getWidth(), card.getHeight());
+                            card.getX(), card.getY(), card.getWidth(), card.getHeight(),
+                            card.getY() <= gridY + ROW_PITCH);
                     break;
                 }
             }
@@ -1983,6 +2049,17 @@ public final class TidalScreen extends Screen {
             int dotSize = 6;
             int dotX = getRight() - dotSize - 6;
             int textWidth = Math.max(1, dotX - textX - 6);
+            if (getHeight() < 24) {
+                int compactHeadSize = Math.min(12, getHeight() - 4);
+                int compactHeadX = getX() + 4;
+                int compactHeadY = getY() + (getHeight() - compactHeadSize) / 2;
+                drawRoundedSkinHead(graphics, texture, compactHeadX, compactHeadY,
+                        compactHeadSize);
+                TidalUi.roundedRect(graphics, getRight() - 10,
+                        getY() + (getHeight() - dotSize) / 2, dotSize, dotSize, 0,
+                        dotColor, dotSize / 2);
+                return;
+            }
             TidalUi.label(graphics, font, TidalUi.fitText(font, name, textWidth),
                     textX, getY() + 4, TidalUi.PRIMARY);
             TidalUi.label(graphics, font,
@@ -2081,7 +2158,12 @@ public final class TidalScreen extends Screen {
         if (closingAt != 0) return true;
         if (event.key() == 256) {
             if (capturingKey) {
-                TidalKeybinds.setKeyCode(bindingTarget == null ? selected : bindingTarget, 0);
+                if (bindingSetting != null && selected != null) {
+                    updateModuleSetting(selected, bindingSetting, 0);
+                    bindingSetting = null;
+                } else {
+                    TidalKeybinds.setKeyCode(bindingTarget == null ? selected : bindingTarget, 0);
+                }
                 capturingKey = false;
                 bindingTarget = null;
                 refreshContent();
@@ -2101,7 +2183,12 @@ public final class TidalScreen extends Screen {
         }
         if (capturingKey && (bindingTarget != null || selected != null)) {
             TidalModule target = bindingTarget != null ? bindingTarget : selected;
-            TidalKeybinds.setKeyCode(target, event.key());
+            if (bindingSetting != null) {
+                updateModuleSetting(target, bindingSetting, event.key());
+                bindingSetting = null;
+            } else {
+                TidalKeybinds.setKeyCode(target, event.key());
+            }
             capturingKey = false;
             bindingTarget = null;
             refreshContent();
@@ -2129,6 +2216,12 @@ public final class TidalScreen extends Screen {
                 && cosmeticsPage.mouseScrolled(mouseX, mouseY, horizontalAmount,
                 verticalAmount)) return true;
         if (closingAt == 0 && inspectorOpen && inspector.isMouseOver(mouseX, mouseY)) {
+            if (inspectorSettingsOpen && selected != null) {
+                int visibleHeight = Math.max(0, inspector.getHeight() - 78);
+                inspectorSettingsScroll = Math.max(0, Math.min(
+                        inspectorSettingsScroll + (verticalAmount < 0 ? 50 : -50),
+                        Math.max(0, selected.settings.size() * 25 - visibleHeight)));
+            }
             return true;
         }
         if (closingAt == 0 && tab == Tab.SETTINGS
@@ -2168,7 +2261,12 @@ public final class TidalScreen extends Screen {
                 && cosmeticsPage.mouseClicked(event, doubleClick)) return true;
         if (capturingKey) {
             TidalModule target = bindingTarget != null ? bindingTarget : selected;
-            if (target != null) TidalKeybinds.setKeyCode(target, -(event.button() + 1));
+            if (target != null && bindingSetting != null) {
+                updateModuleSetting(target, bindingSetting, -(event.button() + 1));
+                bindingSetting = null;
+            } else if (target != null) {
+                TidalKeybinds.setKeyCode(target, -(event.button() + 1));
+            }
             capturingKey = false;
             bindingTarget = null;
             refreshContent();
@@ -2275,7 +2373,7 @@ public final class TidalScreen extends Screen {
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
                                                 int mouseY, float delta) {
             graphics.nextStratum();
-            graphics.fill(menuX, menuY, menuX + menuWidth, menuY + menuHeight, 0x55000000);
+            graphics.fill(menuX, menuY, menuX + menuWidth, menuY + menuHeight, 0x88000000);
             float target = requestedOpen ? 1.0f : 0.0f;
             progress = spring.step(target, TidalTheme.Motion.PANEL_STIFFNESS,
                     TidalTheme.Motion.SPRING_DAMPING);
@@ -2286,8 +2384,6 @@ public final class TidalScreen extends Screen {
             }
             int slide = Math.round((1.0f - progress) * 8.0f);
             int renderX = getX() + slide;
-            TidalUi.panel(graphics, renderX, getY(), getWidth(), getHeight(),
-                    TidalTheme.ELEVATED, TidalTheme.Radius.PANEL);
             TidalUi.drawAsset(graphics, "tidal/ui/polyglass_module_card",
                     renderX, getY(), getWidth(), getHeight());
             if (isFocused()) {
@@ -2309,17 +2405,19 @@ public final class TidalScreen extends Screen {
             int x = renderX + INSPECTOR_INSET;
             int y = getY() + 9;
             String title = TidalUi.fitText(font, module.name,
-                    getWidth() - INSPECTOR_INSET * 2 - 86);
+                    getWidth() - INSPECTOR_INSET * 2 - 112);
             TidalUi.strongLabel(graphics, font, title, x, y, TidalUi.PRIMARY);
             int closeX = renderX + getWidth() - 30;
             int closeY = getY() + 4;
-            int favoriteX = closeX - 26;
-            int hiddenX = favoriteX - 26;
+            int settingsX = closeX - 26;
+            int favoriteX = settingsX - 26;
+            if (!module.settings.isEmpty()) {
+                drawInspectorAction(graphics, settingsX, closeY,
+                        inspectorSettingsOpen ? "back" : "settings",
+                        inspectorSettingsOpen, mouseX, mouseY);
+            }
             drawInspectorAction(graphics, favoriteX, closeY,
                     module.favorite ? "success" : "select", module.favorite,
-                    mouseX, mouseY);
-            drawInspectorAction(graphics, hiddenX, closeY,
-                    module.hidden ? "hidden" : "visibility", module.hidden,
                     mouseX, mouseY);
             boolean closeHovered = mouseX >= closeX && mouseX < closeX + 24
                     && mouseY >= closeY && mouseY < closeY + 24;
@@ -2328,6 +2426,10 @@ public final class TidalScreen extends Screen {
                     closeX, closeY, 24, 24);
             TidalUi.drawIcon(graphics, "close", closeX + 4, closeY + 4,
                     closeHovered ? TidalUi.PRIMARY : TidalUi.SECONDARY);
+            if (inspectorSettingsOpen) {
+                drawSettings(graphics, x, mouseX, mouseY);
+                return;
+            }
             TidalUi.label(graphics, font, TidalUi.displayName(module.group), x, y + 17,
                     TidalUi.SECONDARY);
             int descriptionLines = TidalUi.wrappedLabel(graphics, font, module.description,
@@ -2349,6 +2451,7 @@ public final class TidalScreen extends Screen {
             if (statusIcon != null) {
                 TidalUi.drawIcon(graphics, statusIcon, x, statusY - 2, statusColor);
             }
+
             if (statusIcon != null) {
                 TidalUi.label(graphics, font,
                         TidalUi.fitText(font, status, getWidth() - INSPECTOR_INSET * 2 - 19),
@@ -2370,6 +2473,47 @@ public final class TidalScreen extends Screen {
             drawControl(graphics, x, controlY, getWidth() - INSPECTOR_INSET * 2, 27,
                     TidalUi.fitText(font, keybindLabel, controlWidth - 34),
                     keyControlHovered, capturingKey);
+        }
+
+        private void drawSettings(GuiGraphicsExtractor graphics, int x, int mouseX, int mouseY) {
+            TidalUi.label(graphics, font, "Configure " + module.name, x, getY() + 28,
+                    TidalUi.SECONDARY);
+            if (module.serverRestricted) {
+                TidalUi.label(graphics, font, TidalConfig.serverSafeMode
+                        ? "Restricted · Server Safe Mode applies"
+                        : "Server-restricted feature", x, getY() + 39, TidalUi.WARNING);
+            }
+            int rowsTop = getY() + 52;
+            int rowsBottom = getBottom() - 34;
+            for (int i = 0; i < module.settings.size(); i++) {
+                TidalSetting setting = module.settings.get(i);
+                int rowY = rowsTop + i * 25 - inspectorSettingsScroll;
+                if (rowY < rowsTop - 25 || rowY + 22 > rowsBottom) continue;
+                boolean hovered = mouseX >= x && mouseX < getRight() - INSPECTOR_INSET
+                        && mouseY >= rowY && mouseY < rowY + 22;
+                TidalUi.drawAsset(graphics, hovered ? "buttons/button-secondary-hover"
+                                : "buttons/button-secondary-normal",
+                        x, rowY, getWidth() - INSPECTOR_INSET * 2, 22);
+                String label = TidalUi.fitText(font, setting.label,
+                        getWidth() / 2 - INSPECTOR_INSET - 12);
+                TidalUi.label(graphics, font, label, x + 7, rowY + 7, TidalUi.SECONDARY);
+                String value = capturingKey && bindingSetting == setting
+                        ? "Press key · Esc clears" : setting.displayValue();
+                TidalUi.label(graphics, font,
+                        TidalUi.fitText(font, value, getWidth() / 2 - INSPECTOR_INSET - 12),
+                        x + getWidth() / 2, rowY + 7,
+                        capturingKey && bindingSetting == setting
+                                ? TidalUi.ACCENT : TidalUi.PRIMARY);
+            }
+            int resetY = getBottom() - 28;
+            boolean resetHovered = mouseX >= x && mouseX < getRight() - INSPECTOR_INSET
+                    && mouseY >= resetY && mouseY < resetY + 22;
+            TidalUi.drawAsset(graphics, resetHovered ? "buttons/button-secondary-hover"
+                            : "buttons/button-secondary-normal",
+                    x, resetY, getWidth() - INSPECTOR_INSET * 2, 22);
+            TidalUi.centeredLabel(graphics, font, "Reset module settings",
+                    x + (getWidth() - INSPECTOR_INSET * 2) / 2, resetY + 6,
+                    TidalUi.SECONDARY);
         }
 
         private void drawControl(GuiGraphicsExtractor graphics, int x, int y, int width,
@@ -2408,18 +2552,51 @@ public final class TidalScreen extends Screen {
                 closeAction.run();
                 return;
             }
+            if (!module.settings.isEmpty() && event.y() >= getY() + 4
+                    && event.y() < getY() + 26
+                    && event.x() >= getRight() - 56 && event.x() < getRight() - 34) {
+                inspectorSettingsOpen = !inspectorSettingsOpen;
+                inspectorSettingsScroll = 0;
+                capturingKey = false;
+                bindingSetting = null;
+                updateInspectorLayout();
+                return;
+            }
+            if (inspectorSettingsOpen) {
+                int resetY = getBottom() - 28;
+                if (event.y() >= resetY && event.y() < resetY + 22
+                        && event.x() >= getX() + INSPECTOR_INSET
+                        && event.x() < getRight() - INSPECTOR_INSET) {
+                    resetModuleSettings(module);
+                    return;
+                }
+                int rowsTop = getY() + 52;
+                int rowsBottom = getBottom() - 34;
+                if (event.y() >= rowsTop && event.y() < rowsBottom) {
+                    int index = ((int) event.y() - rowsTop + inspectorSettingsScroll) / 25;
+                    if (index >= 0 && index < module.settings.size()) {
+                        TidalSetting setting = module.settings.get(index);
+                        if (setting.type == TidalSetting.Type.KEYBIND) {
+                            bindingSetting = setting;
+                            bindingTarget = module;
+                            capturingKey = true;
+                        } else {
+                            Object value = setting.type == TidalSetting.Type.COLOR
+                                    && event.button() == 1
+                                    ? setting.adjustedAlpha(-1)
+                                    : setting.type == TidalSetting.Type.COLOR
+                                    && event.button() == 2 ? setting.adjustedAlpha(1)
+                                    : setting.adjusted(event.button() == 1 ? -1 : 1);
+                            updateModuleSetting(module, setting, value);
+                        }
+                    }
+                }
+                return;
+            }
             if (event.y() >= getY() + 4 && event.y() < getY() + 26
                     && event.x() >= getRight() - 82 && event.x() < getRight() - 60) {
                 module.favorite = !module.favorite;
                 TidalConfig.save();
-                refreshContent();
-                return;
-            }
-            if (event.y() >= getY() + 4 && event.y() < getY() + 26
-                    && event.x() >= getRight() - 108 && event.x() < getRight() - 86) {
-                module.hidden = !module.hidden;
-                TidalConfig.save();
-                closeInspector();
                 refreshContent();
                 return;
             }

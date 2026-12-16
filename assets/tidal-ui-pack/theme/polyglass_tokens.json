@@ -1,23 +1,28 @@
 {
-  "theme": "OneClient PolyGlass Dark (Clean Surfaces v4)",
+  "theme": "Tidal Dusk PolyGlass",
   "colors": {
-    "window_bg": "#11141C",
-    "window_bg_translucent": "rgba(17, 20, 28, 0.88)",
-    "sidebar_bg": "#0B0D12",
-    "sidebar_bg_translucent": "rgba(11, 13, 18, 0.94)",
-    "card_bg": "#181B24",
-    "card_bg_hover": "#1E222E",
-    "control_bg": "#232836",
-    "border_hairline": "rgba(255, 255, 255, 0.08)",
-    "border_top_highlight": "rgba(255, 255, 255, 0.14)",
-    "accent": "#2B52FB",
-    "accent_hover": "#3B60FF",
-    "accent_pressed": "#2243D6",
-    "text_primary": "#F3F5F9",
-    "text_secondary": "#8D95A5",
-    "text_muted": "#596070",
-    "toggle_off": "#2C3140",
-    "toggle_on": "#2B52FB"
+    "window_bg": "#121119",
+    "window_bg_translucent": "rgba(18, 17, 25, 0.88)",
+    "sidebar_bg": "#0C0B12",
+    "sidebar_bg_translucent": "rgba(12, 11, 18, 0.94)",
+    "card_bg": "#1A1823",
+    "card_bg_hover": "#242130",
+    "control_bg": "#252330",
+    "border_hairline": "rgba(225, 217, 238, 0.10)",
+    "border_top_highlight": "rgba(245, 242, 248, 0.14)",
+    "accent": "#B2A9D9",
+    "accent_hover": "#C6BFE8",
+    "accent_pressed": "#9B91C4",
+    "text_primary": "#F5F2F8",
+    "text_secondary": "#E1DCE8",
+    "text_muted": "#D9D3E0",
+    "toggle_off": "#383445",
+    "toggle_on": "#B2A9D9",
+    "accent_secondary": "#C8B2D0",
+    "accent_focus": "#D9D2EC",
+    "success": "#91C4A8",
+    "warning": "#E1C27D",
+    "error": "#E196A0"
   },
   "radii": {
     "window": 14,
@@ -25,5 +30,13 @@
     "button": 8,
     "pill": 6,
     "toggle": 999
+  },
+  "glass": {
+    "window_opacity": 0.64,
+    "panel_opacity": 0.62,
+    "control_opacity": 0.54,
+    "blur_radius_1080p": 8,
+    "blur_levels": 5,
+    "fallback": "tinted translucent surface"
   }
 }

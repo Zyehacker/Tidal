@@ -15,9 +15,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.FontDescription;
 
 final class TidalTheme {
-    static final int DEFAULT_ACCENT = 0xFF2B52FB;
-    static final int DEFAULT_ACCENT_HOVER = 0xFF3B60FF;
-    static final int DEFAULT_ACCENT_PRESSED = 0xFF2243D6;
+    static final int DEFAULT_ACCENT = 0xFFB2A9D9;
+    static final int DEFAULT_ACCENT_HOVER = 0xFFC6BFE8;
+    static final int DEFAULT_ACCENT_PRESSED = 0xFF9B91C4;
+    static final int LIGHT_ACCENT = 0xFF786D9E;
+    static final int SECONDARY_ACCENT = 0xFFC8B2D0;
 
     static final class Spacing {
         static final int XS = 4;
@@ -71,23 +73,26 @@ final class TidalTheme {
     }
 
     // Theme values and GUI texture tint colors use Minecraft's ARGB integer format.
-    static int BACKGROUND = 0xE011141C;
-    static int SURFACE = 0xF00B0D12;
-    static int ELEVATED = 0xFF181B24;
-    static int INTERACTIVE = 0xFF232836;
-    static int HOVER = 0xFF1E222E;
-    static int PRIMARY = 0xF2FFFFFF;
-    static int SECONDARY = 0xA6FFFFFF;
-    static int MUTED = 0x80FFFFFF;
-    static int DISABLED = 0xFF596070;
-    static int BORDER = 0x14FFFFFF;
-    static int BORDER_ELEVATED = 0x24FFFFFF;
+    static int BACKGROUND = 0xE0121119;
+    static int SURFACE = 0xF0100E17;
+    static int ELEVATED = 0xFF1A1823;
+    static int INTERACTIVE = 0xFF262331;
+    static int HOVER = 0xFF302C3A;
+    static int PRIMARY = 0xFFF5F2F8;
+    static int SECONDARY = 0xFFE1DCE8;
+    static int MUTED = 0xFFD9D3E0;
+    static int DISABLED = 0xFF898392;
+    static int BORDER = 0x72E1D9EE;
+    static int BORDER_ELEVATED = 0xFFFFFFFF;
     static int ACCENT = DEFAULT_ACCENT;
     static int ACCENT_HOVER = DEFAULT_ACCENT_HOVER;
     static int ACCENT_PRESSED = DEFAULT_ACCENT_PRESSED;
-    static final int SUCCESS = 0xFF22C55E;
-    static final int WARNING = 0xFFF59E0B;
-    static final int ERROR = 0xFFEF4444;
+    static int ACCENT_FOCUS = DEFAULT_ACCENT_HOVER;
+    static int ACCENT_BORDER = 0x80B2A9D9;
+    static int ACCENT_SURFACE = 0x21B2A9D9;
+    static final int SUCCESS = 0xFF91C4A8;
+    static final int WARNING = 0xFFE1C27D;
+    static final int ERROR = 0xFFE196A0;
     static boolean light;
     static final Identifier FONT = Identifier.fromNamespaceAndPath("tidal", "ui");
     static final FontDescription FONT_DESCRIPTION = new FontDescription.Resource(FONT);
@@ -96,22 +101,25 @@ final class TidalTheme {
 
     static void apply(boolean useLight, int accent) {
         light = useLight;
-        BACKGROUND = useLight ? 0xFFF2F5F9 : 0xE011141C;
-        SURFACE = useLight ? 0xFFFFFFFF : 0xF00B0D12;
-        ELEVATED = useLight ? 0xFFF8FAFC : 0xFF181B24;
-        INTERACTIVE = useLight ? 0xFFE9EEF5 : 0xFF232836;
-        HOVER = useLight ? 0xFFDEE6F0 : 0xFF1E222E;
-        PRIMARY = useLight ? 0xFF17202D : 0xF2FFFFFF;
-        SECONDARY = useLight ? 0xFF465466 : 0xA6FFFFFF;
-        MUTED = useLight ? 0xFF657387 : 0x80FFFFFF;
-        DISABLED = useLight ? 0xFF9AA5B4 : 0xFF5C6373;
-        BORDER = useLight ? 0xFFD5DDE8 : 0x14FFFFFF;
-        BORDER_ELEVATED = useLight ? 0xFFB8C4D3 : 0x24FFFFFF;
-        ACCENT = useLight && accent == DEFAULT_ACCENT ? 0xFF3478D4 : accent;
+        BACKGROUND = useLight ? 0xFFF4F1F7 : 0xE0121119;
+        SURFACE = useLight ? 0xFFFFFFFF : 0xF0100E17;
+        ELEVATED = useLight ? 0xFFFCFAFD : 0xFF1A1823;
+        INTERACTIVE = useLight ? 0xFFECE8F1 : 0xFF262331;
+        HOVER = useLight ? 0xFFE4DFEA : 0xFF302C3A;
+        PRIMARY = useLight ? 0xFF272230 : 0xFFF5F2F8;
+        SECONDARY = useLight ? 0xFF37323F : 0xFFE1DCE8;
+        MUTED = useLight ? 0xFF46404F : 0xFFD9D3E0;
+        DISABLED = useLight ? 0xFF8A8494 : 0xFF898392;
+        BORDER = useLight ? 0xFFCEC7D8 : 0x72E1D9EE;
+        BORDER_ELEVATED = useLight ? 0xFF354254 : 0xFFFFFFFF;
+        ACCENT = useLight && accent == DEFAULT_ACCENT ? LIGHT_ACCENT : accent;
         ACCENT_HOVER = ACCENT == DEFAULT_ACCENT ? DEFAULT_ACCENT_HOVER
                 : mix(ACCENT, 0xFFFFFFFF, useLight ? 0.12f : 0.16f);
         ACCENT_PRESSED = ACCENT == DEFAULT_ACCENT ? DEFAULT_ACCENT_PRESSED
                 : mix(ACCENT, 0xFF000000, 0.12f);
+        ACCENT_FOCUS = mix(ACCENT, 0xFFFFFFFF, useLight ? 0.08f : 0.18f);
+        ACCENT_BORDER = withAlpha(ACCENT, useLight ? 0.58f : 0.50f);
+        ACCENT_SURFACE = withAlpha(ACCENT, useLight ? 0.10f : 0.13f);
         TidalUi.applyThemePalette();
     }
 
@@ -122,5 +130,10 @@ final class TidalTheme {
                 + ((second >>> 8) & 255) * amount);
         int blue = Math.round((first & 255) * (1 - amount) + (second & 255) * amount);
         return 0xFF000000 | red << 16 | green << 8 | blue;
+    }
+
+    private static int withAlpha(int color, float opacity) {
+        int alpha = Math.round(Math.max(0.0f, Math.min(1.0f, opacity)) * 255.0f);
+        return alpha << 24 | color & 0x00FFFFFF;
     }
 }

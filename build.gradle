@@ -55,9 +55,41 @@ tasks.register('verifyIcons') {
     }
 }
 
+// Static shader sanity check; runtime compilation happens in GlPostCore.program.
+tasks.register('verifyShaders') {
+    def shaderDirs = ['fabric/26.2/src/client/resources/assets/tidal/shaders',
+                      'fabric/1.21.11/src/client/resources/assets/tidal/shaders']
+                    .collect { rootProject.file(it) }
+    shaderDirs.each { inputs.dir(it) }
+    doLast {
+        def problems = []
+        def checked = 0
+        shaderDirs.each { dir ->
+            dir.listFiles().findAll { it.name.endsWith('.fsh') }.each { shader ->
+                checked++
+                def text = shader.getText('UTF-8')
+                if (!text.startsWith('#version 330')) problems << "${shader.name}: expected #version 330"
+                if (text.count('{') != text.count('}')) problems << "${shader.name}: unbalanced braces"
+                if (shader.name == 'motion_blur.fsh') {
+                    ['uniform sampler2D InSampler;', 'uniform sampler2D DepthSampler;',
+                     'layout(std140) uniform FgParams', 'InvVpCurrent', 'VpPrev', 'BlurParams',
+                     'texelFetch(DepthSampler', 'for (int i = 1; i < MAX_SAMPLES; i++)'
+                    ].each { token ->
+                        if (!text.contains(token)) problems << "motion_blur.fsh: missing ${token}"
+                    }
+                }
+            }
+        }
+        if (checked < 2) problems << 'Expected motion_blur.fsh in both targets'
+        if (!problems.isEmpty()) throw new GradleException(problems.join('\n'))
+        println "verifyShaders: ${checked} shaders OK"
+    }
+}
+
 subprojects {
     tasks.matching { it.name == 'check' }.configureEach {
         dependsOn rootProject.tasks.named('verifyIcons')
+        dependsOn rootProject.tasks.named('verifyShaders')
     }
 }
 

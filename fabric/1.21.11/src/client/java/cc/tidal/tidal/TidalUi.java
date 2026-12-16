@@ -34,6 +34,9 @@ import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 final class TidalUi {
+    private static final net.minecraft.resources.Identifier MAIN_WALLPAPER =
+            net.minecraft.resources.Identifier.fromNamespaceAndPath(
+                    "tidal", "textures/gui/background/main.png");
     static int BACKGROUND = TidalTheme.BACKGROUND;
     static int SURFACE = TidalTheme.SURFACE;
     static int ELEVATED = TidalTheme.ELEVATED;
@@ -46,6 +49,7 @@ final class TidalUi {
     static int ACCENT = TidalTheme.ACCENT;
     static int ACCENT_HOVER = TidalTheme.ACCENT_HOVER;
     static int ACCENT_PRESSED = TidalTheme.ACCENT_PRESSED;
+    static int ACCENT_SURFACE = TidalTheme.ACCENT_SURFACE;
     static final int SUCCESS = TidalTheme.SUCCESS;
     static final int WARNING = TidalTheme.WARNING;
     static final int ERROR = TidalTheme.ERROR;
@@ -53,7 +57,7 @@ final class TidalUi {
             LiquidGlassAssets.require("tidal/ui/polyglass_module_card").safeArea().left();
     private static int BORDER = TidalTheme.BORDER;
     private static int BORDER_ELEVATED = TidalTheme.BORDER_ELEVATED;
-    private static int BORDER_FOCUS = ACCENT;
+    private static int BORDER_FOCUS = TidalTheme.ACCENT_FOCUS;
     private static final int MAX_STRONG_TEXT_LENGTH = 512;
     private static final int STRONG_TEXT_CACHE_SIZE = 256;
     private static final Map<String, Component> STRONG_TEXT =
@@ -83,9 +87,10 @@ final class TidalUi {
         ACCENT = TidalTheme.ACCENT;
         ACCENT_HOVER = TidalTheme.ACCENT_HOVER;
         ACCENT_PRESSED = TidalTheme.ACCENT_PRESSED;
+        ACCENT_SURFACE = TidalTheme.ACCENT_SURFACE;
         BORDER = TidalTheme.BORDER;
         BORDER_ELEVATED = TidalTheme.BORDER_ELEVATED;
-        BORDER_FOCUS = ACCENT;
+        BORDER_FOCUS = TidalTheme.ACCENT_FOCUS;
     }
 
     static long nowMillis() {
@@ -97,6 +102,26 @@ final class TidalUi {
     }
 
     static float frameAlpha() { return frameAlpha; }
+
+    static void drawMainWallpaperFallback(GuiGraphics graphics, int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        float screenAspect = width / (float) height;
+        int sourceX = 0;
+        int sourceY = 0;
+        int sourceWidth = 1920;
+        int sourceHeight = 1080;
+        if (screenAspect < 1920.0f / 1080.0f) {
+            sourceWidth = Math.max(1, Math.round(1080 * screenAspect));
+            sourceX = Math.round((1920 - sourceWidth) * 0.44f);
+        } else {
+            sourceHeight = Math.max(1, Math.round(1920 / screenAspect));
+            sourceY = Math.round((1080 - sourceHeight) * 0.53f);
+        }
+        graphics.blit(RenderPipelines.GUI_TEXTURED, MAIN_WALLPAPER, 0, 0,
+                sourceX, sourceY, width, height, sourceWidth, sourceHeight,
+                1920, 1080, 0xFFFFFFFF);
+        graphics.fill(0, 0, width, height, withAlpha(0xFF090D18, 74));
+    }
 
     static void drawToggle(GuiGraphics graphics, int x, int y, int maxWidth,
                            int maxHeight, float progress, float hover, boolean enabled) {
@@ -1747,12 +1772,14 @@ final class TidalUi {
                 int settingsY = getY() + (getHeight() - 24) / 2;
                 boolean settingsHover = mouseX >= settingsX && mouseX < settingsX + 24
                         && mouseY >= settingsY && mouseY < settingsY + 24;
-                drawAsset(graphics, settingsHover ? "buttons/button-ghost-hover"
-                                : "buttons/button-ghost-normal",
-                        settingsX, settingsY, 24, 24,
-                        withAlpha(0xFFFFFFFF, settingsHover ? 255 : 150));
-                drawIcon(graphics, "settings", settingsX + 4, settingsY + 4,
-                        settingsHover ? PRIMARY : SECONDARY);
+                if (!module.settings.isEmpty()) {
+                    drawAsset(graphics, settingsHover ? "buttons/button-ghost-hover"
+                                    : "buttons/button-ghost-normal",
+                            settingsX, settingsY, 24, 24,
+                            withAlpha(0xFFFFFFFF, settingsHover ? 255 : 150));
+                    drawIcon(graphics, "settings", settingsX + 4, settingsY + 4,
+                            settingsHover ? PRIMARY : SECONDARY);
+                }
                 int trackX = getRight() - 31;
                 int trackY = getY() + (getHeight() - 13) / 2;
                 boolean toggleHover = mouseX >= trackX && mouseX < trackX + 25
@@ -1773,7 +1800,8 @@ final class TidalUi {
             togglePressed = module.implemented && !settingsPressed
                     && event.x() >= getRight() - 38;
             if (togglePressed) toggle.run();
-            else select.run();
+            else if (!module.settings.isEmpty()) select.run();
+            else toggle.run();
         }
 
         @Override

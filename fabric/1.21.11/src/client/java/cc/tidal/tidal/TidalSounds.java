@@ -27,8 +27,10 @@ final class TidalSounds {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Sounds");
     private static final long HOVER_THROTTLE_NANOS = 60_000_000L;
     private static AmbientSound ambientSound;
+    private static SoundInstance notificationSound;
     private static boolean ambientWanted;
     private static long lastHoverNanos;
+    private static long lastNotificationNanos;
 
     private TidalSounds() {}
 
@@ -55,7 +57,7 @@ final class TidalSounds {
     }
 
     static void playOpen() {
-        playUiSound(TidalSoundEvents.UI_CLICK, 0.8f, 1.0f);
+        playUiSound(TidalSoundEvents.UI_OPEN, 1.0f, 0.7f);
     }
 
     static void playClose() {
@@ -71,15 +73,30 @@ final class TidalSounds {
     }
 
     static void playNotification() {
-        if (!uiSoundsAllowed()) return;
+        if (!notificationSoundsAllowed()) return;
+        long now = System.nanoTime();
+        if (now - lastNotificationNanos < 120_000_000L) return;
+        lastNotificationNanos = now;
+        SoundManager soundManager = Minecraft.getInstance().getSoundManager();
+        if (notificationSound != null) soundManager.stop(notificationSound);
+        float volume = TidalConfig.notificationSoundVolume / 100.0f * 0.75f;
+        if (volume <= 0.001f) return;
         LOGGER.debug("Playing Tidal sound {} on {}", TidalSoundEvents.UI_NOTIFICATION_ID,
                 SoundSource.UI);
-        playUiSound(TidalSoundEvents.UI_NOTIFICATION, 1.0f, 1.0f);
+        notificationSound = SimpleSoundInstance.forUI(
+                TidalSoundEvents.UI_NOTIFICATION, 1.0f, volume);
+        soundManager.play(notificationSound);
+    }
+
+    static void stopNotification() {
+        SoundInstance sound = notificationSound;
+        notificationSound = null;
+        if (sound != null) Minecraft.getInstance().getSoundManager().stop(sound);
     }
 
     static void startAmbient() {
         ambientWanted = true;
-        if (!TidalConfig.ambientEnabled) {
+        if (!TidalConfig.ambientEnabled || TidalConfig.ambientVolume <= 0) {
             stopAmbient();
             return;
         }
@@ -108,7 +125,7 @@ final class TidalSounds {
 
     static void tick() {
         if (ambientSound == null) return;
-        if (!ambientWanted || !TidalConfig.ambientEnabled) {
+        if (!ambientWanted || !TidalConfig.ambientEnabled || TidalConfig.ambientVolume <= 0) {
             ambientSound.fadingOut = true;
         }
         if (ambientSound.isStopped()) {
@@ -122,6 +139,11 @@ final class TidalSounds {
 
     private static boolean uiSoundsAllowed() {
         return TidalConfig.uiSoundsEnabled && TidalConfig.uiSoundVolume > 0;
+    }
+
+    private static boolean notificationSoundsAllowed() {
+        return TidalConfig.notificationSoundsEnabled
+                && TidalConfig.notificationSoundVolume > 0;
     }
 
     private static void playUiSound(SoundEvent event, float pitch, float gain) {

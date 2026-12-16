@@ -7,7 +7,7 @@
     "total_implemented_modules": 48,
     "hud_elements": 38,
     "gameplay_modules": 10,
-    "ui_assets": 43,
+    "ui_assets": 42,
     "filtered_unimplemented_count": 41
   },
   "hud_editor_capabilities": {
@@ -74,8 +74,7 @@
     "action_folder_open": "actions/folder_open.svg",
     "action_liquid_glass_gallery": "actions/liquid_glass_gallery.svg",
     "action_project_page": "actions/project_page.svg",
-    "action_restore_defaults": "actions/restore_defaults.svg",
-    "fps_boost": "modules/gameplay/fps_boost.svg"
+    "action_restore_defaults": "actions/restore_defaults.svg"
   },
   "modules": [
     {
@@ -475,6 +474,15 @@
       "icon": "modules/gameplay/view_bobbing.svg"
     },
     {
+      "id": "motion_blur",
+      "name": "Motion Blur",
+      "type": "gameplay",
+      "category": "Visual",
+      "description": "Camera-motion blur for the 3D world; HUD and GUI stay sharp.",
+      "implemented": true,
+      "icon": "modules/gameplay/motion_blur.svg"
+    },
+    {
       "id": "damage_indicators",
       "name": "Damage Indicators",
       "type": "gameplay",
@@ -500,15 +508,6 @@
       "description": "Shows the remaining fuse time above primed TNT.",
       "implemented": true,
       "icon": "modules/gameplay/tnt_countdown.svg"
-    },
-    {
-      "id": "username_effects",
-      "name": "Username Effects",
-      "type": "gameplay",
-      "category": "Visual",
-      "description": "Applies equipped Tidal name effects to nearby players.",
-      "implemented": true,
-      "icon": "modules/gameplay/username_effects.svg"
     }
   ]
 }

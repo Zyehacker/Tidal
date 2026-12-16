@@ -17,6 +17,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.input.CharacterEvent;
@@ -35,6 +36,8 @@ import java.time.format.DateTimeFormatter;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -61,7 +64,6 @@ final class TidalSocialsScreen extends Screen {
     private static final DateTimeFormatter MESSAGE_DAY =
             DateTimeFormatter.ofPattern("MMMM d, yyyy").withZone(ZoneId.systemDefault());
     private static final int MAX_MESSAGE_LENGTH = 2000;
-    private static final int MESSAGE_HISTORY_TOP_INSET = 90;
     private static final int SIDEBAR_CONTENT_INSET = TidalTheme.Spacing.LG;
     private record MessageRender(TidalSocialsClient.DirectMessage message,
                                 List<String> lines, String header, int headerWidth,
@@ -108,6 +110,7 @@ final class TidalSocialsScreen extends Screen {
     private boolean sending;
     private boolean inputFocused;
     private boolean chatActionsOpen;
+    private boolean friendActionsOpen;
     private boolean actionSucceeded;
     private boolean friendsLoaded;
     private boolean requestsLoaded;
@@ -249,8 +252,8 @@ final class TidalSocialsScreen extends Screen {
     private int detailWidth() {
         return Math.max(1, panelX + panelWidth - (embedded ? 8 : 18) - detailX());
     }
-    private int contentTop() { return panelY + (embedded ? 70 : 94); }
-    private int contentBottom() { return panelY + panelHeight - 18; }
+    private int contentTop() { return panelY + (embedded ? 40 : 94); }
+    private int contentBottom() { return panelY + panelHeight - (embedded ? 10 : 18); }
 
     private void rebuildControls() {
         clearWidgets();
@@ -268,7 +271,7 @@ final class TidalSocialsScreen extends Screen {
         closeButton = addRenderableWidget(new TidalUi.ActionButton(closeX, panelY + 12,
                 36, 36, "×", TidalUi.ActionButton.Style.ICON, this::closeScreen));
         refreshButton = addRenderableWidget(new TidalUi.ActionButton(
-                closeX - 92, panelY + (embedded ? 8 : 16), 80, 28,
+                closeX - 92, panelY + (embedded ? 4 : 16), 80, 28,
                 errorMessage.isBlank() ? "Refresh" : "Retry",
                 TidalUi.ActionButton.Style.SECONDARY, this::refreshSocials));
         closeButton.visible = !embedded;
@@ -281,7 +284,7 @@ final class TidalSocialsScreen extends Screen {
             int tabWidth = leftWidth / Section.values().length;
             String fitted = TidalUi.fitText(font, label, Math.max(12, tabWidth - 10));
             TidalUi.ActionButton button = addRenderableWidget(new TidalUi.ActionButton(
-                    leftX + i * tabWidth, panelY + (embedded ? 38 : 58),
+                    leftX + i * tabWidth, panelY + (embedded ? 8 : 58),
                     tabWidth - 4, 28, fitted,
                     TidalUi.ActionButton.Style.TAB, () -> changeSection(target)));
             button.highlighted = section == target;
@@ -309,7 +312,7 @@ final class TidalSocialsScreen extends Screen {
                     innerX, bodyTop + 12,
                     Math.max(24, innerWidth - addButtonWidth - rowGap), 32,
                     Component.literal("Exact username")));
-            usernameField.setHint(Component.literal("Add by username"));
+            usernameField.setHint(Component.literal("Username"));
             usernameField.setMaxLength(64);
             addFriendButton = addRenderableWidget(new TidalUi.ActionButton(
                     innerX + innerWidth - addButtonWidth, bodyTop + 12,
@@ -320,7 +323,7 @@ final class TidalSocialsScreen extends Screen {
                     innerX, bodyTop + 52,
                     Math.max(24, innerWidth - statusButtonWidth - rowGap), 32,
                     Component.literal("Filter friends by name")));
-            friendFilterField.setHint(Component.literal("Filter friends"));
+            friendFilterField.setHint(Component.literal("Filter"));
             friendFilterField.setMaxLength(64);
             friendFilterField.setValue(friendFilter);
             friendFilterField.setResponder(value -> {
@@ -345,34 +348,63 @@ final class TidalSocialsScreen extends Screen {
             if (selectedFriend != null) {
                 int detailX = detailX();
                 int detailWidth = detailWidth();
-                int detailY = bodyTop + 12;
                 int actionX = detailX + 12;
-                int destructiveY = Math.min(detailY + 134, bodyBottom - 34);
-                int actionY = Math.min(detailY + 96, destructiveY - 36);
-                addRenderableWidget(new TidalUi.ActionButton(actionX, actionY,
-                        Math.max(1, detailWidth - 24), 30, "Message",
-                        TidalUi.ActionButton.Style.PRIMARY,
-                        () -> openMessage(selectedFriend)));
-                int destructiveWidth = Math.max(1, (detailWidth - 32) / 2);
-                addRenderableWidget(TidalUi.Confirm.button(actionX, destructiveY,
-                        destructiveWidth, 30, "Remove friend",
-                        TidalUi.ActionButton.Style.DESTRUCTIVE, this::removeSelectedFriend));
-                addRenderableWidget(TidalUi.Confirm.button(
-                        actionX + destructiveWidth + 8, destructiveY, destructiveWidth, 30,
-                        "Block", TidalUi.ActionButton.Style.DESTRUCTIVE,
-                        this::blockSelectedFriend));
+                int detailInnerWidth = Math.max(1, detailWidth - 24);
+                if (bodyBottom - bodyTop < 120) {
+                    int gap = 4;
+                    int buttonY = bodyBottom - 18;
+                    int halfWidth = Math.max(1, (detailInnerWidth - gap) / 2);
+                    if (friendActionsOpen) {
+                        addRenderableWidget(TidalUi.Confirm.button(actionX, buttonY,
+                                halfWidth, 16, "Remove",
+                                TidalUi.ActionButton.Style.DESTRUCTIVE,
+                                this::removeSelectedFriend));
+                        addRenderableWidget(TidalUi.Confirm.button(
+                                actionX + halfWidth + gap, buttonY,
+                                Math.max(1, detailInnerWidth - halfWidth - gap), 16, "Block",
+                                TidalUi.ActionButton.Style.DESTRUCTIVE,
+                                this::blockSelectedFriend));
+                    } else {
+                        addRenderableWidget(new TidalUi.ActionButton(actionX, buttonY,
+                                halfWidth, 16, "Message",
+                                TidalUi.ActionButton.Style.PRIMARY,
+                                () -> openMessage(selectedFriend)));
+                        addRenderableWidget(new TidalUi.ActionButton(
+                                actionX + halfWidth + gap, buttonY,
+                                Math.max(1, detailInnerWidth - halfWidth - gap), 16, "More",
+                                TidalUi.ActionButton.Style.SECONDARY, () -> {
+                                    friendActionsOpen = true;
+                                    rebuildControls();
+                                }));
+                    }
+                } else {
+                    int destructiveY = bodyBottom - 32;
+                    int actionY = bodyBottom - 62;
+                    addRenderableWidget(new TidalUi.ActionButton(actionX, actionY,
+                            detailInnerWidth, 26, "Message", TidalUi.ActionButton.Style.PRIMARY,
+                            () -> openMessage(selectedFriend)));
+                    int destructiveWidth = Math.max(1, (detailWidth - 32) / 2);
+                    addRenderableWidget(TidalUi.Confirm.button(actionX, destructiveY,
+                            destructiveWidth, 26, "Remove friend",
+                            TidalUi.ActionButton.Style.DESTRUCTIVE, this::removeSelectedFriend));
+                    addRenderableWidget(TidalUi.Confirm.button(
+                            actionX + destructiveWidth + 8, destructiveY, destructiveWidth, 26,
+                            "Block", TidalUi.ActionButton.Style.DESTRUCTIVE,
+                            this::blockSelectedFriend));
+                }
             }
         } else if (section == Section.REQUESTS) {
             int requestY = bodyTop + 36;
             if (snapshot != null) {
-                for (TidalSocialsClient.FriendRequest request : snapshot.incoming()) {
-                    if (requestY + 28 > bodyBottom) break;
+                int incomingCount = requestIncomingRowCount();
+                for (int index = 0; index < incomingCount; index++) {
+                    TidalSocialsClient.FriendRequest request = snapshot.incoming().get(index);
                     addRequestRow(request, requestY,
                             leftX + SIDEBAR_CONTENT_INSET,
                             leftWidth - 2 * SIDEBAR_CONTENT_INSET, true);
                     requestY += 34;
                 }
-                requestY += 8;
+                requestY = outgoingRequestsHeaderY() + font.lineHeight + 8;
                 for (TidalSocialsClient.FriendRequest request : snapshot.outgoing()) {
                     if (requestY + 28 > bodyBottom) break;
                     addRequestRow(request, requestY,
@@ -425,37 +457,47 @@ final class TidalSocialsScreen extends Screen {
             if (selectedConversation != null) {
                 int chatX = detailX();
                 int chatWidth = detailWidth();
-                String name = selectedConversation.friend().username();
-                int actionX = Math.min(chatX + chatWidth - 84,
-                        chatX + 60 + TidalUi.textWidth(font, name) + 10);
-                int headerY = bodyTop + 12;
+                int actionWidth = chatActionsButtonWidth(chatWidth);
+                int olderWidth = chatOlderButtonWidth(chatWidth);
+                int actionX = chatX + chatWidth - 12 - actionWidth;
+                int olderX = actionX - 4 - olderWidth;
+                int headerY = bodyTop + 6;
                 addRenderableWidget(new TidalUi.ActionButton(actionX, headerY,
-                        76, 26, "Actions", TidalUi.ActionButton.Style.SECONDARY,
+                        actionWidth, 24, "Actions", TidalUi.ActionButton.Style.SECONDARY,
                         () -> { chatActionsOpen = !chatActionsOpen; rebuildControls(); }));
+                olderButton = addRenderableWidget(new TidalUi.ActionButton(olderX, headerY,
+                        olderWidth, 24, "Older", TidalUi.ActionButton.Style.SECONDARY,
+                        this::loadOlderMessages));
                 if (chatActionsOpen) {
-                    int menuY = headerY + 30;
-                    addRenderableWidget(TidalUi.Confirm.button(actionX, menuY, 136, 28,
-                            "Remove friend", TidalUi.ActionButton.Style.DESTRUCTIVE,
+                    int menuWidth = Math.max(2, chatWidth - 24);
+                    int removeWidth = Math.min(116, Math.max(1, (menuWidth - 4) * 2 / 3));
+                    int blockWidth = Math.max(1, menuWidth - removeWidth - 4);
+                    int menuY = Math.min(bodyTop + messageHeaderHeight(bodyTop, bodyBottom),
+                            bodyBottom - 26);
+                    addRenderableWidget(TidalUi.Confirm.button(chatX + 12, menuY,
+                            removeWidth, 22, "Remove friend",
+                            TidalUi.ActionButton.Style.DESTRUCTIVE,
                             this::removeChatFriend));
-                    addRenderableWidget(TidalUi.Confirm.button(actionX, menuY + 32, 136, 28,
-                            "Block user", TidalUi.ActionButton.Style.DESTRUCTIVE,
+                    addRenderableWidget(TidalUi.Confirm.button(
+                            chatX + 12 + removeWidth + 4, menuY,
+                            blockWidth, 22, "Block user",
+                            TidalUi.ActionButton.Style.DESTRUCTIVE,
                             this::blockChatFriend));
                 }
                 int composerHeight = messageComposerHeight(bodyTop, bodyBottom);
                 int composerY = bodyBottom - composerHeight - 4;
                 int composerX = chatX + 12;
-                int composerWidth = chatWidth - 24;
+                int composerWidth = Math.max(1, chatWidth - 24);
+                int sendWidth = sendButtonWidth(composerWidth);
                 sendButton = addRenderableWidget(new TidalUi.ActionButton(
-                        composerX + composerWidth - 80,
-                        composerY + Math.max(4, composerHeight - 32),
-                        68, 28, sending ? "Sending…" : "Send",
+                        composerX + composerWidth - sendWidth - 8,
+                        composerY + Math.max(2, (composerHeight - 24) / 2),
+                        sendWidth, 24, sending ? "Sending…" : "Send",
                         TidalUi.ActionButton.Style.PRIMARY, this::sendMessage));
+                sendButton.setTooltip(Tooltip.create(
+                        Component.literal("Enter to send; Shift+Enter for a new line")));
                 sendButton.active = !sending && !messageDraft.toString().isBlank()
                         && messageCharCount() <= MAX_MESSAGE_LENGTH;
-                int historyTop = messageHistoryTop(bodyTop, bodyBottom);
-                olderButton = addRenderableWidget(new TidalUi.ActionButton(
-                        chatX + 16, historyTop + 4, 108, 24, "Load older",
-                        TidalUi.ActionButton.Style.SECONDARY, this::loadOlderMessages));
             }
         }
     }
@@ -467,9 +509,15 @@ final class TidalSocialsScreen extends Screen {
         String label = TidalUi.fitText(font,
                 (incoming ? "From " : "To ") + request.profile().username(),
                 Math.max(12, labelWidth - 12));
-        addRenderableWidget(new TidalUi.ActionButton(x, y, labelWidth,
+        TidalUi.ActionButton requestLabel = new TidalUi.ActionButton(x, y, labelWidth,
                 28, label,
-                TidalUi.ActionButton.Style.SECONDARY, () -> {}));
+                TidalUi.ActionButton.Style.SECONDARY, () -> {});
+        if (labelWidth < font.width((incoming ? "From " : "To ")
+                + request.profile().username()) + 20) {
+            requestLabel.setTooltip(Tooltip.create(Component.literal(
+                    (incoming ? "From " : "To ") + request.profile().username())));
+        }
+        addRenderableWidget(requestLabel);
         if (incoming) {
             addRenderableWidget(new TidalUi.ActionButton(x + width - 122, y, 56, 28,
                     "Accept", TidalUi.ActionButton.Style.PRIMARY,
@@ -487,6 +535,7 @@ final class TidalSocialsScreen extends Screen {
     private void changeSection(Section target) {
         if (section == target) return;
         section = target;
+        friendActionsOpen = false;
         listScroll = 0;
         errorMessage = "";
         actionSucceeded = false;
@@ -699,8 +748,8 @@ final class TidalSocialsScreen extends Screen {
     }
 
     private void recordLoadError(String context, Throwable failure) {
-        String message = context + ": " + userFacingError(failure);
-        errorMessage = errorMessage.isBlank() ? message : errorMessage + " · " + message;
+        // Several independent loads can fail together. Keep one compact error on screen.
+        if (errorMessage.isBlank()) errorMessage = TidalUserError.message(failure);
         actionSucceeded = false;
     }
 
@@ -818,10 +867,16 @@ final class TidalSocialsScreen extends Screen {
                         errorMessage = userFacingError(failure);
                         actionSucceeded = false;
                     } else {
-                        messages = result;
+                        ensureMessageRenderCache(messageWrapWidth());
+                        int previousContentHeight = messageContentHeight;
+                        int viewportHeight = messageViewportHeight();
+                        messages = mergeMessages(messages, result);
                         updateConversationPreview();
                         messageCacheWidth = -1;
-                        messageScrollOffset = 0;
+                        ensureMessageRenderCache(messageWrapWidth());
+                        messageScrollOffset = preserveMessageScroll(
+                                messageScrollOffset, previousContentHeight,
+                                messageContentHeight, viewportHeight);
                         errorMessage = "";
                     }
                     if (markRead && failure == null) trackRequest(api.markRead(id), 20);
@@ -854,14 +909,13 @@ final class TidalSocialsScreen extends Screen {
                         errorMessage = userFacingError(failure);
                         actionSucceeded = false;
                     } else {
+                        ensureMessageRenderCache(messageWrapWidth());
                         int previousContentHeight = messageContentHeight;
-                        List<TidalSocialsClient.DirectMessage> merged = new ArrayList<>(older);
-                        merged.addAll(messages);
-                        messages = merged.stream().distinct().toList();
+                        messages = mergeMessages(older, messages);
                         messageCacheWidth = -1;
                         ensureMessageRenderCache(messageWrapWidth());
-                        messageScrollOffset += Math.max(0,
-                                messageContentHeight - previousContentHeight);
+                        messageScrollOffset = preserveMessageScrollAfterPrepend(
+                                messageScrollOffset, previousContentHeight, messageContentHeight);
                     }
                     rebuildControls();
                 }));
@@ -869,6 +923,7 @@ final class TidalSocialsScreen extends Screen {
 
     private void selectFriend(TidalSocialsClient.Friend friend) {
         selectedFriend = friend;
+        friendActionsOpen = false;
         errorMessage = "";
         actionSucceeded = false;
         rebuildControls();
@@ -876,6 +931,10 @@ final class TidalSocialsScreen extends Screen {
 
     private void openMessage(TidalSocialsClient.Friend friend) {
         section = Section.MESSAGES;
+        selectedConversation = null;
+        messages = List.of();
+        messageCacheWidth = -1;
+        messageScrollOffset = 0;
         messageDraft.setLength(0);
         inputFocused = true;
         int generation = loadGeneration;
@@ -901,6 +960,47 @@ final class TidalSocialsScreen extends Screen {
                     rebuildControls();
                 }));
         rebuildControls();
+    }
+
+    static List<TidalSocialsClient.DirectMessage> mergeMessages(
+            List<TidalSocialsClient.DirectMessage> existing,
+            List<TidalSocialsClient.DirectMessage> incoming) {
+        LinkedHashMap<UUID, TidalSocialsClient.DirectMessage> byId = new LinkedHashMap<>();
+        for (TidalSocialsClient.DirectMessage message : existing) {
+            byId.put(message.id(), message);
+        }
+        for (TidalSocialsClient.DirectMessage message : incoming) {
+            byId.put(message.id(), message);
+        }
+        return byId.values().stream()
+                .sorted(Comparator.comparing(TidalSocialsClient.DirectMessage::createdAt)
+                        .thenComparing(TidalSocialsClient.DirectMessage::id))
+                .toList();
+    }
+
+    static int preserveMessageScroll(int scrollOffset, int previousHeight, int currentHeight,
+                                     int viewportHeight) {
+        int previousMax = Math.max(0, previousHeight - viewportHeight);
+        int currentMax = Math.max(0, currentHeight - viewportHeight);
+        return scrollOffset >= previousMax
+                ? currentMax : Math.min(scrollOffset, currentMax);
+    }
+
+    static int preserveMessageScrollAfterPrepend(int scrollOffset, int previousHeight,
+                                                 int currentHeight) {
+        return scrollOffset + Math.max(0, currentHeight - previousHeight);
+    }
+
+    private int messageViewportHeight() {
+        int bodyTop = contentTop();
+        int bodyBottom = contentBottom();
+        int composerHeight = messageComposerHeight(bodyTop, bodyBottom);
+        int composerY = bodyBottom - composerHeight - 4;
+        int historyTop = messageHistoryTop(bodyTop, bodyBottom);
+        int historyBottom = Math.max(historyTop + 12, composerY - 6);
+        int messageTop = historyTop;
+        int messageBottom = Math.max(messageTop + 12, historyBottom - 6);
+        return Math.max(1, messageBottom - messageTop);
     }
 
     private void selectConversation(TidalSocialsClient.DirectConversation conversation) {
@@ -1077,9 +1177,9 @@ final class TidalSocialsScreen extends Screen {
                 && !messageDraft.toString().isBlank()
                 && messageCharCount() <= MAX_MESSAGE_LENGTH;
         if (olderButton != null) {
-            olderButton.active = !loadingOlderMessages;
+            olderButton.active = !loadingOlderMessages && !messages.isEmpty();
             olderButton.setMessage(Component.literal(
-                    loadingOlderMessages ? "Loading…" : "Load older"));
+                    loadingOlderMessages ? "Loading…" : "Older"));
         }
     }
 
@@ -1120,27 +1220,14 @@ final class TidalSocialsScreen extends Screen {
         return switch (status) {
             case "in_game" -> "In game";
             case "online" -> "Online";
+            case "hidden" -> "Status hidden";
+            case "unknown" -> "No linked game account";
             default -> "Offline";
         };
     }
 
     private static String userFacingError(Throwable failure) {
-        Throwable cause = rootCause(failure);
-        if (cause instanceof TidalSocialsClient.BackendException backend) {
-            return switch (backend.code()) {
-                case "auth_required" -> "Unable to authenticate with Supabase. Sign in again.";
-                case "permission_denied" -> "Supabase denied access to this data.";
-                case "request_timeout" -> "The Supabase request timed out. Check your connection and retry.";
-                case "network_unavailable" -> "Network connection unavailable.";
-                case "profile_unavailable" -> "Unable to load your Aqua profile.";
-                default -> backend.getMessage();
-            };
-        }
-        if (cause instanceof java.util.concurrent.TimeoutException) {
-            return "The Socials request timed out. Check your connection and retry.";
-        }
-        if (cause instanceof IllegalArgumentException) return cause.getMessage();
-        return "Aqua services are unavailable right now. Check your connection and retry.";
+        return TidalUserError.message(failure);
     }
 
     private static Throwable rootCause(Throwable failure) {
@@ -1260,11 +1347,14 @@ final class TidalSocialsScreen extends Screen {
         inputFocused = false;
         if (super.mouseClicked(event, doubleClick)) return true;
         int composerX = detailX() + 12;
-        int composerY = contentBottom() - 82;
+        int composerHeight = messageComposerHeight(contentTop(), contentBottom());
+        int composerY = contentBottom() - composerHeight - 4;
         int composerWidth = detailWidth() - 24;
+        int sendWidth = sendButtonWidth(composerWidth);
         boolean inMessageInput = section == Section.MESSAGES && selectedConversation != null
-                && event.x() >= composerX && event.x() < composerX + composerWidth - 80
-                && event.y() >= composerY && event.y() < composerY + 72;
+                && event.x() >= composerX
+                && event.x() < composerX + composerWidth - sendWidth - 8
+                && event.y() >= composerY && event.y() < composerY + composerHeight;
         inputFocused = inMessageInput;
         if (inMessageInput) {
             messageCursor = messageDraft.length();
@@ -1276,15 +1366,20 @@ final class TidalSocialsScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount,
                                  double verticalAmount) {
-        int historyTop = contentTop() + MESSAGE_HISTORY_TOP_INSET;
-        int historyBottom = contentBottom() - 90;
+        int bodyTop = contentTop();
+        int bodyBottom = contentBottom();
+        int historyTop = messageHistoryTop(bodyTop, bodyBottom);
+        int composerHeight = messageComposerHeight(bodyTop, bodyBottom);
+        int composerY = bodyBottom - composerHeight - 4;
+        int historyBottom = Math.max(historyTop + 12, composerY - 6);
         if (section == Section.MESSAGES && selectedConversation != null
                 && mouseX >= detailX() + 12 && mouseX < detailX() + detailWidth() - 12
                 && mouseY >= historyTop && mouseY < historyBottom) {
             ensureMessageRenderCache(messageWrapWidth());
-            int maxScroll = Math.max(0, messageContentHeight - (historyBottom - historyTop));
+            int viewportHeight = messageViewportHeight();
+            int maxScroll = Math.max(0, messageContentHeight - viewportHeight);
             messageScrollOffset = Math.max(0, Math.min(maxScroll,
-                    messageScrollOffset + (int) Math.round(verticalAmount * 48)));
+                    messageScrollOffset - (int) Math.round(verticalAmount * 48)));
             return true;
         }
         if (mouseX >= sidebarX() && mouseX < sidebarX() + sidebarWidth()
@@ -1322,13 +1417,6 @@ final class TidalSocialsScreen extends Screen {
     void extractEmbeddedRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                     float delta) {
         if (!embedded) return;
-        TidalUi.titleLabel(graphics, font, "SOCIALS", panelX + 8, panelY + 2,
-                TidalUi.PRIMARY);
-        String identity = TidalClient.aquaAuthenticated()
-                ? "Signed in as @" + (ownProfile == null ? "…" : ownProfile.username())
-                : "Signed out of Aqua";
-        TidalUi.captionLabel(graphics, font, identity, panelX + 8, panelY + 24,
-                TidalUi.SECONDARY);
         drawSocialsContent(graphics, mouseX, mouseY, delta);
     }
 
@@ -1346,8 +1434,9 @@ final class TidalSocialsScreen extends Screen {
                     sidebarX() + 12, contentTop() + 24, TidalUi.SECONDARY);
         }
         if (!errorMessage.isBlank()) {
-            TidalUi.wrappedLabel(graphics, font, errorMessage, sidebarX() + 12,
-                    contentBottom() - 28, sidebarWidth() - 24,
+            String compactError = TidalUi.fitText(font, errorMessage, sidebarWidth() - 24);
+            TidalUi.label(graphics, font, compactError, sidebarX() + 12,
+                    contentBottom() - font.lineHeight - 10,
                     actionSucceeded ? TidalUi.SUCCESS : TidalUi.ERROR);
         }
         if (isSocialsAuthenticated() && snapshot != null) {
@@ -1418,23 +1507,30 @@ final class TidalSocialsScreen extends Screen {
 
     private void drawAvatar(GuiGraphicsExtractor graphics, int x, int y,
                             UUID profileId, String status) {
+        drawAvatar(graphics, x, y, profileId, status, 30);
+    }
+
+    private void drawAvatar(GuiGraphicsExtractor graphics, int x, int y,
+                            UUID profileId, String status, int size) {
         Identifier texture = profileId == null ? null : avatarIds.get(profileId);
         if (texture != null) {
             SocialAvatarTexture image = avatarTextures.get(profileId);
             int imageWidth = image == null ? 18 : image.imageWidth;
             int imageHeight = image == null ? 18 : image.imageHeight;
-            graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, 30, 30,
+            graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, size, size,
                     imageWidth, imageHeight, 0xFFFFFFFF);
         } else {
             Minecraft client = Minecraft.getInstance();
             Identifier skin = client.player != null && client.player.getUUID().equals(profileId)
                     ? client.player.getSkin().body().texturePath()
                     : DefaultPlayerSkin.getDefaultSkin().body().texturePath();
-            drawSkinHead(graphics, skin, x, y, 30);
+            drawSkinHead(graphics, skin, x, y, size);
         }
         boolean online = "online".equals(status) || "in_game".equals(status);
-        TidalUi.roundedRect(graphics, x + 21, y + 21, 9, 9,
-                0xFF121212, online ? 0xFF44CE7A : 0xFF767D87, 5);
+        int dotSize = Math.max(7, size / 3);
+        TidalUi.roundedRect(graphics, x + size - dotSize, y + size - dotSize,
+                dotSize, dotSize, 0xFF121212,
+                online ? 0xFF44CE7A : 0xFF767D87, dotSize / 2);
     }
 
     private static void drawSkinHead(GuiGraphicsExtractor graphics, Identifier texture,
@@ -1460,20 +1556,31 @@ final class TidalSocialsScreen extends Screen {
             return;
         }
         int x = detailX() + 16;
-        int y = contentTop() + 16;
+        boolean compact = contentBottom() - contentTop() < 120;
+        int y = contentTop() + (compact ? 2 : 16);
         TidalSocialsClient.Profile profile = selectedFriend.profile();
-        drawAvatar(graphics, x, y, profile.id(), selectedFriend.status());
+        int avatarSize = compact ? 20 : 30;
+        drawAvatar(graphics, x, y, profile.id(), selectedFriend.status(), avatarSize);
 
         String name = profile.displayName().isBlank()
                 ? profile.username() : profile.displayName();
-        TidalUi.strongLabel(graphics, font, name, x + 42, y + 3, TidalUi.PRIMARY);
-        TidalUi.label(graphics, font, "@" + profile.username(),
-                x + 42, y + 21, TidalUi.SECONDARY);
+        int textX = x + avatarSize + 10;
+        TidalUi.strongLabel(graphics, font, TidalUi.fitText(font, name,
+                        detailWidth() - avatarSize - 42),
+                textX, y + 2, TidalUi.PRIMARY);
         String state = presenceLabel(selectedFriend.status());
+        if (compact) {
+            TidalUi.label(graphics, font, TidalUi.fitText(font,
+                            "@" + profile.username() + " · " + state,
+                            detailWidth() - avatarSize - 42),
+            textX, y + 16, TidalUi.SECONDARY);
+            return;
+        }
+        TidalUi.label(graphics, font, "@" + profile.username(),
+                textX, y + 21, TidalUi.SECONDARY);
         TidalUi.label(graphics, font, state, x, y + 44,
                 statusColor(selectedFriend.status()));
-        int destructiveY = Math.min(contentTop() + 12 + 134, contentBottom() - 34);
-        int actionY = Math.min(contentTop() + 12 + 96, destructiveY - 36);
+        int actionY = contentBottom() - 62;
         if (y + 72 < actionY) {
             TidalUi.label(graphics, font, "Friends since you connected on Aqua.",
                     x, y + 60, TidalUi.SECONDARY);
@@ -1496,9 +1603,7 @@ final class TidalSocialsScreen extends Screen {
             TidalUi.label(graphics, font, "No incoming requests.",
                     x, y + 22, TidalUi.SECONDARY);
         }
-        int incomingCount = Math.min(snapshot.incoming().size(),
-                Math.max(0, (contentBottom() - (y + 22) - 48) / 34));
-        int outgoingY = y + 30 + incomingCount * 34;
+        int outgoingY = outgoingRequestsHeaderY();
         TidalUi.strongLabel(graphics, font, "Outgoing requests", x, outgoingY,
                 TidalUi.PRIMARY);
         if (requestsLoaded && snapshot.outgoing().isEmpty()) {
@@ -1515,6 +1620,19 @@ final class TidalSocialsScreen extends Screen {
             TidalUi.label(graphics, font, "No blocked users.", blockedX, y + 24,
                     TidalUi.SECONDARY);
         }
+    }
+
+    private int requestIncomingRowCount() {
+        if (snapshot == null) return 0;
+        int availableHeight = contentBottom() - contentTop();
+        int rowCapacity = Math.max(0, (availableHeight - 84) / 34);
+        return Math.min(snapshot.incoming().size(), rowCapacity);
+    }
+
+    private int outgoingRequestsHeaderY() {
+        int count = requestIncomingRowCount();
+        if (count == 0) return contentTop() + 52;
+        return contentTop() + 38 + count * 34;
     }
 
     private void drawMessages(GuiGraphicsExtractor graphics) {
@@ -1538,29 +1656,39 @@ final class TidalSocialsScreen extends Screen {
         int composerHeight = messageComposerHeight(bodyTop, bodyBottom);
         int composerX = chatX + 12;
         int composerY = bodyBottom - composerHeight - 4;
-        int composerWidth = chatWidth - 24;
+        int composerWidth = Math.max(1, chatWidth - 24);
         int historyTop = messageHistoryTop(bodyTop, bodyBottom);
-        int historyBottom = Math.max(historyTop + 28, composerY - 6);
-        int messageTop = historyTop + 32;
+        int historyBottom = Math.max(historyTop + 12, composerY - 6);
+        int messageTop = historyTop;
         int messageBottom = Math.max(messageTop + 12, historyBottom - 6);
-        int historyWidth = chatWidth - 24;
+        int historyWidth = Math.max(1, chatWidth - 24);
 
-        drawAvatar(graphics, chatX + 12, bodyTop + 10, friendProfile.id(),
+        drawAvatar(graphics, chatX + 12, bodyTop + 8, friendProfile.id(),
                 friendStatus(friendProfile.id()));
-        TidalUi.strongLabel(graphics, font, friendProfile.username(),
-                chatX + 54, bodyTop + 11, TidalUi.PRIMARY);
+        int olderX = chatX + chatWidth - 12 - chatActionsButtonWidth(chatWidth)
+                - 4 - chatOlderButtonWidth(chatWidth);
+        int nameWidth = Math.max(1, olderX - (chatX + 48) - 8);
+        TidalUi.strongLabel(graphics, font,
+                TidalUi.fitText(font, friendProfile.username(), nameWidth),
+                chatX + 48, bodyTop + 8, TidalUi.PRIMARY);
         TidalUi.label(graphics, font, presenceLabel(friendStatus(friendProfile.id())),
-                chatX + 54, bodyTop + 29, statusColor(friendStatus(friendProfile.id())));
-        graphics.fill(chatX + 12, bodyTop + 52, chatX + chatWidth - 12,
-                bodyTop + 53, TidalUi.withAlpha(TidalUi.PRIMARY, 0x24));
+                chatX + 48, bodyTop + 26, statusColor(friendStatus(friendProfile.id())));
+        int headerHeight = messageHeaderHeight(bodyTop, bodyBottom);
+        graphics.fill(chatX + 12, bodyTop + headerHeight, chatX + chatWidth - 12,
+                bodyTop + headerHeight + 1, TidalUi.withAlpha(TidalUi.PRIMARY, 0x24));
         TidalUi.surface(graphics, chatX + 12, historyTop, historyWidth,
                 Math.max(1, historyBottom - historyTop), TidalTheme.Surface.PANEL_INSET);
+        int messageAreaHeight = Math.max(1, messageBottom - messageTop);
         if (messages.isEmpty()) {
             int stateX = chatX + 20;
             int stateY = historyTop + 10;
             int stateWidth = Math.max(1, historyWidth - 16);
             int stateHeight = Math.max(48, historyBottom - historyTop - 20);
-            if (loadingMessages) {
+            if (messageAreaHeight < 48) {
+                TidalUi.label(graphics, font,
+                        loadingMessages ? "Loading…" : "No messages yet",
+                        stateX, historyTop + 2, TidalUi.SECONDARY);
+            } else if (loadingMessages) {
                 TidalUi.skeleton(graphics, stateX + 12, stateY + 10,
                         Math.max(1, stateWidth - 24), 14, TidalTheme.Radius.CONTROL);
                 TidalUi.skeleton(graphics, stateX + 12, stateY + 32,
@@ -1574,18 +1702,17 @@ final class TidalSocialsScreen extends Screen {
             }
         }
         ensureMessageRenderCache(messageWrapWidth());
-        int messageAreaHeight = Math.max(1, messageBottom - messageTop);
         int maxScroll = Math.max(0, messageContentHeight - messageAreaHeight);
         messageScrollOffset = Math.max(0, Math.min(messageScrollOffset, maxScroll));
         TidalUiValidator.recordClip(chatX + 12, messageTop, chatX + chatWidth - 12,
                 historyBottom);
         graphics.enableScissor(chatX + 12, messageTop, chatX + chatWidth - 12,
                 historyBottom);
-        int y = messageBottom - messageContentHeight - messageScrollOffset;
+        int y = messageTop - messageScrollOffset;
         for (MessageRender entry : messageRenderCache) {
             int entryHeight = (!entry.daySeparator().isBlank() ? 22 : 0)
                     + (entry.showSender() ? font.lineHeight + 4 : 0)
-                    + entry.lines().size() * font.lineHeight + 12 + 7;
+                    + entry.lines().size() * font.lineHeight + 16 + 7;
             if (y + entryHeight <= messageTop || y >= historyBottom) {
                 y += entryHeight;
                 continue;
@@ -1616,12 +1743,12 @@ final class TidalSocialsScreen extends Screen {
             bubbleWidth = Math.min(Math.max(24, historyWidth - 24), bubbleWidth);
             int bubbleX = entry.own()
                     ? chatX + chatWidth - 20 - bubbleWidth : chatX + 20;
-            int bubbleHeight = entry.lines().size() * font.lineHeight + 12;
+            int bubbleHeight = entry.lines().size() * font.lineHeight + 16;
             if (y >= messageTop && y + bubbleHeight <= historyBottom) {
                 TidalUi.surface(graphics, bubbleX, y, bubbleWidth, bubbleHeight,
                         entry.own() ? TidalTheme.Surface.CONTROL : TidalTheme.Surface.PANEL_INSET);
                 int textX = bubbleX + 8;
-                int textY = y + 6;
+                int textY = y + 8;
                 for (String line : entry.lines()) {
                     TidalUi.label(graphics, font, line, textX, textY, TidalUi.PRIMARY);
                     textY += font.lineHeight;
@@ -1630,9 +1757,25 @@ final class TidalSocialsScreen extends Screen {
             y += bubbleHeight + 7;
         }
         graphics.disableScissor();
+        int scrollTrackTop = messageTop + 3;
+        int scrollTrackBottom = Math.max(scrollTrackTop + 1, historyBottom - 6);
+        int scrollTrackHeight = scrollTrackBottom - scrollTrackTop;
+        if (messageContentHeight > messageAreaHeight && scrollTrackHeight > 8) {
+            int thumbHeight = Math.max(18, scrollTrackHeight * messageAreaHeight
+                    / Math.max(1, messageContentHeight));
+            int thumbTravel = Math.max(0, scrollTrackHeight - thumbHeight);
+            int thumbY = scrollTrackTop + (maxScroll == 0 ? 0
+                    : thumbTravel * messageScrollOffset / maxScroll);
+            int trackX = chatX + chatWidth - 20;
+            graphics.fill(trackX + 5, scrollTrackTop, trackX + 7,
+                    scrollTrackBottom, TidalUi.withAlpha(TidalUi.PRIMARY, 0x22));
+            graphics.fill(trackX + 3, thumbY, trackX + 9, thumbY + thumbHeight,
+                    TidalUi.withAlpha(TidalUi.PRIMARY, 0xA0));
+        }
         TidalUi.surface(graphics, composerX, composerY, composerWidth, composerHeight,
                 TidalTheme.Surface.CONTROL);
-        int draftWidth = Math.max(1, composerWidth - 104);
+        int sendWidth = sendButtonWidth(composerWidth);
+        int draftWidth = Math.max(1, composerWidth - sendWidth - 24);
         List<String> draftLines = TidalUi.wrapText(font, messageDraft.toString(),
                 draftWidth);
         int lineY = composerY + 8;
@@ -1643,23 +1786,36 @@ final class TidalSocialsScreen extends Screen {
             lineY += font.lineHeight;
         }
         if (messageDraft.isEmpty()) {
-            TidalUi.label(graphics, font,
-                    TidalUi.fitText(font, "Message (Enter sends, Shift+Enter new line)",
-                            draftWidth),
+            TidalUi.label(graphics, font, TidalUi.fitText(font, "Message…", draftWidth),
                     composerX + 12, composerY + 8, TidalUi.SECONDARY);
         }
         TidalUi.label(graphics, font,
                 messageCharCount() + " / " + MAX_MESSAGE_LENGTH,
-                composerX + 12, composerY + Math.max(24, composerHeight - 18), TidalUi.MUTED);
+                composerX + 12, composerY + Math.max(18, composerHeight - 14), TidalUi.MUTED);
     }
 
     private static int messageComposerHeight(int bodyTop, int bodyBottom) {
-        return Math.max(44, Math.min(72, Math.max(44, (bodyBottom - bodyTop) / 3)));
+        return Math.max(32, Math.min(56, Math.max(32, (bodyBottom - bodyTop) / 5)));
     }
 
     private static int messageHistoryTop(int bodyTop, int bodyBottom) {
-        return bodyTop + Math.min(MESSAGE_HISTORY_TOP_INSET,
-                Math.max(40, (bodyBottom - bodyTop) / 4));
+        return bodyTop + messageHeaderHeight(bodyTop, bodyBottom) + 4;
+    }
+
+    private static int messageHeaderHeight(int bodyTop, int bodyBottom) {
+        return Math.min(52, Math.max(40, (bodyBottom - bodyTop) / 3));
+    }
+
+    private static int chatActionsButtonWidth(int chatWidth) {
+        return Math.min(68, Math.max(56, chatWidth / 3));
+    }
+
+    private static int chatOlderButtonWidth(int chatWidth) {
+        return Math.min(52, Math.max(40, chatWidth / 4));
+    }
+
+    private static int sendButtonWidth(int composerWidth) {
+        return Math.min(68, Math.max(32, composerWidth / 3));
     }
 
     private int messageWrapWidth() {

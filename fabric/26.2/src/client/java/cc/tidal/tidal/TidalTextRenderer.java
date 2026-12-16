@@ -63,26 +63,35 @@ final class TidalTextRenderer {
     private static float fontScale;
     private static int ascent;
     private static boolean drawingShadow;
+    private static Boolean shadowOverride;
 
     private TidalTextRenderer() {}
 
     static void draw(GuiGraphicsExtractor graphics, Font fallback, String text,
                      float x, int y, int color) {
-        draw(graphics, fallback, text, x, y, color, false);
+        draw(graphics, fallback, text, x, y, color, false,
+                shadowOverride == null ? TidalConfig.uiTextShadow : shadowOverride);
     }
 
     static void draw(GuiGraphicsExtractor graphics, Font fallback, String text,
                      float x, int y, int color, boolean bold) {
+        draw(graphics, fallback, text, x, y, color, bold,
+                shadowOverride == null ? TidalConfig.uiTextShadow : shadowOverride);
+    }
+
+    static void draw(GuiGraphicsExtractor graphics, Font fallback, String text,
+                     float x, int y, int color, boolean bold, boolean shadowEnabled) {
         boolean shadowPass = drawingShadow;
-        if (TidalConfig.uiTextShadow && !drawingShadow) {
+        if (shadowEnabled && !drawingShadow) {
             drawingShadow = true;
             try {
                 draw(graphics, fallback, text, x + 1, y + 1,
-                        TidalUi.withAlpha(0xFF000000, (color >>> 24) * 3 / 4), false);
+                        TidalUi.withAlpha(0xFF000000, (color >>> 24) * 3 / 4), false, false);
             } finally {
                 drawingShadow = false;
             }
         }
+
         color = TidalUi.withOpacity(color, TidalUi.frameAlpha());
         ensureBaked();
         Layout layout = layout(text);
@@ -130,6 +139,16 @@ final class TidalTextRenderer {
             }
             deviceCursor += layout.advances[index];
         }
+    }
+
+    static Boolean setShadowOverride(boolean enabled) {
+        Boolean previous = shadowOverride;
+        shadowOverride = enabled;
+        return previous;
+    }
+
+    static void restoreShadowOverride(Boolean previous) {
+        shadowOverride = previous;
     }
 
     static void draw(GuiGraphicsExtractor graphics, Font fallback, String text,

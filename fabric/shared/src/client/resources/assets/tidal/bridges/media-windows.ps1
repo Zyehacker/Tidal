@@ -64,7 +64,7 @@ function Get-CurrentState($Manager) {
     $session = $null
     foreach ($candidate in $Manager.GetSessions()) {
         $appId = [string]$candidate.SourceAppUserModelId
-        if ($appId -match 'Spotify') {
+        if ($appId -match '^(Spotify(?:\.exe)?|SpotifyAB\.SpotifyMusic_[A-Za-z0-9._-]+!Spotify)$') {
             $session = $candidate
             break
         }
@@ -80,6 +80,13 @@ function Get-CurrentState($Manager) {
         [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows, ContentType=WindowsRuntime])
     $timeline = $session.GetTimelineProperties()
     $playback = $session.GetPlaybackInfo()
+    $playbackStatus = $playback.PlaybackStatus.ToString()
+    if ($playbackStatus -notin @('Playing', 'Paused')) {
+        return @{
+            title = ''; artist = ''; album = ''; app = ''; playing = $false
+            position_ms = 0; duration_ms = 0; art = ''
+        }
+    }
     $position = [Math]::Max(0, [long]$timeline.Position.TotalMilliseconds)
     $duration = [Math]::Max(0, [long](
         $timeline.EndTime.TotalMilliseconds - $timeline.StartTime.TotalMilliseconds))
@@ -130,7 +137,7 @@ function Get-CurrentState($Manager) {
         artist = $artist
         album = $album
         app = $app
-        playing = $playback.PlaybackStatus.ToString() -eq 'Playing'
+        playing = $playbackStatus -eq 'Playing'
         position_ms = $position
         duration_ms = $duration
         art = $cover

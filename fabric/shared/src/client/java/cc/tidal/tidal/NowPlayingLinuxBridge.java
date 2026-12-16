@@ -115,6 +115,8 @@ final class NowPlayingLinuxBridge implements AutoCloseable {
         NowPlayingTrack pausedCandidate = NowPlayingTrack.empty();
         String pausedService = null;
         for (String service : services) {
+            String app = service.substring(PLAYER_PREFIX.length());
+            if (!NowPlayingTrack.isSpotifyApplication(app)) continue;
             try {
                 Properties properties = connection.getRemoteObject(
                         service, PLAYER_PATH, Properties.class);
@@ -129,8 +131,6 @@ final class NowPlayingLinuxBridge implements AutoCloseable {
                 long position = milliseconds(unwrapped(state.get("Position")));
                 long duration = milliseconds(value(metadata, "mpris:length"));
                 String art = text(metadata, "mpris:artUrl");
-                String app = service.substring(PLAYER_PREFIX.length());
-
                 JsonObject json = new JsonObject();
                 json.addProperty("title", title);
                 json.addProperty("artist", artist);
@@ -153,7 +153,7 @@ final class NowPlayingLinuxBridge implements AutoCloseable {
                     activePlayer = service;
                     return candidate;
                 }
-                if (!pausedCandidate.hasTrack()) {
+                if ("Paused".equalsIgnoreCase(status) && !pausedCandidate.hasTrack()) {
                     pausedCandidate = candidate;
                     pausedService = service;
                 }

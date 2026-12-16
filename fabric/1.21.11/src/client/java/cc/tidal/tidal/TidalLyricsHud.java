@@ -11,30 +11,41 @@
 
 package cc.tidal.tidal;
 
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class TidalLyricsHud {
+    private static final Logger LOGGER = LoggerFactory.getLogger("Tidal");
+    private static final Set<String> RASTER_FAILURES = ConcurrentHashMap.newKeySet();
     private static final int WIDTH = 320;
     private static final int HEIGHT = 62;
-    private static final LyricsService SERVICE =
-            new LyricsService(FabricLoader.getInstance().getConfigDir());
     private static volatile SyncedLyrics lyrics = SyncedLyrics.EMPTY;
     private static volatile String requestedMedia = "";
     private static int displayedLine = -1;
-    private static String outgoingLine = "";
-    private static TidalMotion.Spring crossfade = new TidalMotion.Spring(1.0f);
+    private static TidalMotion.Tween crossfade = new TidalMotion.Tween(1.0f);
     private static long inactiveAt;
+    private static volatile boolean testMode;
+    private static final String[] TEST_LINES = {
+            "夜に駆ける", "안녕하세요 세계", "你好，世界", "مرحبا بالعالم",
+            "שלום עולם", "नमस्ते दुनिया", "สวัสดีชาวโลก", "Привет, мир",
+            "Γειά σου Κόσμε", "Hello 🌊✨"
+    };
 
     private TidalLyricsHud() {}
 
     static int width(TidalModule module) {
-        return (int) Math.ceil(WIDTH * module.scale);
+        return (int) Math.ceil((WIDTH + TidalHud.modulePadding(module) * 2)
+                * TidalHud.moduleScale(module));
     }
 
     static int height(TidalModule module) {
-        return (int) Math.ceil(HEIGHT * module.scale);
+        return (int) Math.ceil((HEIGHT + TidalHud.modulePadding(module) * 2)
+                * TidalHud.moduleScale(module));
     }
 
     static void tick() {
@@ -59,24 +70,50 @@ public final class TidalLyricsHud {
         requestedMedia = key;
         lyrics = SyncedLyrics.EMPTY;
         displayedLine = -1;
-        outgoingLine = "";
-        crossfade = new TidalMotion.Spring(1.0f);
-        SERVICE.load(track).whenComplete((loaded, failure) -> {
-            if (key.equals(requestedMedia)) {
-                lyrics = loaded == null ? SyncedLyrics.EMPTY : loaded;
-            }
-        });
+        crossfade = new TidalMotion.Tween(1.0f);
+        // Lyrics are pushed by the Python service; rendering never performs network I/O.
     }
 
     static void close() {
         clear();
     }
 
+    static void acceptServiceLyrics(String trackId, SyncedLyrics loaded) {
+        Minecraft.getInstance().execute(() -> {
+            NowPlayingTrack current = TidalNowPlayingHud.currentTrack();
+            if (current == null || !current.hasTrack()) return;
+            requestedMedia = mediaKey(current);
+            lyrics = loaded == null ? SyncedLyrics.EMPTY : loaded;
+            displayedLine = -1;
+            crossfade = new TidalMotion.Tween(1.0f);
+        });
+    }
+
+    static void toggleTest() { testMode = !testMode; }
+
+    static boolean testMode() { return testMode; }
+
+    static void renderTest(GuiGraphics graphics, Minecraft client) {
+        int width = client.getWindow().getGuiScaledWidth();
+        int lineWidth = Math.max(1, (int) (width * 0.70));
+        int center = width / 2;
+        int y = Math.max(12, client.getWindow().getGuiScaledHeight() / 14);
+        TidalUi.cleanCard(graphics, center - Math.min(lineWidth, 520) / 2,
+                y - 8, Math.min(lineWidth, 520), 250);
+        for (int i = 0; i < TEST_LINES.length; i++) {
+            int fontPx = i == 0 ? 22 : 18;
+            TidalLyricsRasterizer.prewarm(TEST_LINES[i], lineWidth, fontPx,
+                    LiquidGlassAssets.deviceScaleX(), LiquidGlassAssets.deviceScaleY());
+            TidalLyricsRasterizer.draw(graphics, TEST_LINES[i], center,
+                    y + i * 23, lineWidth, fontPx, TidalUi.PRIMARY);
+        }
+    }
+
     static boolean hasRenderableLine(long now) {
         SyncedLyrics current = lyrics;
         NowPlayingTrack track = TidalNowPlayingHud.currentTrack();
         return !current.isEmpty() && track.hasTrack()
-                && current.currentLine(track.positionAt(now)) >= 0;
+                && (current.currentLine(track.positionAt(now)) >= 0 || !current.plainText().isBlank());
     }
 
     private static void clear() {
@@ -84,8 +121,8 @@ public final class TidalLyricsHud {
         requestedMedia = "";
         lyrics = SyncedLyrics.EMPTY;
         displayedLine = -1;
-        outgoingLine = "";
-        crossfade = new TidalMotion.Spring(1.0f);
+        crossfade = new TidalMotion.Tween(1.0f);
+        TidalLyricsRasterizer.clear();
     }
 
     static void render(GuiGraphics graphics, Minecraft client,
@@ -97,39 +134,57 @@ public final class TidalLyricsHud {
         if (current.isEmpty() || !track.hasTrack()) return;
 
         int lineIndex = current.currentLine(track.positionAt(System.currentTimeMillis()));
-        if (lineIndex < 0) return;
-        if (lineIndex != displayedLine) {
-            outgoingLine = displayedLine >= 0 && displayedLine < current.lines().size()
-                    ? current.lines().get(displayedLine).text() : "";
-            displayedLine = lineIndex;
-            crossfade = new TidalMotion.Spring(outgoingLine.isEmpty() ? 1.0f : 0.0f);
+        if (lineIndex < 0) {
+            if (!current.plainText().isBlank()) {
+                int vw = client.getWindow().getGuiScaledWidth();
+                int vh = client.getWindow().getGuiScaledHeight();
+                TidalLyricsRasterizer.draw(graphics, current.plainText().replace('\n', ' '),
+                        vw / 2, Math.max(14, vh / 12) + 8, Math.max(1, vw * 7 / 10), 16,
+                        TidalHud.moduleTextColor(module));
+            }
+            return;
         }
-        float progress = crossfade.step(1.0f, 190.0f, 0.92f);
-
         int viewportWidth = client.getWindow().getGuiScaledWidth();
         int viewportHeight = client.getWindow().getGuiScaledHeight();
-        int x = TidalHud.x(module, viewportWidth);
-        int y = TidalHud.y(module, viewportHeight);
-        int scaledWidth = width(module);
-        int scaledHeight = height(module);
-        TidalHud.drawModuleBackground(graphics, module, x, y, scaledWidth, scaledHeight);
-        var pose = graphics.pose();
-        pose.pushMatrix();
-        pose.translate(x, y);
-        pose.scale(module.scale, module.scale);
-        if (!outgoingLine.isEmpty() && progress < 1.0f) {
-            drawLine(graphics, client, outgoingLine, WIDTH / 2, 8, 1.18f,
-                    TidalUi.withOpacity(module.textColor, 1.0f - progress), WIDTH - 24);
+        if (lineIndex != displayedLine) {
+            boolean hasPriorLine = displayedLine >= 0;
+            displayedLine = lineIndex;
+            crossfade = new TidalMotion.Tween(hasPriorLine ? 0.0f : 1.0f);
+            if (hasPriorLine) crossfade.retarget(1.0f, 220);
+            double sx = LiquidGlassAssets.deviceScaleX();
+            double sy = LiquidGlassAssets.deviceScaleY();
+            int width = Math.max(1, (int) Math.floor(viewportWidth * 0.70));
+            for (int i = Math.max(0, lineIndex - 2);
+                 i <= Math.min(current.lines().size() - 1, lineIndex + 2); i++) {
+                String text = current.lines().get(i).text();
+                TidalLyricsRasterizer.prewarm(text, width, 22, sx, sy);
+                TidalLyricsRasterizer.prewarm(text, width, 12, sx, sy);
+                TidalLyricsRasterizer.prewarm(text, width, 14, sx, sy);
+            }
         }
-        String currentLine = current.lines().get(lineIndex).text();
-        drawLine(graphics, client, currentLine, WIDTH / 2, 8, 1.18f,
-                TidalUi.withOpacity(module.textColor, progress), WIDTH - 24);
+        float progress = crossfade.step();
+        int lineWidth = Math.max(1, (int) Math.floor(viewportWidth * 0.70));
+        int centerX = viewportWidth / 2;
+        int baseY = Math.max(14, viewportHeight / 12);
+        if (TidalHud.moduleBackgroundEnabled(module)) {
+            int glassWidth = Math.min(lineWidth, 520);
+            TidalHud.drawModuleBackground(graphics, module,
+                    centerX - glassWidth / 2, baseY - 8, glassWidth, 84);
+        }
+        int textColor = TidalHud.moduleTextColor(module);
+        if (lineIndex > 0) {
+            TidalLyricsRasterizer.draw(graphics, current.lines().get(lineIndex - 1).text(),
+                    centerX, baseY - 12 - Math.round(progress * 4), lineWidth, 12,
+                    TidalUi.withOpacity(textColor, 0.40f - progress * 0.12f));
+        }
+        TidalLyricsRasterizer.draw(graphics, current.lines().get(lineIndex).text(),
+                centerX, baseY + 8 - Math.round((1.0f - progress) * 5),
+                lineWidth, 22, TidalUi.withOpacity(textColor, progress));
         if (lineIndex + 1 < current.lines().size()) {
-            drawLine(graphics, client, current.lines().get(lineIndex + 1).text(),
-                    WIDTH / 2, 36, 0.84f,
-                    TidalUi.withOpacity(module.textColor, 0.46f), WIDTH - 24);
+            TidalLyricsRasterizer.draw(graphics, current.lines().get(lineIndex + 1).text(),
+                    centerX, baseY + 36, lineWidth, 14,
+                    TidalUi.withOpacity(textColor, 0.55f));
         }
-        pose.popMatrix();
     }
 
     static void renderTitleOverlay(GuiGraphics graphics, Minecraft client) {
@@ -138,7 +193,13 @@ public final class TidalLyricsHud {
         NowPlayingTrack track = TidalNowPlayingHud.currentTrack();
         if (current.isEmpty() || !track.hasTrack()) return;
         int lineIndex = current.currentLine(track.positionAt(System.currentTimeMillis()));
-        if (lineIndex < 0) return;
+        if (lineIndex < 0) {
+            if (!current.plainText().isBlank()) TidalLyricsRasterizer.draw(graphics,
+                    current.plainText().replace('\n', ' '), client.getWindow().getGuiScaledWidth() / 2,
+                    Math.max(12, client.getWindow().getGuiScaledHeight() - 108),
+                    Math.min(460, client.getWindow().getGuiScaledWidth() - 24), 16, TidalUi.PRIMARY);
+            return;
+        }
 
         int width = Math.min(460, client.getWindow().getGuiScaledWidth() - 24);
         if (width < 180) return;
@@ -146,26 +207,22 @@ public final class TidalLyricsHud {
         int x = (client.getWindow().getGuiScaledWidth() - width) / 2;
         int y = Math.max(12, client.getWindow().getGuiScaledHeight() - height - 108);
         TidalUi.cleanCard(graphics, x, y, width, height);
-        drawLine(graphics, client, current.lines().get(lineIndex).text(),
-                x + width / 2, y + 9, 1.22f, TidalUi.PRIMARY, width - 28);
+        TidalLyricsRasterizer.draw(graphics, current.lines().get(lineIndex).text(),
+                x + width / 2, y + 9, width - 28, 20, TidalUi.PRIMARY);
         if (lineIndex + 1 < current.lines().size()) {
-            drawLine(graphics, client, current.lines().get(lineIndex + 1).text(),
-                    x + width / 2, y + 37, 0.88f,
-                    TidalUi.withOpacity(TidalUi.SECONDARY, 0.56f), width - 28);
+            TidalLyricsRasterizer.draw(graphics, current.lines().get(lineIndex + 1).text(),
+                    x + width / 2, y + 37, width - 28, 14,
+                    TidalUi.withOpacity(TidalUi.SECONDARY, 0.56f));
         }
     }
 
-    private static void drawLine(GuiGraphics graphics, Minecraft client,
-                                 String text, int centerX, int y, float scale,
-                                 int color, int maxWidth) {
-        var pose = graphics.pose();
-        pose.pushMatrix();
-        pose.translate(centerX, y);
-        pose.scale(scale, scale);
-        String fitted = TidalUi.fitText(client.font, text,
-                Math.max(1, (int) (maxWidth / scale)));
-        TidalUi.centeredLabel(graphics, client.font, fitted, 0, 0, color);
-        pose.popMatrix();
+    static void logRasterFailure(String text, Throwable failure) {
+        String script = text.codePoints().mapToObj(Character.UnicodeScript::of)
+                .map(Enum::name).distinct().sorted().reduce((a, b) -> a + "," + b)
+                .orElse("UNKNOWN");
+        if (RASTER_FAILURES.add(script)) {
+            LOGGER.warn("Could not rasterize lyrics for Unicode script {}", script, failure);
+        }
     }
 
     private static String mediaKey(NowPlayingTrack track) {
