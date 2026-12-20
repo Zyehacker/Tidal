@@ -16,6 +16,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
@@ -417,10 +419,9 @@ public final class CapeBackendBridge implements AutoCloseable {
         try {
             pixels = CapeImages.toNativeImage(decoded.frames().getFirst(),
                     decoded.width(), decoded.height());
-            DynamicTexture texture = new DynamicTexture(
+            DynamicTexture texture = new TidalCapeTexture(
                     () -> "Tidal cape " + String.valueOf(active.cape.capeId()), pixels);
             pixels = null;
-            texture.upload();
             Minecraft.getInstance().getTextureManager().register(textureId, texture);
             active.textureId = textureId;
             active.texture = texture;
@@ -449,7 +450,9 @@ public final class CapeBackendBridge implements AutoCloseable {
             if (!active.cape.animationLoop()) return;
             next = 0;
         }
-        CapeImages.copyInto(active.texture.getPixels(), active.animationFrames.get(next));
+        NativeImage pixels = active.texture.getPixels();
+        if (pixels == null) return;
+        CapeImages.copyInto(pixels, active.animationFrames.get(next));
         active.texture.upload();
         active.frameIndex = next;
         active.nextFrameNanos = now + TimeUnit.MILLISECONDS.toNanos(
@@ -645,5 +648,13 @@ public final class CapeBackendBridge implements AutoCloseable {
         String message = cause.getMessage();
         return cause.getClass().getSimpleName()
                 + (message == null || message.isBlank() ? "" : ": " + message);
+    }
+
+    private static final class TidalCapeTexture extends DynamicTexture {
+        private TidalCapeTexture(java.util.function.Supplier<String> label, NativeImage pixels) {
+            super(label, pixels);
+            // Keep pixel-art and HD cape seams crisp without wrap bleed on OpenGL or Vulkan.
+            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        }
     }
 }

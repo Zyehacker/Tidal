@@ -438,7 +438,7 @@ public final class TidalHud {
                                 TidalModule module, String label, int x, int y,
                                 int width, int height, int key, int originX, int originY) {
         boolean pressed = TidalData.inputDown(key);
-        drawKeyCap(graphics, module, originX, originY, x, y, width, height,
+        drawKeyCap(graphics, module, x, y, width, height, pressed,
                 pressed ? module.accentColor : moduleBackgroundColor(module));
         int labelWidth = TidalUi.textWidth(client.font, label);
         int labelX = alignedTextX(module, x, x + width, label);
@@ -453,7 +453,7 @@ public final class TidalHud {
                                      int originX, int originY) {
         int key = button == 0 ? TidalData.KEY_LMB : TidalData.KEY_RMB;
         boolean pressed = TidalData.inputDown(key);
-        drawKeyCap(graphics, module, originX, originY, x, y, width, height,
+        drawKeyCap(graphics, module, x, y, width, height, pressed,
                 pressed ? module.accentColor : moduleBackgroundColor(module));
         int textColor = pressed ? TidalTheme.PRIMARY : moduleTextColor(module);
         int labelWidth = TidalUi.textWidth(client.font, label);
@@ -466,18 +466,17 @@ public final class TidalHud {
     }
 
     private static void drawKeyCap(GuiGraphicsExtractor graphics, TidalModule module,
-                                   int originX, int originY, int x, int y,
-                                   int width, int height, int color) {
+                                   int x, int y, int width, int height,
+                                   boolean pressed, int color) {
         if (!moduleBackgroundEnabled(module)) return;
-        float scale = moduleScale(module);
-        int padding = modulePadding(module);
-        int screenX = originX + Math.round((x + padding) * scale);
-        int screenY = originY + Math.round((y + padding) * scale);
-        int screenWidth = Math.max(1, Math.round(width * scale));
-        int screenHeight = Math.max(1, Math.round(height * scale));
-        int radius = Math.round(cornerRadius(module, width, height) * scale);
-        TidalUi.roundedSdfFill(graphics, screenX, screenY, screenWidth, screenHeight,
-                TidalUi.withOpacity(color, moduleBackgroundOpacity(module) / 100.0f), radius);
+        float opacity = moduleBackgroundOpacity(module) / 100.0f;
+        int radius = cornerRadius(module, width, height);
+        if (!pressed && TidalUi.hudGlass(graphics, x, y, width, height,
+                radius, opacity, Math.min(1.0f, opacity * 0.95f))) {
+            return;
+        }
+        TidalUi.roundedSdfFill(graphics, x, y, width, height,
+                TidalUi.withOpacity(color, opacity), radius);
     }
 
     private static void drawMergedSurfaces(GuiGraphicsExtractor graphics, Minecraft client,
@@ -584,14 +583,34 @@ public final class TidalHud {
         switch (module.hudStyle) {
             case MINIMAL, TRANSPARENT -> {
             }
-            case SUBTLE -> TidalUi.roundedSdfFill(graphics, x, y, width, height,
-                    TidalUi.withOpacity(color, opacity * 0.55f), radius);
-            case ROUNDED -> TidalUi.roundedSdfFill(graphics, x, y, width, height,
-                    background, radius);
-            case SQUARE -> graphics.fill(x, y, x + width, y + height, background);
-            case BORDERED -> TidalUi.roundedSdfShape(graphics, x, y, width, height,
-                    TidalUi.withOpacity(TidalTheme.BORDER_ELEVATED, opacity),
-                    background, radius);
+            case SUBTLE -> {
+                if (!TidalUi.hudGlass(graphics, x, y, width, height,
+                        radius, opacity * 0.72f, opacity * 0.65f)) {
+                    TidalUi.roundedSdfFill(graphics, x, y, width, height,
+                            TidalUi.withOpacity(color, opacity * 0.55f), radius);
+                }
+            }
+            case ROUNDED -> {
+                if (!TidalUi.hudGlass(graphics, x, y, width, height,
+                        radius, opacity, Math.min(1.0f, opacity * 0.95f))) {
+                    TidalUi.roundedSdfFill(graphics, x, y, width, height,
+                            background, radius);
+                }
+            }
+            case SQUARE -> {
+                if (!TidalUi.hudGlass(graphics, x, y, width, height,
+                        0, opacity, opacity * 0.85f)) {
+                    graphics.fill(x, y, x + width, y + height, background);
+                }
+            }
+            case BORDERED -> {
+                if (!TidalUi.hudGlass(graphics, x, y, width, height,
+                        radius, opacity, Math.min(1.0f, opacity * 1.15f))) {
+                    TidalUi.roundedSdfShape(graphics, x, y, width, height,
+                            TidalUi.withOpacity(TidalTheme.BORDER_ELEVATED, opacity),
+                            background, radius);
+                }
+            }
         }
     }
 

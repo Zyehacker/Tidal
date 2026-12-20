@@ -98,19 +98,21 @@ final class TidalTheme {
 
     static final class Surface {
         static final Surface WINDOW = new Surface(
-                Radius.WINDOW, 0xFF17151E, 0.64f, 0.72f, 0.68f, 0.04f);
+                Radius.WINDOW, 0xFF17151E, 0.64f, 0.72f, 0.68f, 0.08f, 0.85f, 2.2f);
         static final Surface PANEL = new Surface(
-                Radius.PANEL, 0xFF201D29, 0.62f, 0.58f, 0.68f, 0.03f);
+                Radius.PANEL, 0xFF201D29, 0.62f, 0.62f, 0.68f, 0.06f, 0.68f, 1.4f);
         static final Surface INSPECTOR = new Surface(
-                Radius.PANEL, 0xFF201D29, 0.98f, 0.14f, 0.68f, 0.03f);
+                Radius.PANEL, 0xFF191724, 0.86f, 0.78f, 0.82f, 0.11f, 0.92f, 2.8f);
         static final Surface PANEL_INSET = new Surface(
-                Radius.PANEL, 0xFF191722, 0.58f, 0.50f, 0.68f, 0.025f);
+                Radius.PANEL, 0xFF191722, 0.58f, 0.52f, 0.68f, 0.04f, 0.38f, 0.6f);
         static final Surface CONTROL = new Surface(
-                Radius.CONTROL, 0xFF252330, 0.54f, 0.44f, 0.68f, 0.025f);
+                Radius.CONTROL, 0xFF252330, 0.54f, 0.50f, 0.68f, 0.06f, 0.62f, 1.0f);
         static final Surface CONTROL_HOVER = new Surface(
-                Radius.CONTROL, 0xFF302C3A, 0.68f, 0.44f, 0.68f, 0.035f);
+                Radius.CONTROL, 0xFF302C3A, 0.68f, 0.52f, 0.82f, 0.095f, 0.78f, 1.4f);
         static final Surface CONTROL_PRESSED = new Surface(
-                Radius.CONTROL, 0xFF201D29, 0.62f, 0.38f, 0.68f, 0.02f);
+                Radius.CONTROL, 0xFF201D29, 0.62f, 0.44f, 0.68f, 0.04f, 0.45f, 0.5f);
+        static final Surface HUD_GLASS = new Surface(
+                Radius.CARD, 0xFF14131B, 0.34f, 0.68f, 0.74f, 0.085f, 0.92f, 1.6f);
 
         final int radius;
         int tintColor;
@@ -118,24 +120,32 @@ final class TidalTheme {
         float blur;
         float borderAlpha;
         float topHighlight;
+        float refraction;
+        float elevation;
 
         private Surface(int radius, int tintColor, float tintAlpha, float blur,
-                        float borderAlpha, float topHighlight) {
+                        float borderAlpha, float topHighlight,
+                        float refraction, float elevation) {
             this.radius = radius;
             this.tintColor = tintColor;
             this.tintAlpha = tintAlpha;
             this.blur = blur;
             this.borderAlpha = borderAlpha;
             this.topHighlight = topHighlight;
+            this.refraction = refraction;
+            this.elevation = elevation;
         }
 
         private void set(int tintColor, float tintAlpha, float blur,
-                         float borderAlpha, float topHighlight) {
+                         float borderAlpha, float topHighlight,
+                         float refraction, float elevation) {
             this.tintColor = tintColor;
             this.tintAlpha = tintAlpha;
             this.blur = blur;
             this.borderAlpha = borderAlpha;
             this.topHighlight = topHighlight;
+            this.refraction = refraction;
+            this.elevation = elevation;
         }
 
         static Surface forAsset(String path) {
@@ -215,25 +225,36 @@ final class TidalTheme {
         ACCENT_SURFACE = withAlpha(ACCENT, useLight ? 0.10f : 0.13f);
         Surface.WINDOW.set(useLight ? 0xFFFAF8FC : 0xFF17151E,
                 useLight ? 0.82f : 0.64f, useLight ? 0.72f : 0.72f,
-                useLight ? 0.84f : 0.68f, useLight ? 0.12f : 0.04f);
+                useLight ? 0.84f : 0.68f, useLight ? 0.14f : 0.08f,
+                0.85f, 2.2f);
         Surface.PANEL.set(useLight ? 0xFFFCFAFD : 0xFF201D29,
-                useLight ? 0.86f : 0.62f, useLight ? 0.54f : 0.58f,
-                useLight ? 0.84f : 0.68f, useLight ? 0.12f : 0.03f);
-        Surface.INSPECTOR.set(useLight ? 0xFFFFFFFF : 0xFF201D29,
-                useLight ? 0.99f : 0.98f, useLight ? 0.12f : 0.14f,
-                0.68f, useLight ? 0.12f : 0.03f);
+                useLight ? 0.86f : 0.62f, useLight ? 0.60f : 0.62f,
+                useLight ? 0.84f : 0.68f, useLight ? 0.12f : 0.06f,
+                0.68f, 1.4f);
+        Surface.INSPECTOR.set(useLight ? 0xFFFBF9FE : 0xFF191724,
+                useLight ? 0.94f : 0.86f, useLight ? 0.76f : 0.78f,
+                useLight ? 0.88f : 0.82f, useLight ? 0.14f : 0.11f,
+                0.92f, 2.8f);
         Surface.PANEL_INSET.set(useLight ? 0xFFF3EFF7 : 0xFF191722,
-                useLight ? 0.82f : 0.58f, useLight ? 0.46f : 0.50f,
-                useLight ? 0.84f : 0.68f, useLight ? 0.10f : 0.025f);
+                useLight ? 0.82f : 0.58f, useLight ? 0.50f : 0.52f,
+                useLight ? 0.84f : 0.68f, useLight ? 0.10f : 0.04f,
+                0.38f, 0.6f);
         Surface.CONTROL.set(useLight ? 0xFFF2EEF6 : 0xFF252330,
-                useLight ? 0.82f : 0.54f, 0.44f,
-                useLight ? 0.84f : 0.68f, useLight ? 0.1f : 0.025f);
+                useLight ? 0.82f : 0.54f, 0.50f,
+                useLight ? 0.84f : 0.68f, useLight ? 0.11f : 0.06f,
+                0.62f, 1.0f);
         Surface.CONTROL_HOVER.set(useLight ? 0xFFEAE5F0 : 0xFF302C3A,
-                useLight ? 0.84f : 0.68f, 0.44f,
-                useLight ? 0.84f : 0.68f, useLight ? 0.11f : 0.035f);
+                useLight ? 0.84f : 0.68f, 0.52f,
+                useLight ? 0.90f : 0.82f, useLight ? 0.14f : 0.095f,
+                0.78f, 1.4f);
         Surface.CONTROL_PRESSED.set(useLight ? 0xFFE3DDEB : 0xFF201D29,
-                useLight ? 0.80f : 0.62f, 0.38f,
-                useLight ? 0.84f : 0.68f, useLight ? 0.08f : 0.02f);
+                useLight ? 0.80f : 0.62f, 0.44f,
+                useLight ? 0.84f : 0.68f, useLight ? 0.08f : 0.04f,
+                0.45f, 0.5f);
+        Surface.HUD_GLASS.set(useLight ? 0xFFF8F6FB : 0xFF14131B,
+                useLight ? 0.54f : 0.34f, useLight ? 0.64f : 0.68f,
+                useLight ? 0.84f : 0.74f, useLight ? 0.14f : 0.085f,
+                0.92f, 1.6f);
         TidalUi.applyThemePalette();
     }
 

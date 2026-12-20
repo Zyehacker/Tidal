@@ -29,7 +29,7 @@ public abstract class TidalFontTextureMixin {
     @Unique
     private static final String TIDAL_UI_FONT_PREFIX = "tidal:ui";
 
-    @Inject(method = "<init>", at = @At("TAIL"))
+    @Inject(method = "<init>", at = @At("TAIL"), require = 0)
     private void tidal$filterSupersampledUiGlyphs(Supplier<String> nameSupplier,
                                                    GlyphRenderTypes renderTypes,
                                                    boolean colored,

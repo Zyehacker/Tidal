@@ -1,20 +1,26 @@
 #version 330
 
 uniform sampler2D uSource;
-uniform vec2 uTexelSize;
-uniform float uOffset;
+
+layout(std140) uniform KawaseParams {
+    vec2 uTexelSize;
+    float uOffset;
+    float _pad0;
+};
+
 in vec2 texCoord;
 out vec4 fragColor;
 
 void main() {
-    vec2 d = uTexelSize * clamp(uOffset, 1.0, 2.0);
-    vec3 color = texture(uSource, texCoord + d * vec2(-1.0, -1.0)).rgb;
-    color += texture(uSource, texCoord + d * vec2(1.0, -1.0)).rgb;
-    color += texture(uSource, texCoord + d * vec2(-1.0, 1.0)).rgb;
-    color += texture(uSource, texCoord + d * vec2(1.0, 1.0)).rgb;
-    color += texture(uSource, texCoord + d * vec2(-1.0, 0.0)).rgb;
-    color += texture(uSource, texCoord + d * vec2(1.0, 0.0)).rgb;
-    color += texture(uSource, texCoord + d * vec2(0.0, -1.0)).rgb;
-    color += texture(uSource, texCoord + d * vec2(0.0, 1.0)).rgb;
-    fragColor = vec4(color * 0.125, 1.0);
+    // 8-tap Dual-Kawase tent upsample (cardinals weighted 2, diagonals weighted 1).
+    vec2 halfPixel = uTexelSize * max(0.5, uOffset);
+    vec3 color = texture(uSource, texCoord + halfPixel * vec2(-2.0,  0.0)).rgb;
+    color += texture(uSource, texCoord + halfPixel * vec2(-1.0,  1.0)).rgb * 2.0;
+    color += texture(uSource, texCoord + halfPixel * vec2( 0.0,  2.0)).rgb;
+    color += texture(uSource, texCoord + halfPixel * vec2( 1.0,  1.0)).rgb * 2.0;
+    color += texture(uSource, texCoord + halfPixel * vec2( 2.0,  0.0)).rgb;
+    color += texture(uSource, texCoord + halfPixel * vec2( 1.0, -1.0)).rgb * 2.0;
+    color += texture(uSource, texCoord + halfPixel * vec2( 0.0, -2.0)).rgb;
+    color += texture(uSource, texCoord + halfPixel * vec2(-1.0, -1.0)).rgb * 2.0;
+    fragColor = vec4(color / 12.0, 1.0);
 }

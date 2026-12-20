@@ -315,6 +315,16 @@ public final class TidalScreen extends Screen {
         return selectedForRender;
     }
 
+    static boolean inspectorOverlaps(int x, int y, int width, int height) {
+        TidalScreen screen = net.minecraft.client.Minecraft.getInstance().gui.screen() instanceof TidalScreen s ? s : null;
+        if (screen == null || !screen.inspectorOpen || screen.inspector == null) return false;
+        int ix = screen.inspector.getX();
+        int iy = screen.inspector.getY();
+        int ir = ix + screen.inspector.getWidth();
+        int ib = iy + screen.inspector.getHeight();
+        return x < ir && x + width > ix && y < ib && y + height > iy;
+    }
+
     @Override
     protected void init() {
         searchValue = search == null ? searchValue : search.getValue();
@@ -373,7 +383,7 @@ public final class TidalScreen extends Screen {
 
         boolean fullWidth = false;
         sidebarWidth = menuWidth >= 700 ? Math.round(menuWidth * 0.2f)
-                : Math.max(104, menuWidth / 4);
+                : Math.max(122, menuWidth / 4);
         gridX = menuX + (fullWidth ? GRID_INSET : sidebarWidth + GRID_INSET);
         gridY = menuY + 82;
         gridWidth = Math.max(1, menuX + menuWidth - GRID_INSET - gridX);
@@ -1813,12 +1823,12 @@ public final class TidalScreen extends Screen {
                     Math.max(1, gridWidth - 8), Math.max(72, footerY - emptyY - 10));
         }
         super.extractRenderState(graphics, mouseX, mouseY, delta);
-        if (tab == Tab.MODULES && !inspectorOpen) {
+        if (tab == Tab.MODULES && !inspectorOpen && !TidalUiTestRunner.isActive()) {
             for (TidalUi.ModuleRow card : moduleCards) {
                 if (card.visible && card.isMouseOver(mouseX, mouseY)) {
                     TidalUi.drawTooltip(graphics, font, card.getModule().description,
                             card.getX(), card.getY(), card.getWidth(), card.getHeight(),
-                            card.getY() <= gridY + ROW_PITCH);
+                            true);
                     break;
                 }
             }
@@ -2373,7 +2383,6 @@ public final class TidalScreen extends Screen {
         protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
                                                 int mouseY, float delta) {
             graphics.nextStratum();
-            graphics.fill(menuX, menuY, menuX + menuWidth, menuY + menuHeight, 0x88000000);
             float target = requestedOpen ? 1.0f : 0.0f;
             progress = spring.step(target, TidalTheme.Motion.PANEL_STIFFNESS,
                     TidalTheme.Motion.SPRING_DAMPING);
@@ -2384,6 +2393,18 @@ public final class TidalScreen extends Screen {
             }
             int slide = Math.round((1.0f - progress) * 8.0f);
             int renderX = getX() + slide;
+            int dimColor = TidalUi.withAlpha(0xFF000000, Math.round(0x78 * progress));
+            int ix = Math.max(menuX, Math.min(menuX + menuWidth, renderX));
+            int iy = Math.max(menuY, Math.min(menuY + menuHeight, getY()));
+            int ir = Math.max(ix, Math.min(menuX + menuWidth, renderX + getWidth()));
+            int ib = Math.max(iy, Math.min(menuY + menuHeight, getY() + getHeight()));
+            // Dim around the inspector without muddying its luminous glass surface.
+            if (iy > menuY) graphics.fill(menuX, menuY, menuX + menuWidth, iy, dimColor);
+            if (ib < menuY + menuHeight) {
+                graphics.fill(menuX, ib, menuX + menuWidth, menuY + menuHeight, dimColor);
+            }
+            if (ix > menuX) graphics.fill(menuX, iy, ix, ib, dimColor);
+            if (ir < menuX + menuWidth) graphics.fill(ir, iy, menuX + menuWidth, ib, dimColor);
             TidalUi.drawAsset(graphics, "tidal/ui/polyglass_module_card",
                     renderX, getY(), getWidth(), getHeight());
             if (isFocused()) {

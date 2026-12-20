@@ -18,9 +18,13 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 final class TidalRadialScreen extends Screen {
+    private static final Identifier BRAND_LOGO = Identifier.fromNamespaceAndPath(
+            "tidal", "textures/gui/liquid-glass/tidal/brand/logo.png");
     static final String MODULES = "modules";
     static final String SETTINGS = "settings";
     static final String CLOSET = "closet";
@@ -113,7 +117,9 @@ final class TidalRadialScreen extends Screen {
         float eased = progress * progress * (3.0f - 2.0f * progress);
         float scale = 0.76f + eased * 0.24f;
 
-        graphics.fill(0, 0, width, height, Math.round(0x33 * eased) << 24);
+        if (!GlassRenderer.requestBackdropDim(0.20f * eased)) {
+            graphics.fill(0, 0, width, height, Math.round(0x33 * eased) << 24);
+        }
         drawRing(graphics, scale);
         drawHub(graphics, scale);
         drawHintBar(graphics);
@@ -128,37 +134,51 @@ final class TidalRadialScreen extends Screen {
     }
 
     private void drawRing(GuiGraphicsExtractor graphics, float scale) {
-        int size = ringOuter * 2;
-        var pose = graphics.pose();
-        pose.pushMatrix();
-        pose.translate(centerX, centerY);
-        pose.scale(scale, scale);
-        pose.translate(-centerX, -centerY);
-        for (int dy = 0; dy < size; dy++) {
-            int rowBase = dy * size;
-            int y = centerY - ringOuter + dy;
-            int dx = 0;
-            while (dx < size) {
-                byte sector = mask[rowBase + dx];
-                if (sector == -1) {
-                    dx++;
-                    continue;
-                }
-                int start = dx;
-                while (dx < size && mask[rowBase + dx] == sector) dx++;
-                int x0 = centerX - ringOuter + start;
-                int x1 = centerX - ringOuter + dx;
-                if (sector == -2) {
-                    graphics.fill(x0, y, x1, y + 1, DIVIDER_COLOR);
-                } else {
-                    graphics.fill(x0, y, x1, y + 1,
-                            sector == hoveredSector ? HOVER_COLOR : BASE_COLOR);
+        if (GlassRenderer.nativeMaterialsAvailable()) {
+            float inner = hubRadius * scale + 3.0f;
+            float outer = ringOuter * scale;
+            float halfDeg = SECTOR_HALF - GAP_DEGREES;
+            for (int i = 0; i < CENTERS.length; i++) {
+                boolean hovered = i == hoveredSector;
+                int tint = hovered ? 0xFF34455E : 0xFF1A1E2A;
+                float tintAlpha = hovered ? 0.56f : 0.44f;
+                GlassRenderer.radialSector(centerX, centerY, inner, outer,
+                        CENTERS[i], halfDeg, tint, tintAlpha, hovered ? 1.0f : 0.0f,
+                        hovered ? 0.92f : 0.68f, scale, 0.90f, hovered ? 2.4f : 1.7f);
+            }
+        } else {
+            int size = ringOuter * 2;
+            var pose = graphics.pose();
+            pose.pushMatrix();
+            pose.translate(centerX, centerY);
+            pose.scale(scale, scale);
+            pose.translate(-centerX, -centerY);
+            for (int dy = 0; dy < size; dy++) {
+                int rowBase = dy * size;
+                int y = centerY - ringOuter + dy;
+                int dx = 0;
+                while (dx < size) {
+                    byte sector = mask[rowBase + dx];
+                    if (sector == -1) {
+                        dx++;
+                        continue;
+                    }
+                    int start = dx;
+                    while (dx < size && mask[rowBase + dx] == sector) dx++;
+                    int x0 = centerX - ringOuter + start;
+                    int x1 = centerX - ringOuter + dx;
+                    if (sector == -2) {
+                        graphics.fill(x0, y, x1, y + 1, DIVIDER_COLOR);
+                    } else {
+                        graphics.fill(x0, y, x1, y + 1,
+                                sector == hoveredSector ? HOVER_COLOR : BASE_COLOR);
+                    }
                 }
             }
+            pose.popMatrix();
+            drawCircle(graphics, centerX, centerY, Math.round(ringOuter * scale), RING_EDGE);
+            drawCircle(graphics, centerX, centerY, Math.round(hubRadius * scale), DIVIDER_COLOR);
         }
-        pose.popMatrix();
-        drawCircle(graphics, centerX, centerY, Math.round(ringOuter * scale), RING_EDGE);
-        drawCircle(graphics, centerX, centerY, Math.round(hubRadius * scale), DIVIDER_COLOR);
 
         Font font = Minecraft.getInstance().font;
         int midRadius = Math.round((ringOuter + hubRadius) * 0.5f * scale);
@@ -174,7 +194,8 @@ final class TidalRadialScreen extends Screen {
                     hovered ? TidalUi.PRIMARY : TidalUi.SECONDARY);
             String label = LABELS[i];
             TidalUi.captionLabel(graphics, font, label,
-                    iconX - TidalTextRenderer.width(label, TidalTheme.TypeScale.CAPTION) / 2,
+                    Math.round(iconX - TidalTextRenderer.exactWidth(
+                            label, TidalTheme.TypeScale.CAPTION) * 0.5f),
                     iconY + 14 + lift,
                     hovered ? TidalUi.PRIMARY : TidalUi.MUTED);
         }
@@ -201,19 +222,29 @@ final class TidalRadialScreen extends Screen {
 
     private void drawHub(GuiGraphicsExtractor graphics, float scale) {
         int radius = Math.round(hubRadius * scale);
-        TidalUi.roundedPanel(graphics, centerX - radius, centerY - radius,
-                radius * 2, radius * 2, HUB_BORDER, radius);
-        TidalUi.roundedPanel(graphics, centerX - radius + 1, centerY - radius + 1,
-                radius * 2 - 2, radius * 2 - 2, HUB_COLOR, radius);
-        TidalUi.drawAsset(graphics, "tidal/brand/logo", centerX - 14, centerY - 34,
-                28, 28, TidalUi.PRIMARY);
+        if (!TidalUi.hudGlass(graphics, centerX - radius, centerY - radius,
+                radius * 2, radius * 2, radius, scale, scale)) {
+            TidalUi.roundedPanel(graphics, centerX - radius, centerY - radius,
+                    radius * 2, radius * 2, HUB_BORDER, radius);
+            TidalUi.roundedPanel(graphics, centerX - radius + 1, centerY - radius + 1,
+                    radius * 2 - 2, radius * 2 - 2, HUB_COLOR, radius);
+        }
+        int logoSize = Math.max(18, Math.round(30 * scale));
+        int logoY = centerY - Math.round(36 * scale);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, BRAND_LOGO,
+                centerX - logoSize / 2, logoY, 0, 0,
+                logoSize, logoSize, 1920, 1920, 1920, 1920,
+                TidalUi.withAlpha(0xFFFFFFFF, Math.round(Math.max(0.0f, Math.min(1.0f, scale)) * 255)));
         Font font = Minecraft.getInstance().font;
         String title = "Tidal Radial";
-        TidalUi.strongLabel(graphics, font, title,
-                centerX - font.width(title) / 2, centerY - 2, TidalUi.PRIMARY);
+        float titleScale = TidalTheme.TypeScale.SECTION;
+        float titleWidth = TidalTextRenderer.exactWidth(title, titleScale);
+        TidalTextRenderer.draw(graphics, font, title,
+                centerX - titleWidth * 0.5f,
+                centerY - Math.round(1 * scale), TidalUi.PRIMARY, true, titleScale);
         String hint = hoveredSector >= 0 ? LABELS[hoveredSector] : "Hover a slice";
-        TidalUi.captionLabel(graphics, font, hint,
-                centerX - font.width(hint) / 2, centerY + 12, TidalUi.ACCENT);
+        TidalUi.centeredLabel(graphics, font, hint,
+                centerX, centerY + Math.round(16 * scale), TidalUi.ACCENT);
     }
 
     private void drawHintBar(GuiGraphicsExtractor graphics) {
@@ -224,8 +255,11 @@ final class TidalRadialScreen extends Screen {
         int barHeight = 18;
         int x = centerX - barWidth / 2;
         int y = Math.min(height - 24, centerY + ringOuter + 26);
-        TidalUi.roundedPanel(graphics, x, y, barWidth, barHeight, HINT_BAR, barHeight / 2);
-        TidalUi.captionLabel(graphics, font, text, x + 12, y + 5, TidalUi.SECONDARY);
+        if (!TidalUi.hudGlass(graphics, x, y, barWidth, barHeight, barHeight / 2, 1.0f, 1.0f)) {
+            TidalUi.roundedPanel(graphics, x, y, barWidth, barHeight, HINT_BAR, barHeight / 2);
+        }
+        TidalUi.centeredLabel(graphics, font, text, centerX,
+                y + Math.max(0, (barHeight - font.lineHeight) / 2), TidalUi.SECONDARY);
     }
 
     private int sectorAt(double mouseX, double mouseY) {

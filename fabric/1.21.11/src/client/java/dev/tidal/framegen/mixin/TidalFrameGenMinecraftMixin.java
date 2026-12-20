@@ -14,7 +14,8 @@ public abstract class TidalFrameGenMinecraftMixin {
             at = @At(
                     value = "INVOKE",
                     target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;blitToScreen()V"
-            )
+            ),
+            require = 0
     )
     private void tidal$beforeRealPresent(boolean renderLevel, CallbackInfo ci) {
         TidalFrameGenRenderer.INSTANCE.onPrePresent(Minecraft.getInstance());
