@@ -75,6 +75,7 @@ final class TidalUiTestRunner {
             new ScreenSpec("select_world", Mode.SELECT_WORLD, null, null),
             new ScreenSpec("multiplayer", Mode.MULTIPLAYER, null, null),
             new ScreenSpec("radial_menu", Mode.RADIAL, null, null),
+            new ScreenSpec("emote_wheel", Mode.EMOTES, null, null),
             new ScreenSpec("profile_account", Mode.PROFILE, null, null),
             new ScreenSpec("keybinds", Mode.KEYBINDS, null, null)
     );
@@ -82,7 +83,7 @@ final class TidalUiTestRunner {
 
     private enum Mode {
         TITLE, HUB, SOCIALS, GEAR_POPOVER, HUD_EDIT, LOADING, SELECT_WORLD, MULTIPLAYER,
-        RADIAL, PROFILE, KEYBINDS
+        RADIAL, EMOTES, PROFILE, KEYBINDS
     }
 
     private record ScreenSpec(String name, Mode mode, String arg1, String arg2) {}
@@ -282,6 +283,7 @@ final class TidalUiTestRunner {
             case SELECT_WORLD -> new SelectWorldScreen(new TidalTitleScreen());
             case MULTIPLAYER -> new JoinMultiplayerScreen(new TidalTitleScreen());
             case RADIAL -> new TidalRadialScreen(new TidalTitleScreen());
+            case EMOTES -> new TidalEmoteWheelScreen(new TidalTitleScreen());
             case PROFILE -> new TidalProfileScreen(new TidalTitleScreen());
             case KEYBINDS -> new TidalKeybindScreen(new TidalTitleScreen());
         };

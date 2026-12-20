@@ -17,7 +17,8 @@ public abstract class TidalFrameGenMinecraftMixin {
             at = @At(
                     value = "INVOKE",
                     target = "Lcom/mojang/blaze3d/systems/GpuSurface;blitFromTexture(Lcom/mojang/blaze3d/systems/CommandEncoder;Lcom/mojang/blaze3d/textures/GpuTextureView;)V"
-            )
+            ),
+            require = 0
     )
     private void tidal$prePresent(boolean renderLevel, CallbackInfo ci) {
         TidalFrameGenRenderer.INSTANCE.onPrePresent(Minecraft.getInstance());

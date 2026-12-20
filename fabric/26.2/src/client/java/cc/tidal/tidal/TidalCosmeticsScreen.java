@@ -80,6 +80,12 @@ final class TidalCosmeticsScreen extends Screen {
     private int panelHeight;
     private int pointerX;
     private int pointerY;
+    private float previewRotation = 205.0f;
+    private boolean draggingPlayerPreview;
+    private int previewCardX;
+    private int previewCardY;
+    private int previewCardWidth;
+    private int previewCardHeight;
     private long collectionReadyAtNanos;
 
     TidalCosmeticsScreen(Screen returnScreen) {
@@ -106,11 +112,16 @@ final class TidalCosmeticsScreen extends Screen {
                 panelX + panelWidth - 30, panelY + 12, 18, 18, "x",
                 TidalUi.ActionButton.Style.QUIET, this::closeScreen));
         closeButton.visible = !embedded;
-        signInButton = addRenderableWidget(new TidalUi.ActionButton(panelX + 24,
-                panelY + panelHeight - 52, 160, 28, "Sign in to Aqua",
+        int rightInset = embedded ? 8 : 24;
+        int signInWidth = Math.min(180, Math.max(120, cardAreaWidth() - 32));
+        int signInX = cardAreaX() + Math.max(0, (cardAreaWidth() - signInWidth) / 2);
+        int signInY = contentTop() + Math.min(cardHeight() - 44, Math.max(76, cardHeight() / 2 + 12));
+        signInButton = addRenderableWidget(new TidalUi.ActionButton(signInX,
+                signInY, signInWidth, 28, "Sign in to Aqua",
                 TidalUi.ActionButton.Style.PRIMARY, () -> Minecraft.getInstance().gui
                 .setScreen(new TidalProfileScreen(embedded ? host : this))));
-        refreshButton = addRenderableWidget(new TidalUi.ActionButton(panelX + panelWidth - 196,
+        refreshButton = addRenderableWidget(new TidalUi.ActionButton(
+                panelX + panelWidth - rightInset - 80,
                 panelY + (embedded ? 6 : 16), 80, 24, "Refresh",
                 TidalUi.ActionButton.Style.SECONDARY, this::refresh));
         boolean authed = TidalClient.aquaAuthenticated();
@@ -189,7 +200,7 @@ final class TidalCosmeticsScreen extends Screen {
     }
 
     private int cardAreaX() {
-        return panelX + playerPreviewWidth() + (embedded ? 8 : 16);
+        return panelX + playerPreviewWidth() + 16;
     }
 
     private int cardAreaWidth() {
@@ -197,7 +208,7 @@ final class TidalCosmeticsScreen extends Screen {
         return Math.max(1, panelX + panelWidth - inset - cardAreaX());
     }
     private int cardHeight() {
-        return Math.max(102, Math.min(196, panelHeight - (contentTop() - panelY) - 48));
+        return Math.max(124, Math.min(248, panelHeight - (contentTop() - panelY) - 44));
     }
     private boolean hasStatusLine() { return !statusLine().isBlank(); }
 
@@ -569,6 +580,12 @@ final class TidalCosmeticsScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (super.mouseClicked(event, doubleClick)) return true;
+        if (event.button() == 0 && Minecraft.getInstance().player != null
+                && event.x() >= previewCardX && event.x() < previewCardX + previewCardWidth
+                && event.y() >= previewCardY && event.y() < previewCardY + previewCardHeight) {
+            draggingPlayerPreview = true;
+            return true;
+        }
         if (event.button() != 0 || !collectionReady()) return false;
         List<TidalSocialsClient.Cosmetic> visible = pageItems();
         int columns = Math.max(1, visible.size());
@@ -589,6 +606,24 @@ final class TidalCosmeticsScreen extends Screen {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+        if (draggingPlayerPreview && event.button() == 0) {
+            previewRotation = (previewRotation - (float) deltaX * 1.4f) % 360.0f;
+            return true;
+        }
+        return super.mouseDragged(event, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (draggingPlayerPreview && event.button() == 0) {
+            draggingPlayerPreview = false;
+            return true;
+        }
+        return super.mouseReleased(event);
     }
 
     @Override
@@ -636,8 +671,21 @@ final class TidalCosmeticsScreen extends Screen {
         }
         drawPlayerPreview(graphics);
         if (!TidalClient.aquaAuthenticated()) {
-            TidalUi.label(graphics, font, "Sign in to Aqua to manage your capes.",
-                    cardAreaX(), contentTop(), TidalUi.SECONDARY);
+            int areaX = cardAreaX();
+            int areaY = contentTop();
+            int areaW = cardAreaWidth();
+            int areaH = cardHeight();
+            TidalUi.cleanCard(graphics, areaX, areaY, areaW, areaH);
+            int centerX = areaX + areaW / 2;
+            int textY = areaY + Math.max(24, areaH / 2 - 26);
+            TidalUi.strongLabel(graphics, font, "AQUA ACCOUNT",
+                    Math.round(centerX - TidalTextRenderer.exactWidth(
+                            "AQUA ACCOUNT", TidalTheme.TypeScale.SECTION) * 0.5f),
+                    textY, TidalUi.PRIMARY);
+            TidalUi.centeredLabel(graphics, font,
+                    TidalUi.fitText(font, "Sign in to manage your capes.",
+                            Math.max(1, areaW - 24)),
+                    centerX, textY + 18, TidalUi.SECONDARY);
         } else if (loading && !collectionReady()) {
             drawLoadingState(graphics);
         } else if (!collectionReady()) {
@@ -722,6 +770,10 @@ final class TidalCosmeticsScreen extends Screen {
         int y = contentTop();
         int width = Math.max(1, playerPreviewWidth() - inset);
         int height = cardHeight();
+        previewCardX = x;
+        previewCardY = y;
+        previewCardWidth = width;
+        previewCardHeight = height;
         TidalUi.cleanCard(graphics, x, y, width, height);
         TidalUi.strongLabel(graphics, font, "PLAYER PREVIEW", x + 12, y + 10,
                 TidalUi.PRIMARY);
@@ -729,7 +781,7 @@ final class TidalCosmeticsScreen extends Screen {
         if (client.player == null) {
             TidalUi.wrappedLabel(graphics, font,
                     "Join a world to see your player model and equipped cape.",
-                    x + 12, y + 42, width - 24, TidalUi.SECONDARY);
+                    x + 12, y + 40, width - 24, TidalUi.SECONDARY);
             return;
         }
         EntityRenderState state = client.getEntityRenderDispatcher()
@@ -737,13 +789,15 @@ final class TidalCosmeticsScreen extends Screen {
         state.shadowPieces.clear();
         state.outlineColor = EntityRenderState.NO_OUTLINE;
         if (state instanceof LivingEntityRenderState living) {
-            living.bodyRot = 180.0f;
+            living.bodyRot = 180.0f + previewRotation;
             living.yRot = 0.0f;
             living.xRot = 0.0f;
         }
-        int modelTop = y + 34;
+        int modelTop = y + 32;
         int modelBottom = y + height - 38;
-        graphics.entity(state, 36.0f,
+        int modelHeight = Math.max(1, modelBottom - modelTop);
+        float modelScale = Math.max(36.0f, Math.min(60.0f, modelHeight * 0.36f));
+        graphics.entity(state, modelScale,
                 new org.joml.Vector3f(0.0f, 0.0f, 0.0f),
                 new org.joml.Quaternionf().rotateZ((float) Math.PI),
                 new org.joml.Quaternionf(), x + 10, modelTop,
@@ -755,7 +809,9 @@ final class TidalCosmeticsScreen extends Screen {
                 .map(TidalSocialsClient.Cosmetic::name).findFirst()
                 .orElse("Equipped cape");
         TidalUi.label(graphics, font, TidalUi.fitText(font, capeName, width - 24),
-                x + 12, y + height - 24, TidalUi.SECONDARY);
+                x + 12, y + height - 26, TidalUi.SECONDARY);
+        TidalUi.captionLabel(graphics, font, "Drag to rotate",
+                x + 12, y + height - 14, TidalUi.MUTED);
     }
 
     private void tickPreviews() {
@@ -803,8 +859,8 @@ final class TidalCosmeticsScreen extends Screen {
             int previewX = x + (cardWidth - previewWidth) / 2;
             int previewY = cardY + 12;
             graphics.fill(previewX, previewY, previewX + previewWidth,
-                    previewY + previewHeight, 0xFF0E0E0E);
-            TidalUi.outline(graphics, previewX, previewY, previewWidth, previewHeight, 0xFF2A2A2A);
+                    previewY + previewHeight, 0x660E1118);
+            TidalUi.outline(graphics, previewX, previewY, previewWidth, previewHeight, 0x44FFFFFF);
             Preview preview = previews.get(cape.id());
             if (preview != null) {
                 graphics.blit(RenderPipelines.GUI_TEXTURED, preview.textureId,

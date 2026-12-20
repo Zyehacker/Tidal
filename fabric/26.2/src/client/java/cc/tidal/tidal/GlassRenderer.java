@@ -6,152 +6,252 @@
 
 package cc.tidal.tidal;
 
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.BindGroupLayout;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.shaders.ShaderSource;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import dev.tidal.framegen.client.render.FrameGenRenderTargets;
-import dev.tidal.framegen.client.render.FrameGenTargetAccess;
-import dev.tidal.framegen.client.render.gl.GlPostCore;
-import dev.tidal.framegen.client.render.gl.GlTarget;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
-import org.lwjgl.opengl.GL15;
-import org.lwjgl.opengl.GL21;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL20;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.FloatBuffer;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.awt.image.BufferedImage;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import javax.imageio.ImageIO;
-import java.util.function.IntConsumer;
+import java.nio.FloatBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Optional;
 
 /**
- * Tidal's native glass material backend.
+ * Tidal's backend-agnostic Apple-inspired Liquid Glass renderer.
  *
- * Composer/layout code only submits rectangles through {@link #surfaceForAsset}.
- * This class captures the world before HUD extraction, runs one shared dual-Kawase
- * pyramid, and composites all requested surfaces in one
- * fullscreen material pass immediately before Minecraft's GUI render state runs.
- * It deliberately does not allocate or blur once per panel.
+ * Uses Minecraft's Blaze3D {@link RenderPipeline}, {@link CommandEncoder},
+ * {@link RenderPass}, {@link GpuTexture}, and {@link GpuBuffer} APIs with
+ * std140 uniform blocks so the exact same pipeline runs natively on both
+ * Vulkan (compiled to SPIR-V by Blaze3D) and OpenGL — zero raw GL calls.
  */
 public final class GlassRenderer {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Glass");
-    private static final int MAX_SURFACES = 160;
+    private static final int MAX_SHAPES = 192;
     /** Target-space blur radius mapped from an 8px diffusion radius at 1080p. */
     private static final float BLUR_RADIUS_1080P = TidalTheme.Glass.BLUR_RADIUS;
-    private static final int SHAPE_DATA_COLUMNS = 7;
+    private static final int SHAPE_VEC4_STRIDE = 4;
+    private static final int SHAPE_BUFFER_BYTES = MAX_SHAPES * SHAPE_VEC4_STRIDE * 4 * Float.BYTES;
+    private static final int GLASS_PARAMS_BYTES = 48;
+    private static final int KAWASE_PARAMS_BYTES = 16;
+    private static final int WALLPAPER_PARAMS_BYTES = 16;
     private static final int QUALITY_OFF = 0;
-    private static final int QUALITY_BALANCED = 1;
     private static final int QUALITY_HIGH = 2;
     private static final int BLUR_LEVELS = 5;
-    private static final Surface[] SURFACES = new Surface[MAX_SURFACES];
-    private static final Outline[] OUTLINES = new Outline[MAX_SURFACES];
-    private static final FloatBuffer SHAPE_DATA = BufferUtils.createFloatBuffer(
-            SHAPE_DATA_COLUMNS * MAX_SURFACES * 4);
-    private static final String[] SOURCE_SAMPLERS = {"uSource"};
-    private static final int[] SOURCE_TEXTURES = new int[1];
-    private static final String[] COMPOSITE_SAMPLERS =
-            {"uBackdrop", "uShapeData", "uBackdropRaw"};
-    private static final int[] COMPOSITE_TEXTURES = new int[3];
-    private static final String[] LUMINANCE_SAMPLERS = {"uWorld", "uBlurred"};
-    private static final int[] LUMINANCE_TEXTURES = new int[2];
-    private static final IntConsumer KAWASE_UNIFORM_WRITER = GlassRenderer::writeKawaseUniforms;
-    private static final IntConsumer COMPOSITE_UNIFORM_WRITER =
-            GlassRenderer::writeCompositeUniforms;
-    private static final GlTarget[] blurPyramid = new GlTarget[BLUR_LEVELS];
-    private static GlTarget rawBackdropTarget;
-    private static GlTarget kawaseUniformSource;
-    private static int blurredTexture;
-    private static int sourceBackdropTexture;
-    private static int shapeDataTexture;
-    private static boolean shapeDataAllocated;
-    private static int compositeSurfaceCount;
-    private static int compositeOutlineCount;
-    private static int compositeWidth;
-    private static int compositeHeight;
-    private static GlTarget luminanceDiagnostic;
+    private static final int KAWASE_PASS_COUNT = (BLUR_LEVELS - 1) * 2;
+    private static final long START_NANOS = System.nanoTime();
+
+    private static final Identifier SCREENQUAD_VS =
+            Identifier.fromNamespaceAndPath("tidal", "glass/screenquad");
+    private static final Identifier WALLPAPER_FS =
+            Identifier.fromNamespaceAndPath("tidal", "glass/wallpaper");
+    private static final Identifier DOWNSAMPLE_FS =
+            Identifier.fromNamespaceAndPath("tidal", "glass/downsample");
+    private static final Identifier KAWASE_DOWN_FS =
+            Identifier.fromNamespaceAndPath("tidal", "glass/kawase_down");
+    private static final Identifier KAWASE_UP_FS =
+            Identifier.fromNamespaceAndPath("tidal", "glass/kawase_up");
+    private static final Identifier COMPOSITE_FS =
+            Identifier.fromNamespaceAndPath("tidal", "glass/composite");
+
+    private static final String SCREENQUAD_VSH = """
+            #version 330
+            out vec2 texCoord;
+            void main() {
+                vec2 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+                vec4 pos = vec4(uv * vec2(2, 2) + vec2(-1, -1), 0, 1);
+                gl_Position = pos;
+                texCoord = uv;
+            }
+            """;
+
+    private static final ShaderSource SHADER_SOURCE = (id, type) -> {
+        if (type == ShaderType.VERTEX && id.equals(SCREENQUAD_VS)) {
+            return SCREENQUAD_VSH;
+        }
+        String file = switch (id.getPath()) {
+            case "glass/wallpaper" -> "glass_wallpaper.fsh";
+            case "glass/downsample" -> "glass_downsample.fsh";
+            case "glass/kawase_down" -> "glass_kawase_down.fsh";
+            case "glass/kawase_up" -> "glass_kawase_up.fsh";
+            case "glass/composite" -> "glass_composite.fsh";
+            default -> null;
+        };
+        if (file == null) return null;
+        String path = "/assets/tidal/shaders/" + file;
+        try (InputStream in = GlassRenderer.class.getResourceAsStream(path)) {
+            if (in == null) return null;
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            LOGGER.warn("Failed to read glass shader {}", path, e);
+            return null;
+        }
+    };
+
+    private static final BindGroupLayout WALLPAPER_LAYOUT = BindGroupLayout.builder()
+            .withSampler("uWallpaper")
+            .withUniform("WallpaperParams", UniformType.UNIFORM_BUFFER)
+            .build();
+    private static final BindGroupLayout DOWNSAMPLE_LAYOUT = BindGroupLayout.builder()
+            .withSampler("uSource")
+            .build();
+    private static final BindGroupLayout KAWASE_LAYOUT = BindGroupLayout.builder()
+            .withSampler("uSource")
+            .withUniform("KawaseParams", UniformType.UNIFORM_BUFFER)
+            .build();
+    private static final BindGroupLayout COMPOSITE_LAYOUT = BindGroupLayout.builder()
+            .withSampler("uBackdrop")
+            .withSampler("uBackdropRaw")
+            .withUniform("GlassParams", UniformType.UNIFORM_BUFFER)
+            .withUniform("ShapeData", UniformType.UNIFORM_BUFFER)
+            .build();
+
+    private static final Shape[] SHAPES = new Shape[MAX_SHAPES];
+    private static final ByteBuffer SHAPE_BYTES =
+            BufferUtils.createByteBuffer(SHAPE_BUFFER_BYTES).order(ByteOrder.nativeOrder());
+    private static final FloatBuffer SHAPE_DATA = SHAPE_BYTES.asFloatBuffer();
+    private static final ByteBuffer GLASS_PARAMS_BUF =
+            BufferUtils.createByteBuffer(GLASS_PARAMS_BYTES).order(ByteOrder.nativeOrder());
+    private static final ByteBuffer KAWASE_PARAMS_BUF =
+            BufferUtils.createByteBuffer(KAWASE_PARAMS_BYTES).order(ByteOrder.nativeOrder());
+    private static final ByteBuffer WALLPAPER_PARAMS_BUF =
+            BufferUtils.createByteBuffer(WALLPAPER_PARAMS_BYTES).order(ByteOrder.nativeOrder());
+
+    private static final GpuTexture[] blurTextures = new GpuTexture[BLUR_LEVELS];
+    private static final GpuTextureView[] blurViews = new GpuTextureView[BLUR_LEVELS];
+    private static final GpuBuffer[] kawaseUbos = new GpuBuffer[KAWASE_PASS_COUNT];
+    private static GpuTexture rawBackdropTexture;
+    private static GpuTextureView rawBackdropView;
+    private static GpuTexture wallpaperTexture;
+    private static GpuTextureView wallpaperView;
+    private static GpuBuffer glassParamsUbo;
+    private static GpuBuffer shapeDataUbo;
+    private static GpuBuffer wallpaperParamsUbo;
+    private static RenderPipeline wallpaperPipeline;
+    private static RenderPipeline downsamplePipeline;
+    private static RenderPipeline kawaseDownPipeline;
+    private static RenderPipeline kawaseUpPipeline;
+    private static RenderPipeline compositePipeline;
+    private static GpuFormat mainTargetFormat;
+    private static boolean pipelinesInitialized;
+    private static boolean backendIsVulkan;
+    private static String backendName = "unknown";
+
     private static int sourceWidth = -1;
     private static int sourceHeight = -1;
-    private static int targetWidth = -1;
-    private static int targetHeight = -1;
     private static int targetDivider = -1;
-    private static int capturedMainTexture;
-    private static int wallpaperTexture;
     private static int capturedDivider = -1;
+    private static GpuTexture capturedMainTexture;
+    private static boolean capturedWallpaper;
     private static boolean frameCaptured;
+    private static boolean hudHadGlass;
+    private static float backdropDimAlpha;
     private static Object capturedScreen;
-    private static boolean debugDumpWritten;
-    private static Object luminanceScreen;
-    private static Object debugDumpScreen;
     private static boolean disabledForSession;
     private static String disableReason;
-    private static int surfaceCount;
-    private static int outlineCount;
+    private static int shapeCount;
+    private static int glassSurfaceCount;
 
     static {
-        for (int i = 0; i < MAX_SURFACES; i++) {
-            SURFACES[i] = new Surface();
-            OUTLINES[i] = new Outline();
+        for (int i = 0; i < MAX_SHAPES; i++) {
+            SHAPES[i] = new Shape();
         }
     }
 
     private GlassRenderer() {}
 
-    /** Clears the surface request list before a screen extracts its GUI state. */
+    /** Clears the per-frame batch before a screen or HUD extracts its GUI state. */
     public static void beginFrame() {
-        surfaceCount = 0;
-        outlineCount = 0;
+        shapeCount = 0;
+        glassSurfaceCount = 0;
+        backdropDimAlpha = 0.0f;
     }
 
     /** Starts a new render before world extraction; the world hook fills this frame. */
     public static void beginCaptureFrame() {
         Object screen = Minecraft.getInstance().gui.screen();
         frameCaptured = false;
-        capturedMainTexture = 0;
+        capturedMainTexture = null;
+        capturedWallpaper = false;
         if (screen != capturedScreen) {
             capturedScreen = screen;
         }
     }
 
-    /** Submit a crisp rounded control outline; this is never a glass surface. */
-    public static boolean outline(int x, int y, int width, int height, int radius,
+    /**
+     * Records a calm full-screen backdrop scrim to be drawn behind glass surfaces
+     * in the composite pass rather than as a post-glass quad that would dim the glass.
+     */
+    public static boolean requestBackdropDim(float alpha) {
+        if (!nativeMaterialsAvailable()) return false;
+        float bounded = Math.max(0.0f, Math.min(1.0f, alpha));
+        if (bounded > backdropDimAlpha) {
+            backdropDimAlpha = bounded;
+        }
+        return true;
+    }
+
+    /** Submit a crisp rounded control outline/fill in painter's order. */
+    public static boolean outline(float x, float y, float width, float height, float radius,
                                   int borderColor, int fillColor) {
-        if (disabledForSession || width <= 0 || height <= 0) return false;
+        return outline(x, y, width, height, radius, borderColor, fillColor, 1.0f);
+    }
+
+    /** Submit a crisp rounded control outline/fill with independent fade amount. */
+    public static boolean outline(float x, float y, float width, float height, float radius,
+                                  int borderColor, int fillColor, float fade) {
+        if (disabledForSession || width <= 0.0f || height <= 0.0f) return false;
         float borderAlpha = ((borderColor >>> 24) & 255) / 255.0f;
         float fillAlpha = ((fillColor >>> 24) & 255) / 255.0f;
-        for (int i = 0; i < outlineCount; i++) {
-            Outline outline = OUTLINES[i];
-            if (outline.x == x && outline.y == y && outline.width == width
-                    && outline.height == height && outline.radius == radius) {
-                outline.set(x, y, width, height, radius, borderColor, fillColor,
-                        borderAlpha, fillAlpha);
+        float boundedFade = Math.max(0.0f, Math.min(1.0f, fade));
+        if ((borderAlpha <= 0.001f && fillAlpha <= 0.001f) || boundedFade <= 0.001f) {
+            return true;
+        }
+        for (int i = shapeCount - 1; i >= 0; i--) {
+            Shape shape = SHAPES[i];
+            if (shape.isOutline && shape.matches(x, y, width, height, radius)) {
+                shape.setOutline(x, y, width, height, radius, borderColor, fillColor,
+                        borderAlpha, fillAlpha, boundedFade);
                 return true;
             }
         }
-        if (outlineCount >= MAX_SURFACES) return false;
-        OUTLINES[outlineCount++].set(x, y, width, height, radius,
-                borderColor, fillColor, borderAlpha, fillAlpha);
+        if (shapeCount >= MAX_SHAPES) return false;
+        SHAPES[shapeCount++].setOutline(x, y, width, height, radius,
+                borderColor, fillColor, borderAlpha, fillAlpha, boundedFade);
         return true;
     }
 
     /** Submits a screen-space rounded rectangle through the shared SDF batch. */
-    public static boolean roundedShape(int x, int y, int width, int height, int radius,
+    public static boolean roundedShape(float x, float y, float width, float height, float radius,
                                        int borderColor, int fillColor) {
-        return outline(x, y, width, height, radius, borderColor, fillColor);
+        return outline(x, y, width, height, radius, borderColor, fillColor, 1.0f);
     }
 
-    /**
-     * Returns true when the native renderer owns this asset's surface fill. The
-     * caller should omit the SVG draw in that case; icons and text remain native
-     * Minecraft GUI elements above the material.
-     */
+    /** Returns true when the native renderer owns this asset's surface fill. */
     public static boolean surfaceForAsset(String path, int x, int y, int width,
                                           int height, int tint) {
         TidalTheme.Surface style = TidalTheme.Surface.forAsset(path);
@@ -162,213 +262,354 @@ public final class GlassRenderer {
     /** Submit a native glass panel for legacy panel helpers and custom screens. */
     public static boolean surface(int x, int y, int width, int height, int radius,
                                   int tint, int fillColor) {
-        return surface(x, y, width, height, TidalTheme.Surface.PANEL,
-                ((fillColor >>> 24) & 255) / 255.0f);
+        return surface(x, y, width, height, radius, TidalTheme.Surface.PANEL,
+                ((fillColor >>> 24) & 255) / 255.0f,
+                ((fillColor >>> 24) & 255) / 255.0f, false);
     }
 
-    /** Submit one shared material token and its matching one-pixel border. */
-    public static boolean surface(int x, int y, int width, int height,
+    /** Submit one shared Liquid Glass material token. */
+    public static boolean surface(float x, float y, float width, float height,
                                   TidalTheme.Surface style, float alpha) {
-        return surface(x, y, width, height, style, alpha, alpha);
+        return surface(x, y, width, height, style.radius, style, alpha, alpha, false);
     }
 
-    /** Submits a material and border with independent fade amounts. */
-    public static boolean surface(int x, int y, int width, int height,
+    /** Submits a material and rim border with independent fade amounts. */
+    public static boolean surface(float x, float y, float width, float height,
                                   TidalTheme.Surface style, float alpha,
                                   float borderOpacity) {
+        return surface(x, y, width, height, style.radius, style, alpha, borderOpacity, false);
+    }
+
+    /**
+     * Submits a Liquid Glass surface. When {@code blendOverlay} is true (hover/pressed
+     * state layers), an existing matching surface is smoothly interpolated instead of
+     * replaced so buttons never fade out or flicker during interaction.
+     */
+    public static boolean surface(float x, float y, float width, float height,
+                                  TidalTheme.Surface style, float alpha,
+                                  float borderOpacity, boolean blendOverlay) {
+        return surface(x, y, width, height, style.radius, style, alpha,
+                borderOpacity, blendOverlay);
+    }
+
+    /** Submits a Liquid Glass surface with an explicit corner radius. */
+    public static boolean surface(float x, float y, float width, float height,
+                                  float radius, TidalTheme.Surface style, float alpha,
+                                  float borderOpacity, boolean blendOverlay) {
         if (disabledForSession || TidalConfig.glassQuality <= QUALITY_OFF
-                || width <= 0 || height <= 0) return false;
+                || width <= 0.0f || height <= 0.0f) return false;
         float boundedAlpha = Math.max(0.0f, Math.min(1.0f, alpha));
-        int surfaceIndex = -1;
-        for (int i = 0; i < surfaceCount; i++) {
-            Surface surface = SURFACES[i];
-            if (surface.x == x && surface.y == y && surface.width == width
-                    && surface.height == height && surface.radius == style.radius) {
-                surfaceIndex = i;
+        float boundedBorder = Math.max(0.0f, Math.min(1.0f, borderOpacity));
+        if (boundedAlpha <= 0.002f) return true;
+
+        int existingIndex = -1;
+        for (int i = shapeCount - 1; i >= 0; i--) {
+            Shape shape = SHAPES[i];
+            if (!shape.isOutline && !shape.isSector && shape.matches(x, y, width, height, radius)) {
+                existingIndex = i;
                 break;
             }
         }
-        if (surfaceIndex < 0) {
-            if (surfaceCount >= MAX_SURFACES) return false;
-            surfaceIndex = surfaceCount++;
+        if (existingIndex >= 0) {
+            Shape existing = SHAPES[existingIndex];
+            if (blendOverlay) {
+                existing.blendToward(style, boundedAlpha, boundedBorder);
+                return true;
+            }
+            existing.setGlass(x, y, width, height, radius,
+                    style.tintColor, style.tintAlpha, style.blur,
+                    style.topHighlight, style.borderAlpha * boundedBorder,
+                    boundedAlpha, style.refraction, style.elevation);
+            return true;
         }
-        SURFACES[surfaceIndex].set(x, y, width, height, style.radius,
-                style.tintColor, style.tintAlpha * boundedAlpha, style.blur,
-                style.topHighlight, style.borderAlpha);
-        float boundedBorderOpacity = Math.max(0.0f, Math.min(1.0f, borderOpacity));
-        outline(x, y, width, height, style.radius,
-                TidalUi.withAlpha(TidalTheme.BORDER_ELEVATED, Math.round(
-                        style.borderAlpha * boundedBorderOpacity * 255.0f)), 0);
+        if (shapeCount >= MAX_SHAPES) return false;
+        SHAPES[shapeCount++].setGlass(x, y, width, height, radius,
+                style.tintColor, style.tintAlpha, style.blur,
+                style.topHighlight, style.borderAlpha * boundedBorder,
+                boundedAlpha, style.refraction, style.elevation);
+        glassSurfaceCount++;
         return true;
     }
 
-    /** Called after the world and before HUD/chat extraction for Tidal screens. */
+    /** Submits an anti-aliased Liquid Glass ring sector (for radial wheels). */
+    public static boolean radialSector(float centerX, float centerY,
+                                       float innerRadius, float outerRadius,
+                                       float centerAngleDegrees, float halfAngleDegrees,
+                                       int tintColor, float tintAlpha, float hoverGlow,
+                                       float borderAlpha, float fade,
+                                       float refraction, float elevation) {
+        if (disabledForSession || TidalConfig.glassQuality <= QUALITY_OFF
+                || outerRadius <= innerRadius || outerRadius <= 0.0f) return false;
+        float boundedFade = Math.max(0.0f, Math.min(1.0f, fade));
+        if (boundedFade <= 0.002f) return true;
+        if (shapeCount >= MAX_SHAPES) return false;
+        SHAPES[shapeCount++].setSector(centerX, centerY, innerRadius, outerRadius,
+                (float) Math.toRadians(centerAngleDegrees),
+                (float) Math.toRadians(halfAngleDegrees),
+                tintColor, tintAlpha, hoverGlow, borderAlpha, boundedFade,
+                refraction, elevation);
+        glassSurfaceCount++;
+        return true;
+    }
+
+    /** Called after the world and before HUD/chat extraction. */
     public static void captureBackdrop(Minecraft client) {
-        if (!isTidalGlassScreen(client) || disabledForSession
+        boolean shouldCapture = isTidalGlassScreen(client)
+                || (client.gui.screen() == null && hudHadGlass);
+        if (!shouldCapture || disabledForSession
                 || TidalConfig.glassQuality <= QUALITY_OFF) return;
+        captureBackdropInternal(client);
+    }
+
+    private static void captureBackdropInternal(Minecraft client) {
+        if (disabledForSession || TidalConfig.glassQuality <= QUALITY_OFF) return;
         try {
             RenderSystem.assertOnRenderThread();
-            RenderTarget main = FrameGenTargetAccess.getMainTarget(client);
-            if (!FrameGenRenderTargets.supports(main)) {
-                disable("OpenGL render targets are unavailable", null);
+            GpuDevice device = RenderSystem.tryGetDevice();
+            if (device == null) return;
+            RenderTarget main = client.gameRenderer.mainRenderTarget();
+            if (main == null || main.getColorTexture() == null
+                    || main.getColorTextureView() == null) {
                 return;
             }
+            GpuTexture mainColor = main.getColorTexture();
+            GpuTextureView mainView = main.getColorTextureView();
+            GpuFormat format = mainColor.getFormat();
             int width = main.width;
             int height = main.height;
+            if (width <= 0 || height <= 0) return;
             int divider = TidalConfig.glassQuality >= QUALITY_HIGH ? 1 : 2;
-            int mainTexture = FrameGenRenderTargets.textureId(main.getColorTexture());
-            ensureTargets(width, height, divider);
-            GlPostCore post = GlPostCore.get();
             Object screen = client.gui.screen();
-            if (isMainWallpaperScreen(screen)) {
-                ensureWallpaperTexture();
-                post.runPass(post.program("glass_wallpaper"),
-                        FrameGenRenderTargets.framebuffer(main), width, height,
-                        new String[]{"uWallpaper"}, new int[]{wallpaperTexture},
-                        true, false, program -> GL20.glUniform1f(
-                                GL20.glGetUniformLocation(program, "uScreenAspect"),
-                                width / (float) height));
-            }
-            if (frameCaptured && width == sourceWidth && height == sourceHeight
-                    && divider == capturedDivider && mainTexture == capturedMainTexture) return;
-            frameCaptured = false;
-            ensureTargets(width, height, divider);
+            boolean useWallpaper = isMainWallpaperScreen(client, screen);
 
-            if (screen != debugDumpScreen) {
-                debugDumpScreen = screen;
-                debugDumpWritten = false;
+            if (!ensurePipelines(device, format)) return;
+            if (frameCaptured && width == sourceWidth && height == sourceHeight
+                    && divider == capturedDivider && mainColor == capturedMainTexture
+                    && useWallpaper == capturedWallpaper) {
+                return;
             }
-            if (debugDumpEnabled() && !debugDumpWritten) {
-                dumpStage("01-raw-capture", FrameGenRenderTargets.framebuffer(main), width, height);
+            frameCaptured = false;
+            ensureTargets(device, width, height, divider, format);
+            ensureBuffers(device);
+
+            CommandEncoder encoder = device.createCommandEncoder();
+            GpuSampler linearSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+
+            if (useWallpaper) {
+                ensureWallpaperTexture(device, encoder);
+                WALLPAPER_PARAMS_BUF.clear();
+                WALLPAPER_PARAMS_BUF.putFloat(width / (float) height);
+                WALLPAPER_PARAMS_BUF.putFloat(backendIsVulkan ? 1.0f : 0.0f);
+                WALLPAPER_PARAMS_BUF.putFloat(0.0f);
+                WALLPAPER_PARAMS_BUF.putFloat(0.0f);
+                WALLPAPER_PARAMS_BUF.flip();
+                encoder.writeToBuffer(wallpaperParamsUbo.slice(), WALLPAPER_PARAMS_BUF);
+                try (RenderPass pass = encoder.createRenderPass(
+                        () -> "Tidal Glass Wallpaper", mainView, Optional.empty())) {
+                    pass.setPipeline(wallpaperPipeline);
+                    pass.bindTexture("uWallpaper", wallpaperView, linearSampler);
+                    pass.setUniform("WallpaperParams", wallpaperParamsUbo);
+                    pass.draw(3, 1, 0, 0);
+                }
             }
-            SOURCE_TEXTURES[0] = mainTexture;
-            post.runPass(post.program("glass_downsample"), blurPyramid[0].fbo(),
-                    blurPyramid[0].width(), blurPyramid[0].height(),
-                    SOURCE_SAMPLERS, SOURCE_TEXTURES, true, false, null);
-            copyRawBackdrop(FrameGenRenderTargets.framebuffer(main), width, height);
-            int downProgram = post.program("glass_kawase_down");
+
+            // Copy full-resolution raw backdrop via Blaze3D (works natively on Vulkan & OpenGL).
+            encoder.copyTextureToTexture(mainColor, rawBackdropTexture, 0, 0, 0, 0, 0, width, height);
+
+            // Downsample into pyramid level 0.
+            try (RenderPass pass = encoder.createRenderPass(
+                    () -> "Tidal Glass Downsample", blurViews[0], Optional.empty())) {
+                pass.setPipeline(downsamplePipeline);
+                pass.bindTexture("uSource", rawBackdropView, linearSampler);
+                pass.draw(3, 1, 0, 0);
+            }
+
+            int uboSlot = 0;
+            float offset = computeKawaseOffset(divider);
             for (int level = 1; level < BLUR_LEVELS; level++) {
-                GlTarget source = blurPyramid[level - 1];
-                GlTarget destination = blurPyramid[level];
-                SOURCE_TEXTURES[0] = source.colorTexture();
-                kawaseUniformSource = source;
-                post.runPass(downProgram, destination.fbo(), destination.width(),
-                        destination.height(), SOURCE_SAMPLERS, SOURCE_TEXTURES,
-                        true, false, KAWASE_UNIFORM_WRITER);
+                GpuTexture src = blurTextures[level - 1];
+                GpuBuffer ubo = kawaseUbos[uboSlot++];
+                writeKawaseParams(encoder, ubo, src.getWidth(0), src.getHeight(0), offset);
+                try (RenderPass pass = encoder.createRenderPass(
+                        () -> "Tidal Glass Kawase Down", blurViews[level], Optional.empty())) {
+                    pass.setPipeline(kawaseDownPipeline);
+                    pass.bindTexture("uSource", blurViews[level - 1], linearSampler);
+                    pass.setUniform("KawaseParams", ubo);
+                    pass.draw(3, 1, 0, 0);
+                }
             }
-            int upProgram = post.program("glass_kawase_up");
             for (int level = BLUR_LEVELS - 2; level >= 0; level--) {
-                GlTarget source = blurPyramid[level + 1];
-                GlTarget destination = blurPyramid[level];
-                SOURCE_TEXTURES[0] = source.colorTexture();
-                kawaseUniformSource = source;
-                post.runPass(upProgram, destination.fbo(), destination.width(),
-                        destination.height(), SOURCE_SAMPLERS, SOURCE_TEXTURES,
-                        true, false, KAWASE_UNIFORM_WRITER);
+                GpuTexture src = blurTextures[level + 1];
+                GpuBuffer ubo = kawaseUbos[uboSlot++];
+                writeKawaseParams(encoder, ubo, src.getWidth(0), src.getHeight(0), offset);
+                try (RenderPass pass = encoder.createRenderPass(
+                        () -> "Tidal Glass Kawase Up", blurViews[level], Optional.empty())) {
+                    pass.setPipeline(kawaseUpPipeline);
+                    pass.bindTexture("uSource", blurViews[level + 1], linearSampler);
+                    pass.setUniform("KawaseParams", ubo);
+                    pass.draw(3, 1, 0, 0);
+                }
             }
-            blurredTexture = blurPyramid[0].colorTexture();
+
             frameCaptured = true;
-            capturedMainTexture = mainTexture;
+            capturedMainTexture = mainColor;
             capturedDivider = divider;
-            logBackdropLuminanceOnce(post, mainTexture, blurredTexture,
-                    client.gui.screen());
-            if (debugDumpEnabled() && !debugDumpWritten) {
-                dumpStage("glass-blurred-world-only", blurPyramid[0].fbo(),
-                        blurPyramid[0].width(), blurPyramid[0].height());
-                debugDumpWritten = true;
-            }
+            capturedWallpaper = useWallpaper;
         } catch (Throwable error) {
-            disable("glass backdrop capture failed", error);
+            disable("glass backdrop capture failed (" + backendName + ")", error);
         }
     }
 
-    /** Called at the head of GuiRenderer.render, after the world and before GUI quads. */
+    /** Called at the head of GuiRenderer.draw, after the world and before GUI quads. */
     public static void renderSurfaces(Minecraft client) {
-        if (client.gui.screen() == null) {
-            surfaceCount = 0;
-            frameCaptured = false;
-            if (outlineCount == 0) return;
+        boolean inGameHud = client.gui.screen() == null;
+        if (inGameHud) {
+            hudHadGlass = glassSurfaceCount > 0 && TidalConfig.glassQuality > QUALITY_OFF;
         }
-        if ((surfaceCount == 0 && outlineCount == 0) || disabledForSession) return;
-        // Screen extraction can cancel vanilla's blur hook entirely. Capture here
-        // as a frame-local fallback after render state extraction, so Tidal panels
-        // still composite on title screens and other non-world-backed screens.
-        if (surfaceCount > 0 && !frameCaptured) captureBackdrop(client);
+        if (disabledForSession) return;
+        boolean hasDim = backdropDimAlpha > 0.002f;
+        if (shapeCount == 0 && !hasDim) return;
+
+        boolean needBackdrop = glassSurfaceCount > 0
+                || isMainWallpaperScreen(client, client.gui.screen());
+        if (needBackdrop && !frameCaptured && TidalConfig.glassQuality > QUALITY_OFF) {
+            captureBackdropInternal(client);
+        }
+        if (glassSurfaceCount > 0 && !frameCaptured && !hasDim && shapeCount == glassSurfaceCount) {
+            return;
+        }
+
         try {
             RenderSystem.assertOnRenderThread();
-            RenderTarget main = FrameGenTargetAccess.getMainTarget(client);
-            if (!FrameGenRenderTargets.supports(main)) return;
-            GlPostCore post = GlPostCore.get();
+            GpuDevice device = RenderSystem.tryGetDevice();
+            if (device == null) return;
+            RenderTarget main = client.gameRenderer.mainRenderTarget();
+            if (main == null || main.getColorTexture() == null
+                    || main.getColorTextureView() == null) {
+                return;
+            }
+            GpuFormat format = main.getColorTexture().getFormat();
+            if (!ensurePipelines(device, format)) return;
+            ensureBuffers(device);
+
             int guiWidth = client.getWindow().getGuiScaledWidth();
             int guiHeight = client.getWindow().getGuiScaledHeight();
             if (guiWidth <= 0 || guiHeight <= 0) return;
 
             float scaleX = main.width / (float) guiWidth;
             float scaleY = main.height / (float) guiHeight;
-            for (int i = 0; i < surfaceCount; i++) {
-                Surface surface = SURFACES[i];
-                float left = Math.round(surface.x * scaleX);
-                float top = Math.round(surface.y * scaleY);
-                float right = Math.round((surface.x + surface.width) * scaleX);
-                float bottomEdge = Math.round((surface.y + surface.height) * scaleY);
-                float bottom = main.height - bottomEdge;
+            float minScale = Math.min(scaleX, scaleY);
+            int uploadCount = 0;
+            for (int i = 0; i < shapeCount; i++) {
+                Shape shape = SHAPES[i];
+                if (!shape.isOutline && !frameCaptured) continue;
+                float left = shape.x * scaleX;
+                float top = shape.y * scaleY;
+                float right = (shape.x + shape.width) * scaleX;
+                float bottomEdge = (shape.y + shape.height) * scaleY;
+                // Match Vulkan top-down viewport or OpenGL bottom-up viewport.
+                float rectY = backendIsVulkan ? top : (main.height - bottomEdge);
                 float width = Math.max(1.0f, right - left);
                 float height = Math.max(1.0f, bottomEdge - top);
-                putShapeData(i, 0, left, bottom, width, height);
-                putShapeData(i, 1, surface.radius * Math.min(scaleX, scaleY),
-                        surface.opacity, surface.blurStrength, surface.topHighlight);
-                putShapeData(i, 2, ((surface.baseColor >>> 16) & 255) / 255.0f,
-                        ((surface.baseColor >>> 8) & 255) / 255.0f,
-                        (surface.baseColor & 255) / 255.0f, surface.borderAlpha);
+                float radius = shape.radius * minScale;
+                if (shape.isSector) {
+                    float cx = shape.x * scaleX;
+                    float cy = backendIsVulkan ? (shape.y * scaleY) : (main.height - shape.y * scaleY);
+                    putShapeVec4(uploadCount, 0, cx, cy, shape.width * minScale, shape.height * minScale);
+                    putShapeVec4(uploadCount, 1, shape.radius, shape.blurStrength,
+                            shape.topHighlight, shape.borderAlpha);
+                    putShapeVec4(uploadCount, 2,
+                            ((shape.baseColor >>> 16) & 255) / 255.0f,
+                            ((shape.baseColor >>> 8) & 255) / 255.0f,
+                            (shape.baseColor & 255) / 255.0f,
+                            shape.opacity);
+                    putShapeVec4(uploadCount, 3, 2.0f, shape.fade,
+                            shape.refraction, shape.elevation);
+                } else if (!shape.isOutline) {
+                    putShapeVec4(uploadCount, 0, left, rectY, width, height);
+                    putShapeVec4(uploadCount, 1, radius, shape.opacity,
+                            shape.blurStrength, shape.topHighlight);
+                    putShapeVec4(uploadCount, 2,
+                            ((shape.baseColor >>> 16) & 255) / 255.0f,
+                            ((shape.baseColor >>> 8) & 255) / 255.0f,
+                            (shape.baseColor & 255) / 255.0f,
+                            shape.borderAlpha);
+                    putShapeVec4(uploadCount, 3, 0.0f, shape.fade,
+                            shape.refraction, shape.elevation);
+                } else {
+                    float strokeWidth = Math.max(0.75f, minScale);
+                    putShapeVec4(uploadCount, 0, left, rectY, width, height);
+                    putShapeVec4(uploadCount, 1, radius, strokeWidth,
+                            shape.borderAlpha, shape.fillAlpha);
+                    putShapeVec4(uploadCount, 2,
+                            ((shape.borderColor >>> 16) & 255) / 255.0f,
+                            ((shape.borderColor >>> 8) & 255) / 255.0f,
+                            (shape.borderColor & 255) / 255.0f,
+                            ((shape.fillColor >>> 16) & 255) / 255.0f);
+                    putShapeVec4(uploadCount, 3, 1.0f,
+                            ((shape.fillColor >>> 8) & 255) / 255.0f,
+                            (shape.fillColor & 255) / 255.0f,
+                            shape.fade);
+                }
+                uploadCount++;
             }
-            for (int i = 0; i < outlineCount; i++) {
-                Outline outline = OUTLINES[i];
-                float left = Math.round(outline.x * scaleX);
-                float top = Math.round(outline.y * scaleY);
-                float right = Math.round((outline.x + outline.width) * scaleX);
-                float bottomEdge = Math.round((outline.y + outline.height) * scaleY);
-                float bottom = main.height - bottomEdge;
-                float width = Math.max(1.0f, right - left);
-                float height = Math.max(1.0f, bottomEdge - top);
-                float scale = Math.min(scaleX, scaleY);
-                putShapeData(i, 3, left, bottom, width, height);
-                putShapeData(i, 4, outline.radius * scale, scale,
-                        outline.borderAlpha, outline.fillAlpha);
-                putShapeData(i, 5, ((outline.borderColor >>> 16) & 255) / 255.0f,
-                        ((outline.borderColor >>> 8) & 255) / 255.0f,
-                        (outline.borderColor & 255) / 255.0f, 1.0f);
-                putShapeData(i, 6, ((outline.fillColor >>> 16) & 255) / 255.0f,
-                        ((outline.fillColor >>> 8) & 255) / 255.0f,
-                        (outline.fillColor & 255) / 255.0f, 1.0f);
-            }
+            if (uploadCount == 0 && !hasDim) return;
 
-            int mainFbo = FrameGenRenderTargets.framebuffer(main);
-            if (surfaceCount > 0 && !frameCaptured) return;
-            int backdropTexture = surfaceCount == 0 ? 0 : blurredTexture;
-            COMPOSITE_TEXTURES[0] = backdropTexture;
-            uploadShapeData();
-            COMPOSITE_TEXTURES[1] = shapeDataTexture;
-            COMPOSITE_TEXTURES[2] = sourceBackdropTexture;
-            compositeSurfaceCount = surfaceCount;
-            compositeOutlineCount = outlineCount;
-            compositeWidth = main.width;
-            compositeHeight = main.height;
-            post.runPass(post.program("glass_composite"), mainFbo, main.width,
-                    main.height, COMPOSITE_SAMPLERS, COMPOSITE_TEXTURES,
-                    true, true, COMPOSITE_UNIFORM_WRITER);
-            if (debugDumpEnabled() && !debugDumpWritten) {
-                dumpStage("05-final-composite", mainFbo, main.width, main.height);
-                debugDumpWritten = true;
+            int screenWidth = Math.max(1, client.getWindow().getScreenWidth());
+            int screenHeight = Math.max(1, client.getWindow().getScreenHeight());
+            float cursorX = (float) (client.mouseHandler.xpos() * main.width / screenWidth);
+            float mouseY = (float) (client.mouseHandler.ypos() * main.height / screenHeight);
+            float cursorY = backendIsVulkan ? mouseY : (main.height - mouseY);
+            float time = TidalConfig.uiAnimations
+                    ? (System.nanoTime() - START_NANOS) / 1_000_000_000.0f : 0.0f;
+
+            CommandEncoder encoder = device.createCommandEncoder();
+            SHAPE_BYTES.position(0);
+            SHAPE_BYTES.limit(Math.max(16, uploadCount * SHAPE_VEC4_STRIDE * 4 * Float.BYTES));
+            encoder.writeToBuffer(shapeDataUbo.slice(0, SHAPE_BYTES.limit()), SHAPE_BYTES);
+
+            GLASS_PARAMS_BUF.clear();
+            GLASS_PARAMS_BUF.putFloat(main.width);
+            GLASS_PARAMS_BUF.putFloat(main.height);
+            GLASS_PARAMS_BUF.putFloat(cursorX);
+            GLASS_PARAMS_BUF.putFloat(cursorY);
+            GLASS_PARAMS_BUF.putFloat(time);
+            GLASS_PARAMS_BUF.putFloat(backdropDimAlpha);
+            GLASS_PARAMS_BUF.putFloat(TidalTheme.light ? 1.0f : 0.0f);
+            GLASS_PARAMS_BUF.putFloat(backendIsVulkan ? 1.0f : 0.0f);
+            GLASS_PARAMS_BUF.putInt(uploadCount);
+            GLASS_PARAMS_BUF.putInt(TidalConfig.glassQuality);
+            GLASS_PARAMS_BUF.putInt(0);
+            GLASS_PARAMS_BUF.putInt(0);
+            GLASS_PARAMS_BUF.flip();
+            encoder.writeToBuffer(glassParamsUbo.slice(), GLASS_PARAMS_BUF);
+
+            GpuTextureView safeBackdrop = frameCaptured && blurViews[0] != null
+                    ? blurViews[0] : main.getColorTextureView();
+            GpuTextureView safeRaw = frameCaptured && rawBackdropView != null
+                    ? rawBackdropView : safeBackdrop;
+            GpuSampler linearSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+
+            try (RenderPass pass = encoder.createRenderPass(
+                    () -> "Tidal Glass Composite", main.getColorTextureView(), Optional.empty())) {
+                pass.setPipeline(compositePipeline);
+                pass.bindTexture("uBackdrop", safeBackdrop, linearSampler);
+                pass.bindTexture("uBackdropRaw", safeRaw, linearSampler);
+                pass.setUniform("GlassParams", glassParamsUbo);
+                pass.setUniform("ShapeData", shapeDataUbo);
+                pass.draw(3, 1, 0, 0);
             }
         } catch (Throwable error) {
-            disable("glass material composite failed", error);
+            disable("glass material composite failed (" + backendName + ")", error);
         }
     }
 
     public static String statusLine() {
         if (disabledForSession) return "Fallback · " + disableReason;
         if (TidalConfig.glassQuality <= QUALITY_OFF) return "Disabled";
-        return frameCaptured ? "Native · shared backdrop blur" : "Native · warming up";
+        return frameCaptured
+                ? "Native · " + backendName + " liquid glass"
+                : "Native · warming up (" + backendName + ")";
     }
 
     public static boolean nativeMaterialsAvailable() {
@@ -377,153 +618,222 @@ public final class GlassRenderer {
 
     public static void close() {
         if (!RenderSystem.isOnRenderThread()) return;
-        for (GlTarget target : blurPyramid) {
-            if (target != null) target.destroy();
+        destroyTargets();
+        if (wallpaperView != null) {
+            wallpaperView.close();
+            wallpaperView = null;
         }
-        if (rawBackdropTarget != null) {
-            rawBackdropTarget.destroy();
-            rawBackdropTarget = null;
+        if (wallpaperTexture != null) {
+            wallpaperTexture.close();
+            wallpaperTexture = null;
         }
-        if (shapeDataTexture != 0) {
-            GL11.glDeleteTextures(shapeDataTexture);
-            shapeDataTexture = 0;
-            shapeDataAllocated = false;
+        if (glassParamsUbo != null) {
+            glassParamsUbo.close();
+            glassParamsUbo = null;
         }
-        if (wallpaperTexture != 0) {
-            GL11.glDeleteTextures(wallpaperTexture);
-            wallpaperTexture = 0;
+        if (shapeDataUbo != null) {
+            shapeDataUbo.close();
+            shapeDataUbo = null;
         }
-        java.util.Arrays.fill(blurPyramid, null);
-        if (luminanceDiagnostic != null) luminanceDiagnostic.destroy();
-        luminanceDiagnostic = null;
-        blurredTexture = 0;
-        sourceBackdropTexture = 0;
-        capturedMainTexture = 0;
+        if (wallpaperParamsUbo != null) {
+            wallpaperParamsUbo.close();
+            wallpaperParamsUbo = null;
+        }
+        for (int i = 0; i < KAWASE_PASS_COUNT; i++) {
+            if (kawaseUbos[i] != null) {
+                kawaseUbos[i].close();
+                kawaseUbos[i] = null;
+            }
+        }
+        pipelinesInitialized = false;
+        mainTargetFormat = null;
+    }
+
+    private static boolean ensurePipelines(GpuDevice device, GpuFormat targetFormat) {
+        if (pipelinesInitialized && targetFormat == mainTargetFormat) {
+            return true;
+        }
+        backendName = device.getDeviceInfo().backendName();
+        backendIsVulkan = backendName.toLowerCase(Locale.ROOT).contains("vulkan");
+
+        ColorTargetState offscreenColor =
+                new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL);
+        ColorTargetState opaqueMainColor =
+                new ColorTargetState(Optional.empty(), targetFormat, ColorTargetState.WRITE_ALL);
+        ColorTargetState blendMainColor =
+                new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), targetFormat, ColorTargetState.WRITE_ALL);
+
+        if (!pipelinesInitialized) {
+            downsamplePipeline = buildPipeline("pipeline/tidal_glass_downsample",
+                    DOWNSAMPLE_FS, DOWNSAMPLE_LAYOUT, offscreenColor);
+            kawaseDownPipeline = buildPipeline("pipeline/tidal_glass_kawase_down",
+                    KAWASE_DOWN_FS, KAWASE_LAYOUT, offscreenColor);
+            kawaseUpPipeline = buildPipeline("pipeline/tidal_glass_kawase_up",
+                    KAWASE_UP_FS, KAWASE_LAYOUT, offscreenColor);
+            if (!precompile(device, downsamplePipeline, "glass_downsample")
+                    || !precompile(device, kawaseDownPipeline, "glass_kawase_down")
+                    || !precompile(device, kawaseUpPipeline, "glass_kawase_up")) {
+                return false;
+            }
+        }
+
+        wallpaperPipeline = buildPipeline("pipeline/tidal_glass_wallpaper",
+                WALLPAPER_FS, WALLPAPER_LAYOUT, opaqueMainColor);
+        compositePipeline = buildPipeline("pipeline/tidal_glass_composite",
+                COMPOSITE_FS, COMPOSITE_LAYOUT, blendMainColor);
+        if (!precompile(device, wallpaperPipeline, "glass_wallpaper")
+                || !precompile(device, compositePipeline, "glass_composite")) {
+            return false;
+        }
+
+        mainTargetFormat = targetFormat;
+        pipelinesInitialized = true;
+        LOGGER.info("Initialized Tidal Liquid Glass pipelines on {} backend (flipY={})",
+                backendName, backendIsVulkan);
+        return true;
+    }
+
+    private static RenderPipeline buildPipeline(String location, Identifier fragShader,
+                                                BindGroupLayout layout, ColorTargetState colorTarget) {
+        return RenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath("tidal", location))
+                .withVertexShader(SCREENQUAD_VS)
+                .withFragmentShader(fragShader)
+                .withBindGroupLayout(layout)
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .withCull(false)
+                .withDepthStencilState(Optional.empty())
+                .withColorTargetState(colorTarget)
+                .build();
+    }
+
+    private static boolean precompile(GpuDevice device, RenderPipeline pipeline, String label) {
+        CompiledRenderPipeline compiled = device.precompilePipeline(pipeline, SHADER_SOURCE);
+        if (!compiled.isValid()) {
+            disable("shader pipeline invalid for " + label + " on " + backendName, null);
+            return false;
+        }
+        return true;
+    }
+
+    private static void ensureBuffers(GpuDevice device) {
+        int usage = GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST;
+        if (glassParamsUbo == null) {
+            glassParamsUbo = device.createBuffer(() -> "Tidal Glass Params", usage, GLASS_PARAMS_BYTES);
+        }
+        if (shapeDataUbo == null) {
+            shapeDataUbo = device.createBuffer(() -> "Tidal Glass Shapes", usage, SHAPE_BUFFER_BYTES);
+        }
+        if (wallpaperParamsUbo == null) {
+            wallpaperParamsUbo = device.createBuffer(() -> "Tidal Glass Wallpaper Params", usage, WALLPAPER_PARAMS_BYTES);
+        }
+        for (int i = 0; i < KAWASE_PASS_COUNT; i++) {
+            if (kawaseUbos[i] == null) {
+                int slot = i;
+                kawaseUbos[i] = device.createBuffer(() -> "Tidal Glass Kawase " + slot, usage, KAWASE_PARAMS_BYTES);
+            }
+        }
+    }
+
+    private static void destroyTargets() {
+        for (int i = 0; i < BLUR_LEVELS; i++) {
+            if (blurViews[i] != null) {
+                blurViews[i].close();
+                blurViews[i] = null;
+            }
+            if (blurTextures[i] != null) {
+                blurTextures[i].close();
+                blurTextures[i] = null;
+            }
+        }
+        if (rawBackdropView != null) {
+            rawBackdropView.close();
+            rawBackdropView = null;
+        }
+        if (rawBackdropTexture != null) {
+            rawBackdropTexture.close();
+            rawBackdropTexture = null;
+        }
+        capturedMainTexture = null;
         capturedDivider = -1;
-        sourceWidth = sourceHeight = targetWidth = targetHeight = targetDivider = -1;
+        capturedWallpaper = false;
+        sourceWidth = sourceHeight = targetDivider = -1;
         frameCaptured = false;
     }
 
-    private static void ensureTargets(int width, int height, int divider) {
+    private static void ensureTargets(GpuDevice device, int width, int height,
+                                      int divider, GpuFormat mainFormat) {
         int scaledWidth = Math.max(1, (width + divider - 1) / divider);
         int scaledHeight = Math.max(1, (height + divider - 1) / divider);
-        if (blurPyramid[0] == null || width != sourceWidth || height != sourceHeight
+        if (blurTextures[0] == null || rawBackdropTexture == null
+                || rawBackdropTexture.getFormat() != mainFormat
+                || width != sourceWidth || height != sourceHeight
                 || divider != targetDivider) {
-            close();
+            destroyTargets();
+            int offscreenUsage = GpuTexture.USAGE_TEXTURE_BINDING
+                    | GpuTexture.USAGE_RENDER_ATTACHMENT;
             int levelWidth = scaledWidth;
             int levelHeight = scaledHeight;
             for (int level = 0; level < BLUR_LEVELS; level++) {
-                blurPyramid[level] = new GlTarget("Tidal Glass Kawase " + level,
-                        levelWidth, levelHeight, false);
+                int lvl = level;
+                GpuTexture tex = device.createTexture(() -> "Tidal Glass Kawase " + lvl,
+                        offscreenUsage, GpuFormat.RGBA8_UNORM, levelWidth, levelHeight, 1, 1);
+                blurTextures[level] = tex;
+                blurViews[level] = device.createTextureView(tex);
                 levelWidth = Math.max(1, (levelWidth + 1) / 2);
                 levelHeight = Math.max(1, (levelHeight + 1) / 2);
             }
-            rawBackdropTarget = new GlTarget("Tidal Glass Raw Backdrop",
-                    scaledWidth, scaledHeight, false);
+            // Keep raw backdrop full-res and matching mainFormat for Blaze3D copyTextureToTexture.
+            int rawUsage = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING;
+            rawBackdropTexture = device.createTexture(() -> "Tidal Glass Raw Backdrop",
+                    rawUsage, mainFormat, width, height, 1, 1);
+            rawBackdropView = device.createTextureView(rawBackdropTexture);
             sourceWidth = width;
             sourceHeight = height;
-            targetWidth = scaledWidth;
-            targetHeight = scaledHeight;
             targetDivider = divider;
         }
     }
 
-    private static void copyRawBackdrop(int sourceFramebuffer, int sourceWidth,
-                                        int sourceHeight) {
-        int previousRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        int previousDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        try {
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, sourceFramebuffer);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, rawBackdropTarget.fbo());
-            GL30.glBlitFramebuffer(0, 0, sourceWidth, sourceHeight,
-                    0, 0, rawBackdropTarget.width(), rawBackdropTarget.height(),
-                    GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
-            sourceBackdropTexture = rawBackdropTarget.colorTexture();
-        } finally {
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousRead);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDraw);
+    private static void ensureWallpaperTexture(GpuDevice device, CommandEncoder encoder)
+            throws Exception {
+        if (wallpaperTexture != null && wallpaperView != null) return;
+        try (InputStream input = GlassRenderer.class.getResourceAsStream(
+                "/assets/tidal/textures/gui/background/main.png")) {
+            if (input == null) throw new IllegalStateException("main.png wallpaper is missing");
+            try (NativeImage image = NativeImage.read(input)) {
+                int usage = GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING;
+                wallpaperTexture = device.createTexture(() -> "Tidal Glass Wallpaper",
+                        usage, GpuFormat.RGBA8_UNORM, image.getWidth(), image.getHeight(), 1, 1);
+                encoder.writeToTexture(wallpaperTexture, image);
+                wallpaperView = device.createTextureView(wallpaperTexture);
+            }
         }
     }
 
-    private static void writeKawaseUniforms(int program) {
-        setKawaseUniforms(program, kawaseUniformSource);
-    }
-
-    private static void setKawaseUniforms(int program, GlTarget source) {
-        GL20.glUniform2f(GL20.glGetUniformLocation(program, "uTexelSize"),
-                1.0f / source.width(), 1.0f / source.height());
+    private static float computeKawaseOffset(int divider) {
         float screenScale = Math.max(1.0f, mainFramebufferScaleY());
-        float radius = BLUR_RADIUS_1080P / screenScale;
-        float pyramidCoverage = 1.5f * (float) (1 << (BLUR_LEVELS - 1));
-        float offset = Math.max(0.25f, Math.min(2.0f,
-                radius / (pyramidCoverage * Math.max(1, targetDivider))));
-        GL20.glUniform1f(GL20.glGetUniformLocation(program, "uOffset"), offset);
+        float qualityBoost = divider == 1 ? 0.85f : 0.72f;
+        return Math.max(0.50f, Math.min(1.60f,
+                (BLUR_RADIUS_1080P / 10.0f) * screenScale * qualityBoost));
     }
 
-    private static void writeCompositeUniforms(int program) {
-        GL20.glUniform1i(GL20.glGetUniformLocation(program, "uSurfaceCount"),
-                compositeSurfaceCount);
-        GL20.glUniform2f(GL20.glGetUniformLocation(program, "uScreenSize"),
-                compositeWidth, compositeHeight);
-        GL20.glUniform1f(GL20.glGetUniformLocation(program, "uTime"), 0.0f);
-        GL20.glUniform1i(GL20.glGetUniformLocation(program, "uOutlineCount"),
-                compositeOutlineCount);
+    private static void writeKawaseParams(CommandEncoder encoder, GpuBuffer ubo,
+                                          int srcWidth, int srcHeight, float offset) {
+        KAWASE_PARAMS_BUF.clear();
+        KAWASE_PARAMS_BUF.putFloat(1.0f / Math.max(1, srcWidth));
+        KAWASE_PARAMS_BUF.putFloat(1.0f / Math.max(1, srcHeight));
+        KAWASE_PARAMS_BUF.putFloat(offset);
+        KAWASE_PARAMS_BUF.putFloat(0.0f);
+        KAWASE_PARAMS_BUF.flip();
+        encoder.writeToBuffer(ubo.slice(), KAWASE_PARAMS_BUF);
     }
 
-    private static void putShapeData(int row, int column, float x, float y, float z, float w) {
-        int index = (row * SHAPE_DATA_COLUMNS + column) * 4;
+    private static void putShapeVec4(int row, int col, float x, float y, float z, float w) {
+        int index = (row * SHAPE_VEC4_STRIDE + col) * 4;
         SHAPE_DATA.put(index, x);
         SHAPE_DATA.put(index + 1, y);
         SHAPE_DATA.put(index + 2, z);
         SHAPE_DATA.put(index + 3, w);
-    }
-
-    private static void uploadShapeData() {
-        int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        int previousUnpackBuffer =
-                GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
-        int previousAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
-        int previousRowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
-        int previousSkipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
-        int previousSkipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
-        try {
-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, Float.BYTES);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-            if (shapeDataTexture == 0) {
-                shapeDataTexture = GL11.glGenTextures();
-            }
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, shapeDataTexture);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,
-                    GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,
-                    GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,
-                    GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D,
-                    GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            SHAPE_DATA.position(0);
-            SHAPE_DATA.limit(SHAPE_DATA.capacity());
-            if (!shapeDataAllocated) {
-                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA32F,
-                        SHAPE_DATA_COLUMNS, MAX_SURFACES, 0, GL11.GL_RGBA,
-                        GL11.GL_FLOAT, SHAPE_DATA);
-                shapeDataAllocated = true;
-            } else {
-                GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0,
-                        SHAPE_DATA_COLUMNS, MAX_SURFACES, GL11.GL_RGBA,
-                        GL11.GL_FLOAT, SHAPE_DATA);
-            }
-        } finally {
-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, previousUnpackBuffer);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, previousAlignment);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, previousRowLength);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, previousSkipRows);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, previousSkipPixels);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
-        }
     }
 
     private static float mainFramebufferScaleY() {
@@ -535,140 +845,13 @@ public final class GlassRenderer {
         return screen != null && screen.getClass().getName().startsWith("cc.tidal.tidal.");
     }
 
-    private static boolean isMainWallpaperScreen(Object screen) {
-        return screen instanceof TidalTitleScreen || screen instanceof TidalScreen
-                || screen instanceof TidalProfileScreen;
-    }
-
-    private static void ensureWallpaperTexture() throws Exception {
-        if (wallpaperTexture != 0) return;
-        BufferedImage image;
-        try (var input = GlassRenderer.class.getResourceAsStream(
-                "/assets/tidal/textures/gui/background/main.png")) {
-            if (input == null) throw new IllegalStateException("main.png wallpaper is missing");
-            image = ImageIO.read(input);
-        }
-        if (image == null) throw new IllegalStateException("main.png wallpaper is invalid");
-        int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-        int previousAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
-        int previousRowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
-        int previousSkipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
-        int previousSkipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
-        int previousUnpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
-        try {
-            ByteBuffer pixels = BufferUtils.createByteBuffer(image.getWidth()
-                    * image.getHeight() * 4).order(ByteOrder.nativeOrder());
-            for (int y = image.getHeight() - 1; y >= 0; y--) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    int argb = image.getRGB(x, y);
-                    pixels.put((byte) (argb >>> 16));
-                    pixels.put((byte) (argb >>> 8));
-                    pixels.put((byte) argb);
-                    pixels.put((byte) (argb >>> 24));
-                }
-            }
-            pixels.flip();
-            wallpaperTexture = GL11.glGenTextures();
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, wallpaperTexture);
-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER,
-                    GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER,
-                    GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S,
-                    GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T,
-                    GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8,
-                    image.getWidth(), image.getHeight(), 0, GL11.GL_RGBA,
-                    GL11.GL_UNSIGNED_BYTE, pixels);
-        } finally {
-            image.flush();
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, previousAlignment);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, previousRowLength);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, previousSkipPixels);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, previousSkipRows);
-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, previousUnpackBuffer);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTexture);
-        }
+    private static boolean isMainWallpaperScreen(Minecraft client, Object screen) {
+        return client.level == null && (screen instanceof TidalTitleScreen
+                || screen instanceof TidalScreen || screen instanceof TidalProfileScreen);
     }
 
     private static boolean isTidalGlassScreen(Minecraft client) {
         return isTidalGlassScreen(client.gui.screen());
-    }
-
-    /** One-time GPU-side average check; the 1x1 readback is not part of the frame loop. */
-    private static void logBackdropLuminanceOnce(GlPostCore post, int worldTexture,
-                                                  int blurredTexture, Object screen) {
-        if (screen == luminanceScreen) return;
-        if (luminanceDiagnostic == null) {
-            luminanceDiagnostic = new GlTarget("Tidal Glass Luminance Diagnostic", 1, 1, false);
-        }
-        LUMINANCE_TEXTURES[0] = worldTexture;
-        LUMINANCE_TEXTURES[1] = blurredTexture;
-        post.runPass(post.program("glass_luminance"), luminanceDiagnostic.fbo(), 1, 1,
-                LUMINANCE_SAMPLERS, LUMINANCE_TEXTURES, true, false, null);
-        int previousReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        ByteBuffer pixel = BufferUtils.createByteBuffer(4);
-        try {
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, luminanceDiagnostic.fbo());
-            GL11.glReadPixels(0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel);
-            float world = (pixel.get(0) & 255) / 255.0f;
-            float blurred = (pixel.get(1) & 255) / 255.0f;
-            LOGGER.info("Glass backdrop average luminance: live world={}, captured/blurred={}",
-                    String.format(java.util.Locale.ROOT, "%.3f", world),
-                    String.format(java.util.Locale.ROOT, "%.3f", blurred));
-            luminanceScreen = screen;
-        } finally {
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFbo);
-        }
-    }
-
-    private static boolean debugDumpEnabled() {
-        return Boolean.getBoolean("tidal.glass.dumpStages")
-                || "1".equals(System.getenv("TIDAL_GLASS_DUMP"));
-    }
-
-    /** Writes one opt-in frame only; never reads pixels in the normal render loop. */
-    private static void dumpStage(String name, int framebuffer, int width, int height) {
-        int previousReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-        int previousPackAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
-        ByteBuffer pixels = BufferUtils.createByteBuffer(width * height * 4);
-        try {
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
-            GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
-            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA,
-                    GL11.GL_UNSIGNED_BYTE, pixels);
-            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-            for (int y = 0; y < height; y++) {
-                int destY = height - 1 - y;
-                for (int x = 0; x < width; x++) {
-                    int index = (y * width + x) * 4;
-                    int r = pixels.get(index) & 255;
-                    int g = pixels.get(index + 1) & 255;
-                    int b = pixels.get(index + 2) & 255;
-                    int a = pixels.get(index + 3) & 255;
-                    image.setRGB(x, destY, a << 24 | r << 16 | g << 8 | b);
-                }
-            }
-            Path directory = Path.of(System.getProperty("tidal.glass.dumpDir", "glass-debug"));
-            Files.createDirectories(directory);
-            Path output = directory.resolve(name + ".png");
-            ImageIO.write(image, "png", output.toFile());
-            image.flush();
-            LOGGER.info("Dumped glass stage {} ({}x{}) to {}", name, width, height,
-                    output.toAbsolutePath());
-        } catch (Exception error) {
-            LOGGER.warn("Unable to dump glass stage {}", name, error);
-        } finally {
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFbo);
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, previousPackAlignment);
-        }
     }
 
     private static void disable(String reason, Throwable error) {
@@ -681,21 +864,50 @@ public final class GlassRenderer {
         }
     }
 
-    private static final class Surface {
-        int x;
-        int y;
-        int width;
-        int height;
+    private static int lerpColor(int a, int b, float t) {
+        int ar = (a >>> 16) & 255;
+        int ag = (a >>> 8) & 255;
+        int ab = a & 255;
+        int br = (b >>> 16) & 255;
+        int bg = (b >>> 8) & 255;
+        int bb = b & 255;
+        int r = Math.round(ar + (br - ar) * t);
+        int g = Math.round(ag + (bg - ag) * t);
+        int bl = Math.round(ab + (bb - ab) * t);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
+    }
+
+    private static final class Shape {
+        boolean isOutline;
+        boolean isSector;
+        float x;
+        float y;
+        float width;
+        float height;
         float radius;
         int baseColor;
         float opacity;
         float blurStrength;
         float topHighlight;
+        float refraction;
+        float elevation;
+        int borderColor;
+        int fillColor;
+        float fillAlpha;
         float borderAlpha;
+        float fade;
 
-        void set(int x, int y, int width, int height, float radius, int baseColor,
-                 float opacity, float blurStrength, float topHighlight,
-                 float borderAlpha) {
+        boolean matches(float ox, float oy, float ow, float oh, float or) {
+            return Math.abs(x - ox) < 0.75f && Math.abs(y - oy) < 0.75f
+                    && Math.abs(width - ow) < 0.75f && Math.abs(height - oh) < 0.75f
+                    && Math.abs(radius - or) < 0.75f;
+        }
+
+        void setGlass(float x, float y, float width, float height, float radius, int baseColor,
+                      float opacity, float blurStrength, float topHighlight,
+                      float borderAlpha, float fade, float refraction, float elevation) {
+            this.isOutline = false;
+            this.isSector = false;
             this.x = x;
             this.y = y;
             this.width = width;
@@ -706,22 +918,28 @@ public final class GlassRenderer {
             this.blurStrength = blurStrength;
             this.topHighlight = topHighlight;
             this.borderAlpha = borderAlpha;
+            this.fade = fade;
+            this.refraction = refraction;
+            this.elevation = elevation;
         }
-    }
 
-    private static final class Outline {
-        int x;
-        int y;
-        int width;
-        int height;
-        int radius;
-        int borderColor;
-        int fillColor;
-        float borderAlpha;
-        float fillAlpha;
+        void blendToward(TidalTheme.Surface target, float blendAmount, float borderOpacity) {
+            float t = Math.max(0.0f, Math.min(1.0f, blendAmount));
+            this.baseColor = lerpColor(this.baseColor, target.tintColor, t);
+            this.opacity += (target.tintAlpha - this.opacity) * t;
+            this.blurStrength += (target.blur - this.blurStrength) * t;
+            this.topHighlight += (target.topHighlight - this.topHighlight) * t;
+            float targetBorder = target.borderAlpha * borderOpacity;
+            this.borderAlpha += (targetBorder - this.borderAlpha) * t;
+            this.refraction += (target.refraction - this.refraction) * t;
+            this.elevation += (target.elevation - this.elevation) * t;
+        }
 
-        void set(int x, int y, int width, int height, int radius, int borderColor,
-                 int fillColor, float borderAlpha, float fillAlpha) {
+        void setOutline(float x, float y, float width, float height, float radius,
+                        int borderColor, int fillColor, float borderAlpha,
+                        float fillAlpha, float fade) {
+            this.isOutline = true;
+            this.isSector = false;
             this.x = x;
             this.y = y;
             this.width = width;
@@ -731,7 +949,28 @@ public final class GlassRenderer {
             this.fillColor = fillColor;
             this.borderAlpha = borderAlpha;
             this.fillAlpha = fillAlpha;
+            this.fade = fade;
+        }
+
+        void setSector(float centerX, float centerY, float innerRadius, float outerRadius,
+                       float centerAngleRad, float halfAngleRad, int tintColor,
+                       float tintAlpha, float hoverGlow, float borderAlpha,
+                       float fade, float refraction, float elevation) {
+            this.isOutline = false;
+            this.isSector = true;
+            this.x = centerX;
+            this.y = centerY;
+            this.width = innerRadius;
+            this.height = outerRadius;
+            this.radius = centerAngleRad;
+            this.blurStrength = halfAngleRad;
+            this.topHighlight = hoverGlow;
+            this.baseColor = tintColor;
+            this.opacity = tintAlpha;
+            this.borderAlpha = borderAlpha;
+            this.fade = fade;
+            this.refraction = refraction;
+            this.elevation = elevation;
         }
     }
-
 }

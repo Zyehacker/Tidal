@@ -3,13 +3,17 @@ package dev.tidal.framegen.client.render;
 import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
+import net.fabricmc.loader.api.FabricLoader;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 import java.nio.ByteBuffer;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -17,13 +21,41 @@ public final class FrameGenRenderTargets {
     private record Attachment(GpuTexture color, GpuTexture depth, int framebuffer) {}
     private static final Map<RenderTarget, Attachment> FRAMEBUFFERS = new WeakHashMap<>();
     private static final ByteBuffer COLOR_MASK_SCRATCH = BufferUtils.createByteBuffer(4);
+    private static final boolean VULKAN_MOD_LOADED =
+            FabricLoader.getInstance().isModLoaded("vulkanmod");
 
     private FrameGenRenderTargets() {}
 
+    public static boolean isVulkanBackend() {
+        if (VULKAN_MOD_LOADED) return true;
+        try {
+            GpuDevice device = RenderSystem.tryGetDevice();
+            if (device != null) {
+                String backend = device.getBackendName();
+                if (backend != null && backend.toLowerCase(Locale.ROOT).contains("vulkan")) {
+                    return true;
+                }
+            }
+            String desc = RenderSystem.getBackendDescription();
+            if (desc != null && desc.toLowerCase(Locale.ROOT).contains("vulkan")) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+            return true;
+        }
+        return false;
+    }
+
     public static boolean supports(RenderTarget target) {
-        return target != null && target.getColorTexture() instanceof GlTexture
-                && (target.getDepthTexture() == null
-                || target.getDepthTexture() instanceof GlTexture);
+        if (isVulkanBackend() || target == null) return false;
+        try {
+            if (GL.getCapabilities() == null) return false;
+            return target.getColorTexture() instanceof GlTexture
+                    && (target.getDepthTexture() == null
+                    || target.getDepthTexture() instanceof GlTexture);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static int textureId(GpuTexture texture) {
@@ -109,6 +141,7 @@ public final class FrameGenRenderTargets {
     }
 
     public static void destroyAll() {
+        if (FRAMEBUFFERS.isEmpty()) return;
         RenderSystem.assertOnRenderThread();
         for (Attachment attachment : FRAMEBUFFERS.values()) {
             GL30.glDeleteFramebuffers(attachment.framebuffer());

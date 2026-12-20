@@ -38,15 +38,24 @@ public final class TidalZoom {
         return fieldOfViewScale;
     }
 
+    private static long pendingSaveAtNanos;
+
     static double adjustMouseScroll(double verticalAmount) {
-        if (!TidalConfig.zoomScrollEnabled || verticalAmount == 0.0
-                || !TidalModules.byId("zoom").enabled
-                || !TidalKeybinds.isDown(TidalModules.byId("zoom"))) return 0.0;
         TidalModule zoom = TidalModules.byId("zoom");
+        if (!TidalConfig.zoomScrollEnabled || verticalAmount == 0.0
+                || zoom == null || !zoom.enabled
+                || !TidalKeybinds.isDown(zoom)) return 0.0;
         zoom.intensity = Math.max(10, Math.min(100,
                 zoom.intensity + (verticalAmount > 0.0 ? -5 : 5)));
-        TidalConfig.save();
+        pendingSaveAtNanos = System.nanoTime() + 500_000_000L;
         return verticalAmount;
+    }
+
+    static void flushPendingSave() {
+        if (pendingSaveAtNanos != 0L && System.nanoTime() >= pendingSaveAtNanos) {
+            pendingSaveAtNanos = 0L;
+            TidalConfig.save();
+        }
     }
 
     public static boolean interceptMouseScroll(double verticalAmount) {

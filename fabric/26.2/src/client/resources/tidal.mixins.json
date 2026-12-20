@@ -24,6 +24,8 @@
     "TidalGlassGuiRendererMixin",
     "TidalGlassMinecraftMixin",
     "TidalCapeLayerMixin",
+    "TidalEmotePlayerModelMixin",
+    "TidalEmoteAvatarRendererMixin",
     "TidalCombatRenderMixin",
     "TidalTntRenderMixin"
   ],

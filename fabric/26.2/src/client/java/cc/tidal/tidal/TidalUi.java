@@ -126,6 +126,7 @@ final class TidalUi {
         int boundedAlpha = Math.max(0,
                 Math.min(TidalTheme.Glass.BACKDROP_DIM_ALPHA, alpha));
         if (boundedAlpha > 0) {
+            if (GlassRenderer.requestBackdropDim(boundedAlpha / 255.0f)) return;
             graphics.fill(0, 0, width, height, boundedAlpha << 24);
         }
     }
@@ -312,27 +313,58 @@ final class TidalUi {
         }
     }
 
+    private static float poseScaleX(GuiGraphicsExtractor graphics) {
+        return Math.abs(graphics.pose().m00());
+    }
+
+    private static float poseScaleY(GuiGraphicsExtractor graphics) {
+        return Math.abs(graphics.pose().m11());
+    }
+
+    private static float poseTransformX(GuiGraphicsExtractor graphics, float x) {
+        var pose = graphics.pose();
+        return pose.m00() * x + pose.m20();
+    }
+
+    private static float poseTransformY(GuiGraphicsExtractor graphics, float y) {
+        var pose = graphics.pose();
+        return pose.m11() * y + pose.m21();
+    }
+
     private static void roundedControl(GuiGraphicsExtractor graphics, int x, int y,
                                        int width, int height, int borderColor,
                                        int fillColor, int radius) {
         if (width <= 0 || height <= 0) return;
-        if (GlassRenderer.roundedShape(x, y, width, height, radius,
-                borderColor, fillColor)) return;
+        float sx = poseScaleX(graphics);
+        float sy = poseScaleY(graphics);
+        float tx = poseTransformX(graphics, x);
+        float ty = poseTransformY(graphics, y);
+        if (GlassRenderer.roundedShape(tx, ty, width * sx, height * sy,
+                radius * Math.min(sx, sy), borderColor, fillColor)) return;
         roundedRectLocal(graphics, x, y, width, height, borderColor, fillColor, radius);
     }
 
     static void roundedSdfFill(GuiGraphicsExtractor graphics, int x, int y, int width,
                                int height, int color, int radius) {
         if (width <= 0 || height <= 0 || ((color >>> 24) & 255) == 0) return;
-        if (GlassRenderer.roundedShape(x, y, width, height, radius, 0, color)) return;
+        float sx = poseScaleX(graphics);
+        float sy = poseScaleY(graphics);
+        float tx = poseTransformX(graphics, x);
+        float ty = poseTransformY(graphics, y);
+        if (GlassRenderer.roundedShape(tx, ty, width * sx, height * sy,
+                radius * Math.min(sx, sy), 0, color)) return;
         roundedFillSmooth(graphics, x, y, width, height, color, radius);
     }
 
     static void roundedSdfShape(GuiGraphicsExtractor graphics, int x, int y, int width,
                                 int height, int borderColor, int fillColor, int radius) {
         if (width <= 0 || height <= 0) return;
-        if (GlassRenderer.roundedShape(x, y, width, height, radius,
-                borderColor, fillColor)) return;
+        float sx = poseScaleX(graphics);
+        float sy = poseScaleY(graphics);
+        float tx = poseTransformX(graphics, x);
+        float ty = poseTransformY(graphics, y);
+        if (GlassRenderer.roundedShape(tx, ty, width * sx, height * sy,
+                radius * Math.min(sx, sy), borderColor, fillColor)) return;
         roundedRectLocal(graphics, x, y, width, height, borderColor, fillColor, radius);
     }
 
@@ -543,10 +575,11 @@ final class TidalUi {
         tint = withOpacity(tint, frameAlpha);
         TidalTheme.Surface material = TidalTheme.Surface.forAsset(path);
         if (material != null) {
-            if (isMaterialOverlay(path) && !GlassRenderer.nativeMaterialsAvailable()) return;
+            boolean overlay = isMaterialOverlay(path);
+            if (overlay && !GlassRenderer.nativeMaterialsAvailable()) return;
             float alpha = ((tint >>> 24) & 255) / 255.0f;
-            float borderOpacity = isMaterialOverlay(path) ? frameAlpha : alpha;
-            drawSurface(graphics, x, y, width, height, material, alpha, borderOpacity);
+            float borderOpacity = overlay ? frameAlpha : alpha;
+            drawSurface(graphics, x, y, width, height, material, alpha, borderOpacity, overlay);
             return;
         }
         if (GlassRenderer.surfaceForAsset(path, x, y, width, height, tint)) return;
@@ -659,22 +692,39 @@ final class TidalUi {
 
     static void surface(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
                         TidalTheme.Surface material) {
-        drawSurface(graphics, x, y, width, height, material, frameAlpha);
+        drawSurface(graphics, x, y, width, height, material, frameAlpha, frameAlpha, false);
+    }
+
+    static boolean hudGlass(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
+                            int radius, float alpha, float borderOpacity) {
+        if (width <= 0 || height <= 0 || !GlassRenderer.nativeMaterialsAvailable()) return false;
+        float sx = poseScaleX(graphics);
+        float sy = poseScaleY(graphics);
+        float tx = poseTransformX(graphics, x);
+        float ty = poseTransformY(graphics, y);
+        float scale = Math.min(sx, sy);
+        return GlassRenderer.surface(tx, ty, width * sx, height * sy,
+                radius * scale, TidalTheme.Surface.HUD_GLASS,
+                alpha * frameAlpha, borderOpacity * frameAlpha, false);
     }
 
     private static void drawSurface(GuiGraphicsExtractor graphics, int x, int y,
                                     int width, int height, TidalTheme.Surface material,
                                     float alpha) {
-        drawSurface(graphics, x, y, width, height, material, alpha, alpha);
+        drawSurface(graphics, x, y, width, height, material, alpha, alpha, false);
     }
 
     private static void drawSurface(GuiGraphicsExtractor graphics, int x, int y,
                                     int width, int height, TidalTheme.Surface material,
-                                    float alpha, float borderOpacity) {
+                                    float alpha, float borderOpacity, boolean blendOverlay) {
         if (width <= 0 || height <= 0) return;
         TidalUiValidator.recordSurface(x, y, width, height, material, alpha);
-        if (GlassRenderer.surface(x, y, width, height, material, alpha,
-                borderOpacity)) return;
+        float sx = poseScaleX(graphics);
+        float sy = poseScaleY(graphics);
+        float tx = poseTransformX(graphics, x);
+        float ty = poseTransformY(graphics, y);
+        if (GlassRenderer.surface(tx, ty, width * sx, height * sy,
+                material, alpha, borderOpacity, blendOverlay)) return;
         int fill = TidalTheme.light
                 ? withAlpha(0xFFFFFFFF, Math.round(242 * alpha))
                 : withAlpha(material.tintColor, Math.round(166 * alpha));
@@ -1012,9 +1062,10 @@ final class TidalUi {
             wrappedWidth = boundedWidth;
             wrappedLines = wrapText(font, text, boundedWidth);
         }
+        int step = Math.max(font.lineHeight + 2, TidalTextRenderer.lineHeight() + 2);
         for (int i = 0; i < wrappedLines.size(); i++) {
             TidalTextRenderer.draw(graphics, font, wrappedLines.get(i),
-                    x, y + i * font.lineHeight, color);
+                    x, y + i * step, color);
         }
         return wrappedLines.size();
     }
@@ -1704,12 +1755,12 @@ final class TidalUi {
                         withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 170)), 8);
             }
             if (icon != null) {
-                drawIcon(graphics, icon, getX() + 22,
+                drawIcon(graphics, icon, getX() + 4,
                         getY() + (getHeight() - 16) / 2,
                         !active ? DISABLED : SECONDARY);
             }
             Font font = net.minecraft.client.Minecraft.getInstance().font;
-            int labelX = getX() + (icon == null ? 22 : 44);
+            int labelX = getX() + (icon == null ? 4 : 26);
             String text = fitText(font, getMessage().getString(),
                     Math.max(0, getRight() - 48 - labelX));
             label(graphics, font, text, labelX,
@@ -2146,7 +2197,10 @@ final class TidalUi {
                     && !TidalUiTestRunner.isActive()
                     && now < appearanceDelayUntil ? 0.0f : 1.0f, 190.0f, 0.92f);
             float previousAlpha = frameAlpha;
-            setFrameAlpha(previousAlpha * appear);
+            boolean behindInspector = hoverSuppressed;
+            setFrameAlpha(previousAlpha * appear * (behindInspector ? 0.14f : 1.0f));
+            boolean occludedByInspector = behindInspector
+                    && TidalScreen.inspectorOverlaps(getX(), getY(), getWidth(), getHeight());
             var pose = graphics.pose();
             pose.pushMatrix();
             pose.translate(0.0f, Math.round((1.0f - appear) * 5.0f));
@@ -2162,12 +2216,20 @@ final class TidalUi {
                     Math.max(Math.round(102 * selectedProgress), Math.round(80 * clickProgress))));
             int cardFill = Math.max(Math.round(20 * hover),
                     Math.max(Math.round(26 * selectedProgress), Math.round(24 * clickProgress)));
-            roundedControl(graphics, getX(), getY(), getWidth(), getHeight(),
-                    withAlpha(0xFFFFFFFF, Math.round(cardBorder * frameAlpha)),
-                    withAlpha(0xFFFFFFFF, Math.round(cardFill * frameAlpha)), 12);
-            if (isFocused()) {
-                roundedOutline(graphics, getX(), getY(), getWidth(), getHeight(),
-                        withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 170)), 12);
+            if (!occludedByInspector) {
+                roundedControl(graphics, getX(), getY(), getWidth(), getHeight(),
+                        withAlpha(0xFFFFFFFF, Math.round(cardBorder * frameAlpha)),
+                        withAlpha(0xFFFFFFFF, Math.round(cardFill * frameAlpha)), 12);
+                if (isFocused()) {
+                    roundedOutline(graphics, getX(), getY(), getWidth(), getHeight(),
+                            withAlpha(0xFFFFFFFF, Math.round(frameAlpha * 170)), 12);
+                }
+            }
+            if (occludedByInspector) {
+                // Keep covered module cards from bleeding text/icons/toggles through the popover.
+                pose.popMatrix();
+                setFrameAlpha(previousAlpha);
+                return;
             }
 
             Font font = net.minecraft.client.Minecraft.getInstance().font;

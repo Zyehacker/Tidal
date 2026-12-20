@@ -39,6 +39,8 @@ public final class TidalClient implements ClientModInitializer {
     private static final boolean CEF_ENABLED = false;
     private static KeyMapping openDrawer;
     private static boolean drawerWasDown;
+    private static KeyMapping openEmotes;
+    private static boolean emotesWasDown;
     private static KeyMapping openHudEditor;
     private static KeyMapping toggleUiValidator;
     private static TidalAquaIntegration aquaIntegration;
@@ -95,11 +97,16 @@ public final class TidalClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
                 TidalDiscordPresence.update(client));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-                TidalDiscordPresence.disconnected());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            TidalEmotes.stop();
+            TidalDiscordPresence.disconnected();
+        });
         openDrawer = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.tidal.open_drawer", InputConstants.Type.KEYSYM,
                 InputConstants.KEY_RSHIFT, TidalKeybinds.CATEGORY));
+        openEmotes = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.tidal.open_emotes", InputConstants.Type.KEYSYM,
+                InputConstants.KEY_B, TidalKeybinds.CATEGORY));
         openHudEditor = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.tidal.open_hud_editor", InputConstants.Type.KEYSYM,
                 InputConstants.KEY_H, TidalKeybinds.CATEGORY));
@@ -154,8 +161,15 @@ public final class TidalClient implements ClientModInitializer {
                         TidalClickableWidget.SoundMode.VANILLA));
             }
             ScreenKeyboardEvents.allowKeyPress(screen).register((currentScreen, event) -> {
-                if (!openDrawer.matches(event)
-                        || currentScreen.getFocused() instanceof EditBox) return true;
+                if (currentScreen.getFocused() instanceof EditBox) return true;
+                if (openEmotes.matches(event)) {
+                    if (currentScreen instanceof TidalEmoteWheelScreen wheel) {
+                        wheel.cancelFromToggle();
+                        return false;
+                    }
+                    return true;
+                }
+                if (!openDrawer.matches(event)) return true;
                 if (currentScreen instanceof TidalRadialScreen radial) {
                     radial.cancelFromToggle();
                     return false;
@@ -179,6 +193,8 @@ public final class TidalClient implements ClientModInitializer {
             TidalNowPlayingHud.tick(client);
             TidalLyricsHud.tick();
             TidalKeybinds.tick(client);
+            TidalEmotes.tick(client);
+            TidalZoom.flushPendingSave();
             TidalModManager.tick();
             TidalDropBeamRenderer.tick(client);
             updateSocialPlayers(client);
@@ -208,6 +224,15 @@ public final class TidalClient implements ClientModInitializer {
                 client.gui.setScreen(new TidalRadialScreen(null));
             }
             drawerWasDown = drawerDown;
+            while (openEmotes.consumeClick()) {
+                // B opens the emote wheel on press.
+            }
+            boolean emotesDown = openEmotes.isDown();
+            if (emotesDown && !emotesWasDown && client.gui.screen() == null
+                    && client.player != null) {
+                client.gui.setScreen(new TidalEmoteWheelScreen(null));
+            }
+            emotesWasDown = emotesDown;
             if (client.level != null && client.level.getGameTime() % 10 == 0) {
                 TidalData.refresh(client);
             }
@@ -353,26 +378,35 @@ public final class TidalClient implements ClientModInitializer {
 
     private static void updateVisualOverrides(Minecraft client) {
         TidalModule viewBobbing = TidalModules.byId("view_bobbing");
-        if (viewBobbing == null) return;
-
-        if (viewBobbing.enabled) {
-            if (!viewBobbingWasEnabled) originalViewBobbing = client.options.bobView().get();
-            client.options.bobView().set(false);
-        } else if (viewBobbingWasEnabled) {
-            client.options.bobView().set(originalViewBobbing);
+        if (viewBobbing != null) {
+            if (viewBobbing.enabled) {
+                if (!viewBobbingWasEnabled) originalViewBobbing = client.options.bobView().get();
+                client.options.bobView().set(false);
+            } else if (viewBobbingWasEnabled) {
+                client.options.bobView().set(originalViewBobbing);
+            }
+            viewBobbingWasEnabled = viewBobbing.enabled;
         }
-        viewBobbingWasEnabled = viewBobbing.enabled;
 
+        if (client.gui.screen() != null) {
+            client.options.keySprint.setDown(false);
+            client.options.keyShift.setDown(false);
+            return;
+        }
         TidalModule sprint = TidalModules.byId("toggle_sprint");
         TidalModule sneak = TidalModules.byId("toggle_sneak");
         client.options.keySprint.setDown(sprint != null && sprint.enabled
-                || InputConstants.isKeyDown(client.getWindow(),
-                ((KeyMappingAccessor) (Object) client.options.keySprint)
-                        .tidal$getKey().getValue()));
+                || isMappingKeyDown(client, client.options.keySprint));
         client.options.keyShift.setDown(sneak != null && sneak.enabled
-                || InputConstants.isKeyDown(client.getWindow(),
-                ((KeyMappingAccessor) (Object) client.options.keyShift)
-                        .tidal$getKey().getValue()));
+                || isMappingKeyDown(client, client.options.keyShift));
+    }
+
+    private static boolean isMappingKeyDown(Minecraft client, KeyMapping mapping) {
+        InputConstants.Key key = ((KeyMappingAccessor) (Object) mapping).tidal$getKey();
+        if (key == null || key.getType() != InputConstants.Type.KEYSYM || key.getValue() <= 0) {
+            return false;
+        }
+        return InputConstants.isKeyDown(client.getWindow(), key.getValue());
     }
 
     private static void restoreVisualOverrides(Minecraft client) {

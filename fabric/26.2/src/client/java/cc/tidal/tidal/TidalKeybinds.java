@@ -54,6 +54,8 @@ final class TidalKeybinds {
 
     static void setKeyCode(TidalModule module, int keyCode) {
         module.keyCode = keyCode;
+        TidalSetting keybindSetting = module.setting("toggleKeybind");
+        if (keybindSetting != null) keybindSetting.set(keyCode);
         KeyMapping mapping = MODULE_KEYS.get(module);
         if (mapping != null) {
             mapping.setKey(inputKey(keyCode));
@@ -93,6 +95,10 @@ final class TidalKeybinds {
                     module, "toggleKeybind", module.keyCode);
             if (mappedCode != configuredKeyCode) {
                 module.keyCode = mappedCode;
+                TidalSetting keybindSetting = module.setting("toggleKeybind");
+                if (keybindSetting != null) {
+                    keybindSetting.set(mappedCode);
+                }
                 configChanged = true;
             }
 

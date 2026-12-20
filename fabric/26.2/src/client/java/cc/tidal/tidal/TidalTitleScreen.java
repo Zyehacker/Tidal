@@ -347,7 +347,7 @@ final class TidalTitleScreen extends Screen {
         int buttonWidth = Math.max(1, Math.min(440,
                 Math.min(cardWidth - 32, Math.max(220, cardWidth - 96))));
         int navTop = cardY + cardHeight - iconButtonSize
-                - (ultraCompact ? 8 : compact ? 12 : 18);
+                - (ultraCompact ? 10 : compact ? 18 : 22);
         int navClearance = ultraCompact ? 12 : 24;
         boolean showNav = navTop >= primaryY + 2 * buttonHeight + buttonGap + navClearance
                 && navTop + iconButtonSize <= copyrightY - 2;
@@ -400,7 +400,7 @@ final class TidalTitleScreen extends Screen {
             if (icon != null && TidalIcon.byLegacyName(icon) == null) {
                 LOGGER.error("Missing Tidal title-screen icon: {}", icon);
             }
-            this.tidalTooltip = message;
+            this.tidalTooltip = icon == null ? null : message;
         }
 
         private void setTidalTooltip(String text) {

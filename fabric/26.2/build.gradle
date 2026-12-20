@@ -123,6 +123,10 @@ def cefFrontendDir = file('cef')
 def cefFrontendResourceRoot = file("${buildDir}/generated/cef-resources/assets/tidal/cef")
 tasks.register('buildCefFrontend', Exec) {
     workingDir cefFrontendDir
+    onlyIf {
+        new File(cefFrontendDir, 'node_modules/.bin/tsc').exists() ||
+                new File(cefFrontendDir, 'node_modules/.bin/tsc.cmd').exists()
+    }
     inputs.files(fileTree('cef/src'), fileTree('cef/public'), file('cef/index.html'),
             file('cef/package.json'), file('cef/package-lock.json'),
             file('cef/vite.config.ts'), file('cef/tsconfig.json'))
@@ -136,6 +140,7 @@ tasks.register('buildCefFrontend', Exec) {
 
 tasks.register('packageCefFrontend', Sync) {
     dependsOn tasks.named('buildCefFrontend')
+    onlyIf { file('cef/dist').exists() }
     from file('cef/dist')
     into cefFrontendResourceRoot
 }
