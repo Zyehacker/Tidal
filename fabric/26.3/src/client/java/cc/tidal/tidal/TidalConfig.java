@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class TidalConfig {
+    private static final int KEYBOARD_CODE_FORMAT = 2;
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal");
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("tidal.json");
     private static final Map<String, JsonObject> HUD_LAYOUTS = new LinkedHashMap<>();
@@ -73,9 +74,12 @@ public final class TidalConfig {
         CONFIG_PROFILES.clear();
         FAVORITE_MODS.clear();
         fpsBoostEnabled = true;
+        boolean migrateLegacyKeyCodes = false;
         if (Files.exists(FILE)) {
             try (Reader reader = Files.newBufferedReader(FILE)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+                migrateLegacyKeyCodes = !root.has("keyBindingFormat")
+                        || root.get("keyBindingFormat").getAsInt() < KEYBOARD_CODE_FORMAT;
                 snapToGrid = root.has("snapToGrid") && root.get("snapToGrid").getAsBoolean();
                 snapToEdges = !root.has("snapToEdges") || root.get("snapToEdges").getAsBoolean();
                 hudEnabled = !root.has("hudEnabled") || root.get("hudEnabled").getAsBoolean();
@@ -131,7 +135,8 @@ public final class TidalConfig {
                     }
                 }
                 if (root.has("modules")) {
-                    applyModuleStates(root.getAsJsonObject("modules"), true);
+                    applyModuleStates(root.getAsJsonObject("modules"), true,
+                            migrateLegacyKeyCodes);
                     separateDefaultOverlaps();
                 }
                 if (root.has("hudLayouts") && root.get("hudLayouts").isJsonObject()) {
@@ -169,6 +174,7 @@ public final class TidalConfig {
             activeConfigProfile = CONFIG_PROFILES.keySet().iterator().next();
         }
         TidalTheme.apply(lightTheme, themeAccent);
+        if (migrateLegacyKeyCodes) save();
     }
 
     private static int aaQuality(int value) {
@@ -219,6 +225,11 @@ public final class TidalConfig {
     }
 
     private static void applyModuleStates(JsonObject modules, boolean includeKeybinds) {
+        applyModuleStates(modules, includeKeybinds, false);
+    }
+
+    private static void applyModuleStates(JsonObject modules, boolean includeKeybinds,
+                                          boolean legacyKeyCodes) {
         for (TidalModule module : TidalModules.all()) {
             JsonElement value = modules.get(module.id);
             if (value == null && module.id.equals("cps")) {
@@ -238,7 +249,9 @@ public final class TidalConfig {
             if (state.has("hidden")) module.hidden = state.get("hidden").getAsBoolean();
             if (!module.implemented) module.enabled = false;
             if (includeKeybinds && state.has("keyCode")) {
-                module.keyCode = state.get("keyCode").getAsInt();
+                int keyCode = state.get("keyCode").getAsInt();
+                module.keyCode = legacyKeyCodes && keyCode > 0
+                        ? TidalInputCompat.fromLegacyKeyCode(keyCode) : keyCode;
             }
             if (state.has("x")) module.x = state.get("x").getAsInt();
             if (state.has("y")) module.y = state.get("y").getAsInt();
@@ -392,7 +405,9 @@ public final class TidalConfig {
         }
         TidalTheme.apply(lightTheme, themeAccent);
         loadCrosshairSettings(profile);
-        applyModuleStates(profile.getAsJsonObject("modules"), true);
+        boolean legacyKeyCodes = !profile.has("keyBindingFormat")
+                || profile.get("keyBindingFormat").getAsInt() < KEYBOARD_CODE_FORMAT;
+        applyModuleStates(profile.getAsJsonObject("modules"), true, legacyKeyCodes);
         activeConfigProfile = name;
         save();
         return true;
@@ -494,6 +509,7 @@ public final class TidalConfig {
 
     private static JsonObject captureConfigProfile() {
         JsonObject profile = new JsonObject();
+        profile.addProperty("keyBindingFormat", KEYBOARD_CODE_FORMAT);
         profile.addProperty("snapToGrid", snapToGrid);
         profile.addProperty("snapToEdges", snapToEdges);
         profile.addProperty("hudEnabled", hudEnabled);
@@ -606,6 +622,7 @@ public final class TidalConfig {
         try {
             Files.createDirectories(FILE.getParent());
             JsonObject root = new JsonObject();
+            root.addProperty("keyBindingFormat", KEYBOARD_CODE_FORMAT);
             root.addProperty("snapToGrid", snapToGrid);
             root.addProperty("snapToEdges", snapToEdges);
             root.addProperty("hudEnabled", hudEnabled);

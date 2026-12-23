@@ -24,7 +24,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-final class TidalKeybindScreen extends Screen {
+final class TidalKeybindScreen extends Screen implements TidalScreenMarker {
     private static final int TOP = 76;
     private static final int ROW_HEIGHT = 30;
     private final Screen parent;

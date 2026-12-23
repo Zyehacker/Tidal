@@ -18,7 +18,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -123,7 +122,7 @@ final class TidalKeybindScreen extends Screen {
     private String bindingLabel(TidalModule module) {
         int key = module.keyCode;
         String name = key == 0 ? "Unbound" : key < 0
-                ? "Mouse " + (-key) : InputConstants.Type.KEYSYM.getOrCreate(key)
+                ? "Mouse " + (-key) : InputConstants.Type.KEYBOARD.getOrCreate(key)
                 .getDisplayName().getString();
         String conflict = key == 0 ? "" : TidalModules.all().stream()
                 .filter(other -> other != module && other.implemented && other.keyCode == key)
@@ -163,14 +162,14 @@ final class TidalKeybindScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (binding != null) {
-            binding.keyCode = event.key() == GLFW.GLFW_KEY_ESCAPE
-                    || event.key() == GLFW.GLFW_KEY_BACKSPACE ? 0 : event.key();
+            binding.keyCode = event.key() == InputConstants.KEY_ESCAPE
+                    || event.key() == InputConstants.KEY_BACKSPACE ? 0 : event.key();
             binding = null;
             TidalConfig.save();
             layoutRows();
             return true;
         }
-        if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+        if (event.key() == InputConstants.KEY_ESCAPE) {
             minecraft.gui.setScreen(parent);
             return true;
         }

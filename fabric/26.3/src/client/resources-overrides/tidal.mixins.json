@@ -1,0 +1,37 @@
+{
+  "required": true,
+  "package": "cc.tidal.tidal.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "LightmapRenderStateExtractorMixin",
+    "TidalFontTextureMixin",
+    "TidalOwnNametagMixin",
+    "TidalOwnLivingNametagMixin",
+    "TidalNametagIconMixin",
+    "TidalWindowTitleMixin",
+    "TidalDropBeamMixin",
+    "TidalDropBeamRenderStateMixin",
+    "TidalRankTabMixin",
+    "TidalMouseInputMixin",
+    "TidalCameraZoomMixin",
+    "TidalZoomSensitivityMixin",
+    "TidalCrosshairMixin",
+    "KeyMappingAccessor",
+    "TidalTextureSamplerAccessor",
+    "TidalLevelLoadingScreenAccessor",
+    "TidalGlassScreenMixin",
+    "TidalGlassScreenBackgroundMixin",
+    "TidalGlassGameRendererMixin",
+    "TidalGlassGuiRendererMixin",
+    "TidalGlassMinecraftMixin",
+    "TidalCapeLayerMixin",
+    "TidalAvatarCapeRenderStateMixin",
+    "TidalEmotePlayerModelMixin",
+    "TidalEmoteAvatarRendererMixin",
+    "TidalCombatRenderMixin",
+    "TidalTntRenderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

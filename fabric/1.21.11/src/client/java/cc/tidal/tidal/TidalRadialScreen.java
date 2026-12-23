@@ -20,15 +20,15 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-final class TidalRadialScreen extends Screen {
+final class TidalRadialScreen extends Screen implements TidalScreenMarker {
     static final String MODULES = "modules";
     static final String SETTINGS = "settings";
-    static final String CLOSET = "closet";
+    static final String EDIT_HUD = "edit_hud";
 
-    private static final String[] SECTIONS = {MODULES, SETTINGS, CLOSET};
-    private static final String[] LABELS = {"Modules", "Settings", "Closet"};
+    private static final String[] SECTIONS = {MODULES, SETTINGS, EDIT_HUD};
+    private static final String[] LABELS = {"Modules", "Settings", "Edit HUD"};
     private static final String[] ICONS = {
-            "icons/ui/nav_modules", "icons/ui/nav_settings", "icons/ui/icon_cosmetics"};
+            "icons/ui/nav_modules", "icons/ui/nav_settings", "tidal/ui/nav_edit_hud"};
     /** Sector centre angles in degrees; 0 = right, 90 = down. */
     private static final float[] CENTERS = {270.0f, 30.0f, 150.0f};
     private static final float SECTOR_HALF = 60.0f;
@@ -112,7 +112,6 @@ final class TidalRadialScreen extends Screen {
         float eased = progress * progress * (3.0f - 2.0f * progress);
         float scale = 0.76f + eased * 0.24f;
 
-        graphics.fill(0, 0, width, height, Math.round(0x33 * eased) << 24);
         drawRing(graphics, scale);
         drawHub(graphics, scale);
         drawHintBar(graphics);
@@ -127,35 +126,48 @@ final class TidalRadialScreen extends Screen {
     }
 
     private void drawRing(GuiGraphics graphics, float scale) {
-        int size = ringOuter * 2;
-        var pose = graphics.pose();
-        pose.pushMatrix();
-        pose.translate(centerX, centerY);
-        pose.scale(scale, scale);
-        pose.translate(-centerX, -centerY);
-        for (int dy = 0; dy < size; dy++) {
-            int rowBase = dy * size;
-            int y = centerY - ringOuter + dy;
-            int dx = 0;
-            while (dx < size) {
-                byte sector = mask[rowBase + dx];
-                if (sector == -1) {
-                    dx++;
-                    continue;
-                }
-                int start = dx;
-                while (dx < size && mask[rowBase + dx] == sector) dx++;
-                int x0 = centerX - ringOuter + start;
-                int x1 = centerX - ringOuter + dx;
-                if (sector == -2) {
-                    graphics.fill(x0, y, x1, y + 1, DIVIDER_COLOR);
-                } else {
-                    graphics.fill(x0, y, x1, y + 1,
-                            sector == hoveredSector ? HOVER_COLOR : BASE_COLOR);
+        boolean glassDrawn = TidalConfig.betterGlassEnabled;
+        if (glassDrawn) {
+            for (int i = 0; i < CENTERS.length; i++) {
+                if (!BetterGlassRenderer.radialSector(centerX, centerY,
+                        hubRadius * scale, ringOuter * scale,
+                        CENTERS[i], SECTOR_HALF - GAP_DEGREES, hoveredSector == i)) {
+                    glassDrawn = false;
+                    break;
                 }
             }
         }
-        pose.popMatrix();
+        if (!glassDrawn) {
+            int size = ringOuter * 2;
+            var pose = graphics.pose();
+            pose.pushMatrix();
+            pose.translate(centerX, centerY);
+            pose.scale(scale, scale);
+            pose.translate(-centerX, -centerY);
+            for (int dy = 0; dy < size; dy++) {
+                int rowBase = dy * size;
+                int y = centerY - ringOuter + dy;
+                int dx = 0;
+                while (dx < size) {
+                    byte sector = mask[rowBase + dx];
+                    if (sector == -1) {
+                        dx++;
+                        continue;
+                    }
+                    int start = dx;
+                    while (dx < size && mask[rowBase + dx] == sector) dx++;
+                    int x0 = centerX - ringOuter + start;
+                    int x1 = centerX - ringOuter + dx;
+                    if (sector == -2) {
+                        graphics.fill(x0, y, x1, y + 1, DIVIDER_COLOR);
+                    } else {
+                        graphics.fill(x0, y, x1, y + 1,
+                                sector == hoveredSector ? HOVER_COLOR : BASE_COLOR);
+                    }
+                }
+            }
+            pose.popMatrix();
+        }
         drawCircle(graphics, centerX, centerY, Math.round(ringOuter * scale), RING_EDGE);
         drawCircle(graphics, centerX, centerY, Math.round(hubRadius * scale), DIVIDER_COLOR);
 
@@ -236,7 +248,11 @@ final class TidalRadialScreen extends Screen {
 
     private void select(int sector) {
         TidalSounds.playClick("TidalRadial/" + LABELS[sector]);
-        minecraft.setScreen(TidalScreen.sectionScreen(SECTIONS[sector], returnScreen));
+        if (EDIT_HUD.equals(SECTIONS[sector])) {
+            minecraft.setScreen(new TidalHudEditorScreen(returnScreen));
+        } else {
+            minecraft.setScreen(TidalScreen.sectionScreen(SECTIONS[sector], returnScreen));
+        }
     }
 
     void cancelFromToggle() {

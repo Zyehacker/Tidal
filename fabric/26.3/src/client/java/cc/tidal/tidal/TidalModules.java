@@ -11,6 +11,8 @@
 
 package cc.tidal.tidal;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -24,7 +26,8 @@ public final class TidalModules {
         add(TidalModule.Group.HUD, true,
                 "CPS", "Keystrokes", "Mouse Buttons",
                 "Mouse Trail", "Combo Counter", "Last-hit Reach", "Block Placement Counter",
-                "Jump Reset Indicator", "Armor Status", "Armor Durability", "Held Item",
+                "Jump Reset Indicator", "Armor Status", "Armor Durability",
+                "Armor Durability Warning", "Held Item",
                 "Item Durability", "Potion Effects", "Potion Timers", "Health", "Hunger",
                 "Saturation", "Combined Hunger", "Absorption", "Compass",
                 "Resource Pack Display", "Totem Counter", "Arrow Counter", "Inventory Preview",
@@ -33,16 +36,20 @@ public final class TidalModules {
                 "Real-world Clock", "Day Counter",
                 "Entity Counter", "Server Address", "Player Count", "FPS", "Frame Time",
                 "FPS Graph",
-                "Ping", "Memory Usage", "Session Timer");
+                "Ping", "Memory Usage", "Session Timer", "Last Death");
+
+        if (NowPlayingPlatform.supported()) {
+            add(TidalModule.Group.HUD, true, "Now Playing", "Lyrics");
+        }
 
         add(TidalModule.Group.MOVEMENT, false,
                 "Toggle Sprint", "Toggle Sneak", "Zoom", "Custom Zoom", "FOV Adjustment",
                 "Freelook", "Perspective Toggle", "Auto-jump Toggle",
                 "Sprint Key Customization", "Input Display Settings");
         add(TidalModule.Group.VISUAL, false,
-                "Fullbright", "Custom Crosshair", "Crosshair Color", "Crosshair Size",
-                "Crosshair Gap/Thickness", "View Bobbing", "Camera Shake", "Hand Animations",
-                "Weather Visibility", "Particle Density");
+                "Drop Beam", "Fullbright", "View Bobbing", "Motion Blur", "Camera Shake", "Hand Animations",
+                "Weather Visibility", "Particle Density", "Damage Indicators", "Projectile Trail",
+                "TNT Countdown");
         add(TidalModule.Group.INVENTORY, false,
                 "Inventory Sorting", "Item Reference", "Recipe Lookup", "Item Usage Lookup",
                 "Shulker Preview", "Container Search", "Durability Warnings", "Potion Reminder",
@@ -58,26 +65,34 @@ public final class TidalModules {
 
     private static void add(TidalModule.Group group, boolean hud, String... names) {
         for (String name : names) {
-            String id = name.toLowerCase(java.util.Locale.ROOT)
-                    .replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+            String id = name.equals("Drop Beam") ? "ddrop_beam"
+                    : name.toLowerCase(java.util.Locale.ROOT)
+                            .replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
             boolean implemented = hud && switch (id) {
                 case "cps", "keystrokes",
                         "fps", "frame_time", "coordinates", "direction", "armor_status",
-                        "armor_durability",
+                        "armor_durability", "armor_durability_warning",
                         "potion_effects", "potion_timers", "in_game_clock", "real_world_clock", "health",
                         "hunger", "saturation", "xp_level", "held_item", "item_durability",
                         "totem_counter", "arrow_counter", "day_counter", "ping", "memory_usage",
                         "server_address", "player_count", "movement_speed", "session_timer",
                         "yaw_pitch", "biome", "dimension", "combined_hunger", "absorption",
-                        "compass", "resource_pack_display" -> true;
+                        "compass", "resource_pack_display", "now_playing", "lyrics",
+                        "last_death" -> true;
                 default -> false;
             } || switch (id) {
-                case "fullbright", "view_bobbing", "zoom", "custom_crosshair", "toggle_sprint",
-                        "toggle_sneak" -> true;
+                case "fullbright", "view_bobbing", "motion_blur", "zoom", "toggle_sprint",
+                        "toggle_sneak", "ddrop_beam", "damage_indicators", "projectile_trail",
+                        "tnt_countdown" -> true;
                 default -> false;
             };
             TidalModule module = new TidalModule(id, name, group, implemented);
-            if (id.equals("zoom")) module.intensity = 35;
+            if (id.equals("zoom")) {
+                module.intensity = 35;
+                module.keyCode = InputConstants.KEY_C;
+                module.enabled = true;
+            }
+            if (id.equals("armor_durability_warning")) module.intensity = 20;
             if (id.equals("fullbright")) fullbright = module;
             if (implemented) {
                 module.x = 12;

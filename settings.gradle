@@ -20,4 +20,6 @@ pluginManagement {
 rootProject.name = 'Tidal'
 
 include 'fabric:26.2'
+include 'fabric:26.3'
+include 'fabric:26.4'
 include 'fabric:1.21.11'

@@ -21,6 +21,7 @@ public final class TidalSocialsVerifier {
         verifyMessageRefreshKeepsHistory();
         verifyMessageOrderingAndDeduplication();
         verifyScrollAnchoring();
+        verifyMessageRowHeight();
         require(TidalTheme.DEFAULT_ACCENT == 0xFFB2A9D9,
                 "The default accent does not match the PolyGlass token");
     }
@@ -59,6 +60,12 @@ public final class TidalSocialsVerifier {
                 "A message refresh shifted the user's reading position");
         require(TidalSocialsScreen.preserveMessageScrollAfterPrepend(20, 100, 140) == 60,
                 "Loading older messages shifted the user's reading position");
+    }
+
+    private static void verifyMessageRowHeight() {
+        int lineHeight = 9;
+        require(TidalSocialsScreen.messageEntryHeight(true, true, 1, lineHeight) == 67,
+                "Message scrolling height does not include the full rendered row");
     }
 
     private static TidalSocialsClient.DirectMessage message(

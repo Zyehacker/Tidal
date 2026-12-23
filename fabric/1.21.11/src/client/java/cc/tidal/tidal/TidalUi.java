@@ -34,9 +34,6 @@ import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 final class TidalUi {
-    private static final net.minecraft.resources.Identifier MAIN_WALLPAPER =
-            net.minecraft.resources.Identifier.fromNamespaceAndPath(
-                    "tidal", "textures/gui/background/main.png");
     static int BACKGROUND = TidalTheme.BACKGROUND;
     static int SURFACE = TidalTheme.SURFACE;
     static int ELEVATED = TidalTheme.ELEVATED;
@@ -102,26 +99,6 @@ final class TidalUi {
     }
 
     static float frameAlpha() { return frameAlpha; }
-
-    static void drawMainWallpaperFallback(GuiGraphics graphics, int width, int height) {
-        if (width <= 0 || height <= 0) return;
-        float screenAspect = width / (float) height;
-        int sourceX = 0;
-        int sourceY = 0;
-        int sourceWidth = 1920;
-        int sourceHeight = 1080;
-        if (screenAspect < 1920.0f / 1080.0f) {
-            sourceWidth = Math.max(1, Math.round(1080 * screenAspect));
-            sourceX = Math.round((1920 - sourceWidth) * 0.44f);
-        } else {
-            sourceHeight = Math.max(1, Math.round(1920 / screenAspect));
-            sourceY = Math.round((1080 - sourceHeight) * 0.53f);
-        }
-        graphics.blit(RenderPipelines.GUI_TEXTURED, MAIN_WALLPAPER, 0, 0,
-                sourceX, sourceY, width, height, sourceWidth, sourceHeight,
-                1920, 1080, 0xFFFFFFFF);
-        graphics.fill(0, 0, width, height, withAlpha(0xFF090D18, 74));
-    }
 
     static void drawToggle(GuiGraphics graphics, int x, int y, int maxWidth,
                            int maxHeight, float progress, float hover, boolean enabled) {
@@ -327,6 +304,24 @@ final class TidalUi {
                     Math.max(1, Math.min(width, height) / 2));
             return;
         }
+        if (path.startsWith("buttons/")
+                || path.startsWith("components/button")
+                || path.startsWith("components/icon_button")
+                || path.startsWith("components/menu_card")
+                || path.startsWith("components/menu_button")
+                || path.startsWith("components/panel")
+                || path.startsWith("components/card")
+                || path.startsWith("tidal/ui/polyglass")
+                || path.startsWith("tidal/ui/button")) {
+            int radius = path.contains("card") || path.contains("panel") ? 14
+                    : path.contains("menu") ? 12 : 10;
+            BetterGlassRenderer.surface(x, y, width, height, radius, glassTier(path));
+            if (width > 1 && height > 1) {
+                drawRoundedOutline(graphics, x, y, width, height,
+                        withAlpha(TidalTheme.BORDER_ELEVATED, 96), radius);
+            }
+            return;
+        }
         LiquidGlassAssets.Asset asset = LiquidGlassAssets.require(path);
         if (asset.scaling() == LiquidGlassAssets.Scaling.FIXED
                 && (width != asset.width() || height != asset.height())) {
@@ -432,15 +427,15 @@ final class TidalUi {
     static void panel(GuiGraphics graphics, int x, int y, int width, int height,
                       int color, int radius) {
         if (width <= 0 || height <= 0) return;
-        if (radius <= 1 || width < 22 || height < 22) {
-            graphics.fill(x, y, x + width, y + height, color);
-            return;
-        }
-        if (TidalTheme.light) {
-            graphics.fill(x, y, x + width, y + height, color);
-            return;
-        }
-        drawAsset(graphics, "tidal/ui/polyglass_module_card", x, y, width, height);
+        BetterGlassRenderer.surface(x, y, width, height, radius, "window");
+        drawRoundedOutline(graphics, x, y, width, height,
+                withAlpha(TidalTheme.BORDER_ELEVATED, 96), radius);
+    }
+
+    private static String glassTier(String path) {
+        if (path.contains("panel")) return "window";
+        if (path.contains("card") || path.contains("polyglass")) return "card";
+        return "control";
     }
 
     /** Anti-aliased rounded fill: corner rows get coverage-blended edge pixels. */
@@ -576,10 +571,10 @@ final class TidalUi {
 
     static void cleanCard(GuiGraphics graphics, int x, int y, int width, int height,
                           boolean hovered) {
-        drawAsset(graphics, hovered ? "tidal/ui/polyglass_card_hover"
-                        : "tidal/ui/polyglass_card",
-                x, y, width, height,
-                withAlpha(0xFFFFFFFF, TidalTheme.Glass.SURFACE_OPACITY));
+        drawRoundedOutline(graphics, x, y, width, height,
+                withAlpha(hovered ? TidalTheme.ACCENT : TidalTheme.BORDER_ELEVATED,
+                        hovered ? 96 : 64),
+                TidalTheme.Radius.PANEL);
     }
 
     private static String polyGlassUiIcon(String name) {
@@ -739,7 +734,68 @@ final class TidalUi {
             int detailX = x + width - 4 - textWidth(font, detail);
             label(graphics, font, detail, detailX, textY, SECONDARY);
         }
+
         panel(graphics, x, y + 18, width, 1, 0x20FFFFFF, 0);
+    }
+
+    static int windowWidth(int screenWidth) {
+        return Math.max(320, Math.min(900, screenWidth - 48));
+    }
+
+    static int windowHeight(int screenHeight) {
+        return Math.max(260, Math.min(560, screenHeight - 48));
+    }
+
+    static void windowShell(GuiGraphics graphics, Font font, int x, int y,
+                            int width, int height, String title, String subtitle) {
+        panel(graphics, x, y, width, height, TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
+        sectionHeader(graphics, font, title, subtitle, x + 24, y + 12, width - 48);
+    }
+
+    static void surface(GuiGraphics graphics, int x, int y, int width, int height,
+                        TidalTheme.Surface surface) {
+        int color = switch (surface) {
+            case PANEL -> TidalTheme.SURFACE;
+            case PANEL_INSET -> TidalTheme.INTERACTIVE;
+            case CONTROL -> TidalTheme.HOVER;
+        };
+        panel(graphics, x, y, width, height, color, TidalTheme.Radius.PANEL);
+    }
+
+    static void card(GuiGraphics graphics, int x, int y, int width, int height,
+                     boolean hovered) {
+        panel(graphics, x, y, width, height,
+                hovered ? TidalTheme.HOVER : TidalTheme.SURFACE, TidalTheme.Radius.PANEL);
+    }
+
+    static void outline(GuiGraphics graphics, int x, int y, int width, int height,
+                        int color, int radius) {
+        roundedRectLocal(graphics, x, y, width, height, color, 0, radius);
+    }
+
+    static void roundedRect(GuiGraphics graphics, int x, int y, int width, int height,
+                            int borderColor, int fillColor, int radius) {
+        roundedRectLocal(graphics, x, y, width, height, borderColor, fillColor, radius);
+    }
+
+    static void skeleton(GuiGraphics graphics, int x, int y, int width, int height, int radius) {
+        roundedFillSmooth(graphics, x, y, width, height,
+                withOpacity(TidalTheme.INTERACTIVE, 0.72f), radius);
+    }
+
+    static void emptyState(GuiGraphics graphics, Font font, String title, String detail,
+                           int x, int y, int width, int height) {
+        panel(graphics, x, y, width, height, TidalTheme.SURFACE, TidalTheme.Radius.PANEL);
+        int textY = y + Math.max(8, (height - font.lineHeight * 2) / 2);
+        label(graphics, font, fitText(font, title, Math.max(1, width - 24)),
+                x + 12, textY, PRIMARY);
+        label(graphics, font, fitText(font, detail, Math.max(1, width - 24)),
+                x + 12, textY + font.lineHeight + 4, SECONDARY);
+    }
+
+    static void captionLabel(GuiGraphics graphics, Font font, String text,
+                             int x, int y, int color) {
+        label(graphics, font, text, x, y, color);
     }
 
     static int withAlpha(int color, int alpha) {
@@ -900,8 +956,8 @@ final class TidalUi {
 
     static class ActionButton extends TidalClickableWidget {
         enum Style {
-            NAVIGATION, CONTROL, PRIMARY, QUIET, CLOSE, PAGER, CENTERED, DESTRUCTIVE, ICON,
-            MENU_ITEM
+            NAVIGATION, TAB, CONTROL, SECONDARY, PRIMARY, QUIET, CLOSE, PAGER, CENTERED,
+            DESTRUCTIVE, ICON, MENU_ITEM
         }
 
         private final Runnable action;
@@ -910,6 +966,9 @@ final class TidalUi {
         private float highlightProgress;
         private boolean hoverSoundArmed;
         private float clickProgress;
+        private boolean confirmationRequired;
+        private long confirmationExpiresAt;
+        private String confirmationLabel;
         private String cachedSourceLabel;
         private String cachedLabel;
         private String cachedIcon;
@@ -1092,10 +1151,8 @@ final class TidalUi {
             if (style == Style.CLOSE) return "close";
             if (style == Style.PAGER) return label.equals("‹") ? "left" : "right";
             String normalized = label.toLowerCase(Locale.ROOT);
-            if (normalized.startsWith("copy ")
-                    || normalized.startsWith("back up configuration")) {
-                return "action_copy";
-            }
+            if (normalized.startsWith("back up configuration")) return "backup";
+            if (normalized.startsWith("copy ")) return "copy";
             if (normalized.startsWith("add favorite")) return "action_favorite_add";
             if (normalized.startsWith("remove favorite")) return "action_favorite_remove";
             if (normalized.equals("configure")) return "action_configure";
@@ -1106,12 +1163,14 @@ final class TidalUi {
             }
             if (normalized.startsWith("restore")) return "action_restore_defaults";
             if (normalized.equals("back")) return "action_back";
+            if (normalized.equals("audio")) return "audio";
             if (style == Style.MENU_ITEM) {
                 String preferenceIcon = switch (normalized) {
                     case "appearance" -> "pref_appearance";
                     case "graphics" -> "pref_graphics";
                     case "text & fonts" -> "pref_typography";
                     case "input" -> "pref_input";
+                    case "audio" -> "audio";
                     case "advanced" -> "pref_advanced";
                     default -> null;
                 };
@@ -1121,7 +1180,7 @@ final class TidalUi {
                     case "modules" -> "nav_modules";
                     case "mods" -> "nav_mods";
                     case "framegen" -> "resize";
-                    case "socials" -> "group";
+                    case "socials" -> "nav_socials";
                     case "cosmetics" -> "icon_cosmetics";
                     case "settings" -> "nav_preferences";
                     default -> null;
@@ -1207,8 +1266,56 @@ final class TidalUi {
         protected void onActivated(MouseButtonEvent event, boolean doubleClick) {
             if (active) {
                 clickProgress = 1.0f;
+                if (confirmationRequired) {
+                    long now = nowMillis();
+                    if (confirmationExpiresAt == 0 || now >= confirmationExpiresAt) {
+                        confirmationExpiresAt = now + 3000;
+                        confirmationLabel = getMessage().getString();
+                        setMessage(Component.literal("Confirm?"));
+                        return;
+                    }
+                    confirmationExpiresAt = 0;
+                    setMessage(Component.literal(confirmationLabel));
+                }
                 action.run();
             }
+        }
+
+        private void requireConfirmation() {
+            confirmationRequired = true;
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
+
+    static final class Confirm {
+        private Confirm() {}
+
+        static ActionButton button(int x, int y, int width, int height, String label,
+                                   ActionButton.Style style, Runnable action) {
+            ActionButton button = new ActionButton(x, y, width, height, label, style, action);
+            button.requireConfirmation();
+            return button;
+        }
+    }
+
+    static final class HitTarget extends TidalClickableWidget {
+        private final Runnable action;
+
+        HitTarget(int x, int y, int width, int height, String label, Runnable action) {
+            super(x, y, width, height, Component.literal(label));
+            this.action = action;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {}
+
+        @Override
+        protected void onActivated(MouseButtonEvent event, boolean doubleClick) {
+            action.run();
         }
 
         @Override
@@ -1840,7 +1947,10 @@ final class TidalUi {
         void setEntry(TidalModManager.ModEntry entry) {
             this.entry = entry;
             setMessage(Component.literal(entry.name));
-            setTooltip(Tooltip.create(Component.literal(entry.id + " · " + entry.version)));
+            String authors = entry.authors.isEmpty() ? entry.environment
+                    : entry.authors + " · " + entry.environment;
+            setTooltip(Tooltip.create(Component.literal(entry.id + " · " + entry.version
+                    + "\n" + authors + "\n" + entry.description)));
             updateActions();
         }
 
@@ -1898,18 +2008,39 @@ final class TidalUi {
             if (entry.canOpenSettings()) rightInset += 30;
             int textX = iconX + 40;
             int textWidth = Math.max(0, getRight() - rightInset - textX);
-            int titleY = getY() + 8;
+            int titleY = getY() + 5;
+            int lineHeight = font.lineHeight + 1;
             strongLabel(graphics, font, fitText(font, entry.name, textWidth),
                     textX, titleY, PRIMARY);
             label(graphics, font, fitText(font, entry.id + " · " + entry.version, textWidth),
-                    textX, titleY + font.lineHeight + 2, SECONDARY);
-            label(graphics, font, fitText(font,
-                            entry.authors.isEmpty() ? entry.environment
-                                    : entry.authors + " · " + entry.environment,
-                            textWidth),
-                    textX, titleY + (font.lineHeight + 2) * 2, MUTED);
-            label(graphics, font, fitText(font, entry.description, textWidth),
-                    textX, titleY + (font.lineHeight + 2) * 3, SECONDARY);
+                    textX, titleY + lineHeight, SECONDARY);
+
+            int authorsY = titleY + lineHeight * 2;
+            String authors = entry.authors.isEmpty() ? entry.environment
+                    : entry.authors + " · " + entry.environment;
+            List<String> authorLines = wrapText(font, authors, Math.max(1, textWidth));
+            int authorLineCount = Math.min(2, authorLines.size());
+            for (int i = 0; i < authorLineCount; i++) {
+                String line = authorLines.get(i);
+                if (i == 1 && authorLines.size() > 2) {
+                    line = fitText(font, line + "…", textWidth);
+                }
+                label(graphics, font, line, textX,
+                        authorsY + i * lineHeight, MUTED);
+            }
+
+            int descriptionY = authorsY + authorLineCount * lineHeight;
+            List<String> descriptionLines = wrapText(font, entry.description,
+                    Math.max(1, textWidth));
+            int descriptionLineCount = Math.min(2, descriptionLines.size());
+            for (int i = 0; i < descriptionLineCount; i++) {
+                String line = descriptionLines.get(i);
+                if (i == 1 && descriptionLines.size() > 2) {
+                    line = fitText(font, line + "…", textWidth);
+                }
+                label(graphics, font, line, textX,
+                        descriptionY + i * lineHeight, SECONDARY);
+            }
 
             String status = entry.status() + " · Loaded";
             int statusColor = entry.pending ? WARNING
@@ -1917,7 +2048,7 @@ final class TidalUi {
                     : entry.toggle == null ? WARNING
                     : entry.enabled ? SUCCESS : SECONDARY;
             label(graphics, font, fitText(font, status, textWidth),
-                    textX, titleY + (font.lineHeight + 2) * 4, statusColor);
+                    textX, descriptionY + descriptionLineCount * lineHeight, statusColor);
 
             int actionY = getY() + (getHeight() - 24) / 2;
             if (entry.canOpenSettings()) {

@@ -11,14 +11,21 @@
 
 package cc.tidal.tidal;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Comparator;
+
 public final class NowPlayingVerifier {
     private NowPlayingVerifier() {}
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
         verifyTrackValidationAndProgress();
         verifyCommands();
         verifySyncedLyrics();
         verifyMultilingualLyricsRasterization();
+        verifyVersionedSidecarExtraction();
     }
 
     private static void verifyTrackValidationAndProgress() {
@@ -88,6 +95,38 @@ public final class NowPlayingVerifier {
         require(!NowPlayingBridge.isValidCommand("playpause;next"),
                 "A compound command was accepted");
         require(!NowPlayingBridge.isValidCommand("stop"), "An unsupported command was accepted");
+    }
+
+    private static void verifyVersionedSidecarExtraction() throws IOException {
+        Path temporaryDirectory = Files.createTempDirectory("tidal-now-playing-verifier-");
+        Path runtimeDirectory = temporaryDirectory.resolve("runtime-v1");
+        byte[] previous = {1, 2, 3};
+        byte[] current = {4, 5, 6};
+        try {
+            Path previousExecutable = NowPlayingBridge.extractExecutable(
+                    runtimeDirectory, "tidal-media-service.exe", previous, false);
+            Path currentExecutable = NowPlayingBridge.extractExecutable(
+                    runtimeDirectory, "tidal-media-service.exe", current, false);
+
+            require(!previousExecutable.equals(currentExecutable),
+                    "A new sidecar build reused the previous executable path");
+            require(Arrays.equals(Files.readAllBytes(previousExecutable), previous),
+                    "Extracting a new sidecar build replaced the previous executable");
+            require(Arrays.equals(Files.readAllBytes(currentExecutable), current),
+                    "The current sidecar build was not extracted");
+            require(NowPlayingBridge.extractExecutable(runtimeDirectory,
+                    "tidal-media-service.exe", current, false).equals(currentExecutable),
+                    "An unchanged sidecar build did not reuse its extracted executable");
+        } finally {
+            if (Files.exists(runtimeDirectory)) {
+                try (var paths = Files.walk(runtimeDirectory)) {
+                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                        Files.deleteIfExists(path);
+                    }
+                }
+            }
+            Files.deleteIfExists(temporaryDirectory);
+        }
     }
 
     private static void verifySyncedLyrics() {

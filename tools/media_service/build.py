@@ -8,6 +8,7 @@ subprocess.run([
     sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm", "--onefile",
     "--name", "tidal-media-service", "--hidden-import", "winrt.windows.media.control",
     "--hidden-import", "winrt.windows.foundation", "--hidden-import", "winrt.windows.foundation.collections",
+    "--hidden-import", "winrt.windows.storage.streams",
     "--hidden-import", "dbus_next.aio", "--hidden-import", "media.windows",
     "--hidden-import", "media.linux", str(ROOT / "main.py")
 ], cwd=ROOT, check=True)

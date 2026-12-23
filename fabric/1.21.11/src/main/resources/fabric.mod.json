@@ -26,7 +26,7 @@
     "tidal-framegen.mixins.json"
   ],
   "depends": {
-    "fabricloader": "*",
+    "fabricloader": ">=0.19.5",
     "minecraft": "1.21.11",
     "fabric-api": "*",
     "java": ">=21"

@@ -22,9 +22,15 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -254,31 +260,58 @@ public final class NowPlayingBridge implements AutoCloseable {
     }
 
     private Path extractExecutable(String resource) throws IOException {
-        Files.createDirectories(configDirectory);
         String name = resource.substring(resource.lastIndexOf('/') + 1);
-        Path destination = configDirectory.resolve("runtime-v1").resolve(name);
-        Files.createDirectories(destination.getParent());
         byte[] bundled;
         try (var input = NowPlayingBridge.class.getResourceAsStream(resource)) {
             if (input == null) throw new IOException("Packaged media sidecar is missing for " + resource);
             bundled = input.readAllBytes();
         }
-        if (Files.isRegularFile(destination)
-                && java.util.Arrays.equals(Files.readAllBytes(destination), bundled)) {
-            return destination;
-        }
-        Path temporary = configDirectory.resolve(destination.getFileName() + ".tmp");
-        Files.write(temporary, bundled);
+        return extractExecutable(configDirectory.resolve("runtime-v1"), name, bundled,
+                NowPlayingPlatform.isLinux());
+    }
+
+    static Path extractExecutable(Path runtimeDirectory, String name, byte[] bundled,
+                                  boolean makeExecutable) throws IOException {
+        Files.createDirectories(runtimeDirectory);
+        String version = contentHash(bundled);
+        Path destination = runtimeDirectory.resolve(version + "-" + name);
+        if (Files.exists(destination)) return verifyExtracted(destination, bundled);
+
+        Path temporary = Files.createTempFile(runtimeDirectory, version + "-", ".tmp");
         try {
-            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException exception) {
-            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+            Files.write(temporary, bundled);
+            if (makeExecutable && !temporary.toFile().setExecutable(true, true)) {
+                throw new IOException("Could not mark extracted media sidecar executable");
+            }
+            try {
+                try {
+                    Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException exception) {
+                    Files.move(temporary, destination);
+                }
+            } catch (FileAlreadyExistsException exception) {
+                return verifyExtracted(destination, bundled);
+            }
+            return destination;
+        } finally {
+            Files.deleteIfExists(temporary);
         }
-        if (NowPlayingPlatform.isLinux() && !destination.toFile().setExecutable(true, true)) {
-            throw new IOException("Could not mark extracted media sidecar executable");
+    }
+
+    private static Path verifyExtracted(Path executable, byte[] bundled) throws IOException {
+        if (!Files.isRegularFile(executable)
+                || !Arrays.equals(Files.readAllBytes(executable), bundled)) {
+            throw new IOException("Existing media sidecar does not match its content hash");
         }
-        return destination;
+        return executable;
+    }
+
+    private static String contentHash(byte[] contents) throws IOException {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(contents));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IOException("SHA-256 is unavailable for media sidecar extraction", exception);
+        }
     }
 
     private static void drainDiagnostics(Process target) {

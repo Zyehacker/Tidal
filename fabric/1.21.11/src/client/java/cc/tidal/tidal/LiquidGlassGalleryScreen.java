@@ -19,7 +19,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
-final class LiquidGlassGalleryScreen extends Screen {
+final class LiquidGlassGalleryScreen extends Screen implements TidalScreenMarker {
     private static final int COLUMNS = 4;
     private static final int TILE_GAP = 8;
     private static final int TILE_HEIGHT = 96;
@@ -86,7 +86,6 @@ final class LiquidGlassGalleryScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY,
                                    float delta) {
-        if (TidalTheme.Glass.BLUR_RADIUS > 0) renderBlurredBackground(graphics);
         TidalMotion.beginFrame();
         TidalUi.drawAsset(graphics, "tidal/ui/polyglass_window_frame", galleryX, galleryY,
                 galleryWidth, galleryHeight,

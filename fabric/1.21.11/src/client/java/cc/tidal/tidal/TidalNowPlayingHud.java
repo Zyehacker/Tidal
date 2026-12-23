@@ -38,9 +38,12 @@ public final class TidalNowPlayingHud {
             FabricLoader.getInstance().getConfigDir(), TidalNowPlayingHud::acceptTrack,
             TidalLyricsHud::acceptServiceLyrics);
     private static final AtomicLong ART_REVISION = new AtomicLong();
-    private static volatile NowPlayingTrack track = NowPlayingTrack.empty();
+    private static volatile NowPlayingTrack track = NowPlayingPlatform.supported()
+            ? NowPlayingTrack.empty()
+            : NowPlayingTrack.unsupported("unsupported_os", System.currentTimeMillis());
     private static volatile boolean active;
     private static DynamicTexture coverTexture;
+    private static long popupUntilMillis;
     private static long inactiveAt;
 
     private TidalNowPlayingHud() {}
@@ -56,6 +59,10 @@ public final class TidalNowPlayingHud {
     }
 
     static void tick(Minecraft client) {
+        if (!NowPlayingPlatform.supported()) {
+            track = NowPlayingTrack.unsupported("unsupported_os", System.currentTimeMillis());
+            return;
+        }
         TidalModule module = TidalModules.byId("now_playing");
         TidalModule lyrics = TidalModules.byId("lyrics");
         boolean shouldRun = ((module != null && module.enabled)
@@ -84,6 +91,7 @@ public final class TidalNowPlayingHud {
     static void close(Minecraft client) {
         active = false;
         inactiveAt = 0;
+        popupUntilMillis = 0;
         BRIDGE.close();
         track = NowPlayingTrack.empty();
         releaseCover(client);
@@ -100,13 +108,21 @@ public final class TidalNowPlayingHud {
         if ((!module.enabled && !preview) || !current.isVisibleAt(now)) return;
         int viewportWidth = client.getWindow().getGuiScaledWidth();
         int viewportHeight = client.getWindow().getGuiScaledHeight();
-        int x = TidalHud.x(module, viewportWidth);
-        int y = TidalHud.y(module, viewportHeight);
         int scaledWidth = width(module);
         int scaledHeight = height(module);
         int padding = TidalHud.modulePadding(module);
         float scale = TidalHud.moduleScale(module);
+        boolean popup = popupUntilMillis > now && client.screen == null;
+        int x = popup ? Math.max(12, viewportWidth - scaledWidth - 12)
+                : TidalHud.x(module, viewportWidth);
+        int y = popup ? 12 : TidalHud.y(module, viewportHeight);
         TidalHud.drawModuleBackground(graphics, module, x, y, scaledWidth, scaledHeight);
+        if (current.isUnsupportedSource()) {
+            TidalUi.label(graphics, client.font, statusText(current),
+                    x + 10, y + Math.max(4, scaledHeight / 2 - client.font.lineHeight / 2),
+                    TidalTheme.PRIMARY);
+            return;
+        }
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.translate(x + Math.round(padding * scale), y + Math.round(padding * scale));
@@ -182,12 +198,19 @@ public final class TidalNowPlayingHud {
         long now = System.currentTimeMillis();
         if (module == null || !module.enabled || !current.isVisibleAt(now)
                 || viewportWidth < 340 || viewportHeight < 220) return;
-        int width = Math.min(300, viewportWidth - 24);
-        int height = 78;
+        int width = Math.min(340, viewportWidth - 24);
+        int height = 94;
         int x = viewportWidth - width - 18;
         int y = Math.max(12, Math.min(viewportHeight - height - 52,
                 viewportHeight / 2 + 76));
         TidalUi.cleanCard(graphics, x, y, width, height);
+        if (current.isUnsupportedSource()) {
+            TidalUi.strongLabel(graphics, client.font, "NOW PLAYING",
+                    x + 14, y + 14, TidalUi.PRIMARY);
+            TidalUi.label(graphics, client.font, statusText(current),
+                    x + 14, y + 38, TidalUi.SECONDARY);
+            return;
+        }
         int textX = x + 12;
         if (TidalConfig.nowPlayingShowCover) {
             int coverSize = 52;
@@ -208,6 +231,8 @@ public final class TidalNowPlayingHud {
             TidalLyricsRasterizer.draw(graphics, current.artist(),
                     textX + contentWidth / 2, y + 30, contentWidth, 12, TidalUi.SECONDARY);
         }
+        TidalLyricsRasterizer.draw(graphics, TidalLyricsHud.currentLineText(now),
+                textX + contentWidth / 2, y + 48, contentWidth, 12, TidalUi.PRIMARY);
         if (TidalConfig.nowPlayingShowProgress) {
             int progressY = y + height - 12;
             int progressWidth = Math.max(1, x + width - textX - 12);
@@ -227,6 +252,12 @@ public final class TidalNowPlayingHud {
         }
     }
 
+    private static String statusText(NowPlayingTrack current) {
+        return "unsupported_os".equals(current.app())
+                ? "Now Playing is unsupported on this operating system"
+                : "Now Playing only works with Spotify";
+    }
+
     private static int animatedColor(int color) {
         return TidalUi.withOpacity(color, TidalUi.frameAlpha());
     }
@@ -234,9 +265,13 @@ public final class TidalNowPlayingHud {
     private static void acceptTrack(NowPlayingTrack updated) {
         if (!active) return;
         NowPlayingTrack previous = track;
-        boolean artChanged = previous == null || !previous.sameMedia(updated)
+        boolean mediaChanged = previous == null || !previous.sameMedia(updated);
+        boolean artChanged = mediaChanged
                 || !previous.sameArtwork(updated);
-        if (previous == null || !previous.sameMedia(updated)) TidalLyricsRasterizer.clear();
+        if (mediaChanged && updated.isVisibleAt(System.currentTimeMillis())) {
+            popupUntilMillis = System.currentTimeMillis() + 8000;
+        }
+        if (mediaChanged) TidalLyricsRasterizer.clear();
         track = updated;
         if (!artChanged) return;
         long revision = ART_REVISION.incrementAndGet();

@@ -12,10 +12,12 @@
     "TidalDropBeamMixin",
     "TidalDropBeamRenderStateMixin",
     "TidalCapeLayerMixin",
+    "TidalAvatarCapeRenderStateMixin",
     "TidalRankTabMixin",
     "TidalMouseInputMixin",
     "TidalCameraZoomMixin",
     "TidalZoomSensitivityMixin",
+    "TidalCrosshairMixin",
     "KeyMappingAccessor",
     "TidalTextureSamplerAccessor",
     "TidalLevelLoadingScreenAccessor"

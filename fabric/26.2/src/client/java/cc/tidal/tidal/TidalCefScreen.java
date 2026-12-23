@@ -27,7 +27,7 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-final class TidalCefScreen extends Screen {
+final class TidalCefScreen extends Screen implements TidalScreenMarker {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal CEF");
     private static final long FRAME_DISPLAY_TIMEOUT_NANOS = 5_000_000_000L;
     private static final Identifier TEXTURE_ID =

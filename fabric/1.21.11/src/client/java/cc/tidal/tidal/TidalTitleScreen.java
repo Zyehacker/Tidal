@@ -30,7 +30,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Set;
 
-final class TidalTitleScreen extends Screen {
+final class TidalTitleScreen extends Screen implements TidalScreenMarker {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Title Screen");
     private static final Identifier BRAND_LOGO = Identifier.fromNamespaceAndPath(
             "tidal", "textures/gui/liquid-glass/tidal/brand/logo.png");
@@ -109,26 +109,26 @@ final class TidalTitleScreen extends Screen {
                 () -> navigate(() -> Minecraft.getInstance()
                         .setScreen(new TidalScreen(this)))));
         cosmeticsButton = addRenderableWidget(new TitleButton(
-                layout.navStart + layout.navStep, layout.bottomY, layout.navWidth,
+                layout.navStart + layout.navStep * 3, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Cosmetics", "icon_cosmetics",
                 () -> navigate(() -> Minecraft.getInstance()
                         .setScreen(TidalScreen.cosmeticsScreen(this)))));
         optionsButton = addRenderableWidget(new TitleButton(
-                layout.navStart + layout.navStep * 2, layout.bottomY, layout.navWidth,
+                layout.navStart + layout.navStep, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Options", "icon_options",
                 () -> navigate(() -> pressVanilla(options, "options"))));
         languageButton = addRenderableWidget(new TitleButton(
-                layout.navStart + layout.navStep * 3, layout.bottomY, layout.navWidth,
+                layout.navStart + layout.navStep * 2, layout.bottomY, layout.navWidth,
                 layout.iconButtonSize, "Language", "icon_language",
                 () -> navigate(() -> pressVanilla(language, "language"))));
         featuresButton.visible = layout.showNav;
-        cosmeticsButton.visible = layout.showNav;
+        cosmeticsButton.visible = false;
         optionsButton.visible = layout.showNav;
         languageButton.visible = layout.showNav;
         featuresButton.setPosition(layout.navStart, layout.bottomY);
-        cosmeticsButton.setPosition(layout.navStart + layout.navStep, layout.bottomY);
-        optionsButton.setPosition(layout.navStart + layout.navStep * 2, layout.bottomY);
-        languageButton.setPosition(layout.navStart + layout.navStep * 3, layout.bottomY);
+        cosmeticsButton.setPosition(layout.navStart, layout.bottomY);
+        optionsButton.setPosition(layout.navStart + layout.navStep, layout.bottomY);
+        languageButton.setPosition(layout.navStart + layout.navStep * 2, layout.bottomY);
         featuresButton.setTooltip(Tooltip.create(Component.literal("Features")));
         optionsButton.setTooltip(Tooltip.create(Component.translatable("menu.options")));
         languageButton.setTooltip(Tooltip.create(Component.translatable("options.language")));
@@ -203,7 +203,6 @@ final class TidalTitleScreen extends Screen {
                         / (float) EXIT_DURATION_NANOS);
         float fade = enter * (1.0f - TidalMotion.easeStandard(exit));
         TidalUi.setFrameAlpha(fade);
-        TidalUi.drawMainWallpaperFallback(graphics, width, height);
 
         Layout layout = calculateLayout();
         profileButton.setPosition(layout.edge, layout.edge);
@@ -211,7 +210,7 @@ final class TidalTitleScreen extends Screen {
         singleplayerButton.setPosition(layout.primaryX, layout.primaryY);
         multiplayerButton.setPosition(layout.primaryX, layout.secondaryY);
         featuresButton.visible = layout.showNav;
-        cosmeticsButton.visible = layout.showNav;
+        cosmeticsButton.visible = false;
         optionsButton.visible = layout.showNav;
         languageButton.visible = layout.showNav;
         int centerX = layout.cardX + layout.cardWidth / 2;
@@ -225,12 +224,6 @@ final class TidalTitleScreen extends Screen {
         drawSpacedText(graphics, Minecraft.getInstance().font, "TIDAL",
                 centerX, layout.titleY,
                 TidalUi.withAlpha(0xFFFFFFFF, Math.round(fade * 255)), 1.6f, true);
-        if (height >= 230) {
-            TidalUi.centeredLabel(graphics, Minecraft.getInstance().font,
-                    "A calmer way to play.", centerX, layout.taglineY,
-                    TidalUi.withAlpha(0xFFEAF4FF, Math.round(fade * 220)));
-        }
-
         String tidalVersion = FabricLoader.getInstance().getModContainer("tidal")
                 .map(container -> container.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
@@ -262,7 +255,7 @@ final class TidalTitleScreen extends Screen {
     }
 
     private void drawNavLabels(GuiGraphics graphics, Layout layout, float alpha) {
-        String[] labels = {"FEATURES", "CLOSET", "OPTIONS", "LANG"};
+        String[] labels = {"FEATURES", "OPTIONS", "LANG"};
         int y = layout.bottomY + layout.iconButtonSize + physicalPixels(2);
         for (int i = 0; i < labels.length; i++) {
             TidalUi.centeredLabel(graphics, Minecraft.getInstance().font, labels[i],
@@ -295,8 +288,8 @@ final class TidalTitleScreen extends Screen {
             cardWidth = Math.min(cardWidth, Math.max(1,
                     width - edge - physicalPixels(318)));
         }
-        int cardHeight = Math.min(physicalPixels(390),
-                Math.max(physicalPixels(280),
+        int cardHeight = Math.min(physicalPixels(270),
+                Math.max(physicalPixels(240),
                         height - edge * 2 - font.lineHeight - physicalPixels(22)));
         cardHeight = Math.min(cardHeight,
                 Math.max(1, height - edge * 2 - font.lineHeight - physicalPixels(22)));
@@ -305,28 +298,28 @@ final class TidalTitleScreen extends Screen {
         int logoSize = compact ? physicalPixels(48)
                 : Math.max(physicalPixels(32),
                         Math.min(physicalPixels(76), cardHeight / 5));
-        int logoY = cardY + (compact ? physicalPixels(20)
+        int logoY = cardY + (compact ? physicalPixels(16)
                 : Math.max(physicalPixels(12),
-                        (cardHeight - physicalPixels(290)) / 2));
+                        (cardHeight - physicalPixels(250)) / 2));
         int titleGap = physicalPixels(compact ? 4 : 6);
         int titleY = logoY + logoSize + titleGap;
-        int taglineY = titleY + titleHeight + physicalPixels(4);
-        int primaryY = taglineY + (height >= 230
-                ? font.lineHeight + headingButtonsGap : 0);
+        int primaryY = titleY + titleHeight + headingButtonsGap;
         int navGap = physicalPixels(14);
         int navWidth = Math.max(1, Math.min(iconButtonSize,
-                Math.max(1, cardWidth - physicalPixels(24) - navGap * 3) / 4));
+                Math.max(1, cardWidth - physicalPixels(24) - navGap * 2) / 3));
         int navStep = navWidth + navGap;
-        int navStart = cardX + (cardWidth - (navWidth * 4 + navGap * 3)) / 2;
-        int bottomY = cardY + cardHeight - iconButtonSize - physicalPixels(18);
+        int navStart = cardX + (cardWidth - (navWidth * 3 + navGap * 2)) / 2;
+        int bottomY = primaryY + 2 * buttonHeight + buttonGap
+                + physicalPixels(24);
         boolean showNav = bottomY >= primaryY + 2 * buttonHeight + buttonGap
                 + physicalPixels(24)
-                && bottomY + iconButtonSize <= copyrightY - physicalPixels(3);
+                && bottomY + iconButtonSize + font.lineHeight
+                <= cardY + cardHeight - physicalPixels(12);
         int buttonWidth = Math.max(1, Math.min(physicalPixels(440),
                 Math.min(cardWidth - physicalPixels(32),
                         Math.max(physicalPixels(220),
                                 cardWidth - physicalPixels(96)))));
-        return new Layout(edge, iconButtonSize, logoSize, logoY, titleY, taglineY,
+        return new Layout(edge, iconButtonSize, logoSize, logoY, titleY,
                 cardX + (cardWidth - buttonWidth) / 2, primaryY,
                 primaryY + buttonHeight + buttonGap, buttonWidth, buttonHeight,
                 navStart, navStep, navWidth, bottomY, copyrightY, showNav,
@@ -342,7 +335,6 @@ final class TidalTitleScreen extends Screen {
     }
 
     private record Layout(int edge, int iconButtonSize, int logoSize, int logoY, int titleY,
-                          int taglineY,
                           int primaryX, int primaryY, int secondaryY, int primaryWidth,
                           int primaryHeight, int navStart, int navStep, int navWidth,
                           int bottomY, int copyrightY, boolean showNav, int cardX, int cardY,

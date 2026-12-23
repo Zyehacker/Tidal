@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
-final class TidalModDetailsScreen extends Screen {
+final class TidalModDetailsScreen extends Screen implements TidalScreenMarker {
     private final Screen parent;
     private final TidalModManager.ModEntry entry;
     private final ModMetadata metadata;

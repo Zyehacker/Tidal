@@ -69,6 +69,7 @@ public final class CapeBackendBridge implements AutoCloseable {
     public static void refreshEquippedCape() {
         CapeBackendBridge bridge = instance;
         if (bridge == null || bridge.closed) return;
+        bridge.clearCapeState();
         bridge.forceFresh = true;
         bridge.nextLookupNanos = 0;
     }
@@ -78,10 +79,25 @@ public final class CapeBackendBridge implements AutoCloseable {
         if (bridge == null || bridge.closed || entityId < 0) return null;
         Minecraft client = Minecraft.getInstance();
         if (client.player == null || client.player.getId() != entityId) return null;
+        return textureForPlayer(client.player.getUUID());
+    }
+
+    public static Identifier textureForPlayer(UUID playerId) {
+        CapeBackendBridge bridge = instance;
+        if (bridge == null || bridge.closed || playerId == null) return null;
+        Minecraft client = Minecraft.getInstance();
+        UUID currentPlayerId = currentLocalPlayerId(client);
+        if (currentPlayerId == null || !currentPlayerId.equals(playerId)) return null;
         UUID local = bridge.localPlayerId;
-        if (local == null || !local.equals(client.player.getUUID())) return null;
+        if (local == null || !local.equals(currentPlayerId)) return null;
         Active active = bridge.current;
         return active != null && active.status == Status.READY ? active.textureId : null;
+    }
+
+    private static UUID currentLocalPlayerId(Minecraft client) {
+        if (client.player != null) return client.player.getUUID();
+        var profile = client.getGameProfile();
+        return profile == null ? null : profile.id();
     }
 
     public static String errorMessage() {
@@ -181,7 +197,7 @@ public final class CapeBackendBridge implements AutoCloseable {
     /** Called on the client thread; network and image decoding run on the worker. */
     public void tick(Minecraft client) {
         if (closed) return;
-        UUID local = client.player == null ? null : client.player.getUUID();
+        UUID local = currentLocalPlayerId(client);
         if (!Objects.equals(local, localPlayerId)) {
             localPlayerId = local;
             if (local == null) clearCapeState();

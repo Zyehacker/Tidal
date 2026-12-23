@@ -14,6 +14,7 @@ package cc.tidal.tidal;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
@@ -106,6 +107,19 @@ public final class TidalAquaIntegration implements AutoCloseable {
 
         public long expiresAt() {
             return expiresAt;
+        }
+
+        public UUID userId() {
+            try {
+                String[] parts = accessToken.split("\\.");
+                if (parts.length != 3) return null;
+                JsonObject claims = JsonParser.parseString(new String(
+                        Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                return claims.has("sub") ? UUID.fromString(claims.get("sub").getAsString()) : null;
+            } catch (IllegalArgumentException | IllegalStateException | JsonParseException exception) {
+                return null;
+            }
         }
 
         @Override

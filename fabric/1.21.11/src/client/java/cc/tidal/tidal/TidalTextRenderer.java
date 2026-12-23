@@ -357,7 +357,7 @@ final class TidalTextRenderer {
     private static final class Texture extends DynamicTexture {
         Texture(NativeImage image) {
             super(() -> "Tidal Noto Sans stb atlas", image);
-            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         }
     }
 }

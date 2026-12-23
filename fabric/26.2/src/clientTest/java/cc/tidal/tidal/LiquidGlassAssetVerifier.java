@@ -260,7 +260,7 @@ public final class LiquidGlassAssetVerifier {
                         && TidalTheme.HOVER == 0xFF302C3A
                         && TidalTheme.BORDER == 0x72E1D9EE
                         && TidalTheme.BORDER_ELEVATED == 0xFFFFFFFF
-                        && TidalTheme.SECONDARY == 0xFFE1DCE8
+                        && TidalTheme.SECONDARY == 0xFFF1EEF6
                         && TidalTheme.ACCENT == 0xFFB2A9D9
                         && TidalTheme.ACCENT_HOVER == 0xFFC6BFE8
                         && TidalTheme.ACCENT_PRESSED == 0xFF9B91C4

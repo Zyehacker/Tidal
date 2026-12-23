@@ -1,0 +1,34 @@
+{
+  "ui.click": {
+    "sounds": [
+      {
+        "name": "tidal:click",
+        "stream": false
+      }
+    ]
+  },
+  "ui.open": {
+    "sounds": [
+      {
+        "name": "tidal:menu_open",
+        "stream": false
+      }
+    ]
+  },
+  "ui.close": {
+    "sounds": [
+      {
+        "name": "tidal:menu_close",
+        "stream": false
+      }
+    ]
+  },
+  "ui.notification": {
+    "sounds": [
+      {
+        "name": "tidal:notification",
+        "stream": false
+      }
+    ]
+  }
+}

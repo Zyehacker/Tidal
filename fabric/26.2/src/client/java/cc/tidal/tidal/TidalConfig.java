@@ -54,11 +54,10 @@ public final class TidalConfig {
     public static int uiSoundVolume = 60;
     public static boolean notificationSoundsEnabled = true;
     public static int notificationSoundVolume = 50;
-    public static boolean ambientEnabled = true;
-    public static int ambientVolume = 15;
     public static boolean uiTextShadow;
     public static boolean advancedDeveloperMode;
     public static boolean fpsBoostEnabled;
+    public static JsonObject fpsBoostOriginalOptions;
     public static boolean enableAquaCosmetics;
     public static boolean showEquippedSkinIntegration;
     public static boolean showOwnNametag = true;
@@ -67,8 +66,7 @@ public final class TidalConfig {
     public static boolean showTidalRankBadges = true;
     public static boolean showTidalRankNametags = true;
     public static int uiAntialiasing = 2;
-    /** 0 = native SVG fallback, 1 = shared low-cost blur, 2 = higher quality blur. */
-    public static int glassQuality = 1;
+    public static boolean betterGlassEnabled;
     public static boolean fsrEnabled;
     public static boolean frameGenerationEnabled;
     public static String frameGenMode = "DEPTH_REPROJECT";
@@ -103,6 +101,8 @@ public final class TidalConfig {
         FAVORITE_MODS.clear();
         preservedConfigData = new JsonObject();
         fpsBoostEnabled = false;
+        fpsBoostOriginalOptions = null;
+        betterGlassEnabled = false;
         enableAquaCosmetics = false;
         showEquippedSkinIntegration = false;
         showOwnNametag = true;
@@ -122,6 +122,7 @@ public final class TidalConfig {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
                 TidalConfigMigration.migrate(root);
                 preservedConfigData = root.deepCopy();
+                stripObsoleteConfigKeys(preservedConfigData);
                 snapToGrid = root.has("snapToGrid") && root.get("snapToGrid").getAsBoolean();
                 snapToEdges = !root.has("snapToEdges") || root.get("snapToEdges").getAsBoolean();
                 hudEnabled = !root.has("hudEnabled") || root.get("hudEnabled").getAsBoolean();
@@ -145,12 +146,6 @@ public final class TidalConfig {
                     notificationSoundVolume = Math.clamp(
                             root.get("notificationSoundVolume").getAsInt(), 0, 100);
                 }
-                if (root.has("ambientEnabled")) {
-                    ambientEnabled = root.get("ambientEnabled").getAsBoolean();
-                }
-                if (root.has("ambientVolume")) {
-                    ambientVolume = Math.clamp(root.get("ambientVolume").getAsInt(), 0, 100);
-                }
                 if (root.has("serverSafeMode")) {
                     serverSafeMode = root.get("serverSafeMode").getAsBoolean();
                 }
@@ -167,6 +162,14 @@ public final class TidalConfig {
                 }
                 if (root.has("fpsBoostEnabled")) {
                     fpsBoostEnabled = root.get("fpsBoostEnabled").getAsBoolean();
+                }
+                if (root.has("fpsBoostOriginalOptions")) {
+                    JsonElement originalOptions = root.get("fpsBoostOriginalOptions");
+                    if (originalOptions.isJsonObject()) {
+                        fpsBoostOriginalOptions = originalOptions.getAsJsonObject().deepCopy();
+                    } else {
+                        LOGGER.warn("Ignoring invalid FPS Boost settings snapshot");
+                    }
                 }
                 if (root.has("showOwnNametag")) {
                     showOwnNametag = root.get("showOwnNametag").getAsBoolean();
@@ -193,9 +196,9 @@ public final class TidalConfig {
                 if (root.has("uiAntialiasing")) {
                     uiAntialiasing = aaQuality(root.get("uiAntialiasing").getAsInt());
                 }
-                if (root.has("glassQuality")) {
-                    glassQuality = glassQuality(root.get("glassQuality").getAsInt());
-                }
+                betterGlassEnabled = root.has("betterGlassEnabled")
+                        ? root.get("betterGlassEnabled").getAsBoolean()
+                        : uiAntialiasing >= 4;
                 loadFrameGenSettings(root);
                 loadArmorHudSettings(root);
                 loadNowPlayingSettings(root);
@@ -239,8 +242,9 @@ public final class TidalConfig {
                     for (Map.Entry<String, JsonElement> entry
                             : root.getAsJsonObject("configProfiles").entrySet()) {
                         if (entry.getValue().isJsonObject()) {
-                            CONFIG_PROFILES.put(entry.getKey(),
-                                    entry.getValue().getAsJsonObject());
+                            JsonObject profile = entry.getValue().getAsJsonObject().deepCopy();
+                            stripObsoleteConfigKeys(profile);
+                            CONFIG_PROFILES.put(entry.getKey(), profile);
                         }
                     }
                 }
@@ -264,8 +268,18 @@ public final class TidalConfig {
         return value == 4 ? 4 : value == 2 ? 2 : 1;
     }
 
-    private static int glassQuality(int value) {
-        return value == 2 ? 2 : value == 1 ? 1 : 0;
+    private static void stripObsoleteConfigKeys(JsonObject object) {
+        object.remove("glassQuality");
+        object.remove("ambientEnabled");
+        object.remove("ambientVolume");
+        if (object.has("configProfiles") && object.get("configProfiles").isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry
+                    : object.getAsJsonObject("configProfiles").entrySet()) {
+                if (entry.getValue().isJsonObject()) {
+                    stripObsoleteConfigKeys(entry.getValue().getAsJsonObject());
+                }
+            }
+        }
     }
 
     private static void loadFrameGenSettings(JsonObject source) {
@@ -670,9 +684,9 @@ public final class TidalConfig {
         if (profile.has("uiAntialiasing")) {
             uiAntialiasing = aaQuality(profile.get("uiAntialiasing").getAsInt());
         }
-        if (profile.has("glassQuality")) {
-            glassQuality = glassQuality(profile.get("glassQuality").getAsInt());
-        }
+        betterGlassEnabled = profile.has("betterGlassEnabled")
+                ? profile.get("betterGlassEnabled").getAsBoolean()
+                : uiAntialiasing >= 4;
         loadFrameGenSettings(profile);
         loadArmorHudSettings(profile);
         loadNowPlayingSettings(profile);
@@ -799,13 +813,13 @@ public final class TidalConfig {
         profile.addProperty("uiTextShadow", uiTextShadow);
         profile.addProperty("advancedDeveloperMode", advancedDeveloperMode);
         profile.addProperty("fpsBoostEnabled", fpsBoostEnabled);
+        profile.addProperty("betterGlassEnabled", betterGlassEnabled);
         profile.addProperty("zoomSmoothness", zoomSmoothness);
         profile.addProperty("zoomScrollEnabled", zoomScrollEnabled);
         profile.addProperty("enableAquaCosmetics", false);
         profile.addProperty("showEquippedSkinIntegration", false);
         profile.addProperty("showOwnNametag", showOwnNametag);
         profile.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
-        profile.addProperty("glassQuality", glassQuality);
         profile.addProperty("defaultHudStyle", defaultHudStyle.name());
         profile.addProperty("defaultHudAccent", defaultHudAccent);
         profile.addProperty("lightTheme", lightTheme);
@@ -925,14 +939,17 @@ public final class TidalConfig {
             root.addProperty("uiSoundVolume", uiSoundVolume);
             root.addProperty("notificationSoundsEnabled", notificationSoundsEnabled);
             root.addProperty("notificationSoundVolume", notificationSoundVolume);
-            root.addProperty("ambientEnabled", ambientEnabled);
-            root.addProperty("ambientVolume", ambientVolume);
             root.addProperty("uiTextShadow", uiTextShadow);
             JsonArray favoriteMods = new JsonArray();
             FAVORITE_MODS.stream().sorted().forEach(favoriteMods::add);
             root.add("favoriteMods", favoriteMods);
             root.addProperty("advancedDeveloperMode", advancedDeveloperMode);
             root.addProperty("fpsBoostEnabled", fpsBoostEnabled);
+            if (fpsBoostOriginalOptions != null) {
+                root.add("fpsBoostOriginalOptions", fpsBoostOriginalOptions.deepCopy());
+            } else {
+                preservedConfigData.remove("fpsBoostOriginalOptions");
+            }
             root.addProperty("zoomSmoothness", zoomSmoothness);
             root.addProperty("zoomScrollEnabled", zoomScrollEnabled);
             root.addProperty("enableAquaCosmetics", false);
@@ -943,7 +960,7 @@ public final class TidalConfig {
             root.addProperty("showTidalRankBadges", showTidalRankBadges);
             root.addProperty("showTidalRankNametags", showTidalRankNametags);
             root.addProperty("uiAntialiasing", aaQuality(uiAntialiasing));
-            root.addProperty("glassQuality", glassQuality);
+            root.addProperty("betterGlassEnabled", betterGlassEnabled);
             writeFrameGenSettings(root);
             writeArmorHudSettings(root);
             writeNowPlayingSettings(root);

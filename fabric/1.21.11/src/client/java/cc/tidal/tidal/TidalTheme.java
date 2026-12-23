@@ -72,15 +72,19 @@ final class TidalTheme {
         private Glass() {}
     }
 
+    enum Surface {
+        PANEL, PANEL_INSET, CONTROL
+    }
+
     // Theme values and GUI texture tint colors use Minecraft's ARGB integer format.
-    static int BACKGROUND = 0xE0121119;
-    static int SURFACE = 0xF0100E17;
-    static int ELEVATED = 0xFF1A1823;
-    static int INTERACTIVE = 0xFF262331;
-    static int HOVER = 0xFF302C3A;
+    static int BACKGROUND = 0xE01B1922;
+    static int SURFACE = 0xF01B1922;
+    static int ELEVATED = 0xFF292631;
+    static int INTERACTIVE = 0xFF35323E;
+    static int HOVER = 0xFF45414E;
     static int PRIMARY = 0xFFF5F2F8;
-    static int SECONDARY = 0xFFE1DCE8;
-    static int MUTED = 0xFFD9D3E0;
+    static int SECONDARY = 0xFFF1EEF6;
+    static int MUTED = 0xFFE9E5EF;
     static int DISABLED = 0xFF898392;
     static int BORDER = 0x72E1D9EE;
     static int BORDER_ELEVATED = 0xFFFFFFFF;
@@ -101,14 +105,14 @@ final class TidalTheme {
 
     static void apply(boolean useLight, int accent) {
         light = useLight;
-        BACKGROUND = useLight ? 0xFFF4F1F7 : 0xE0121119;
-        SURFACE = useLight ? 0xFFFFFFFF : 0xF0100E17;
-        ELEVATED = useLight ? 0xFFFCFAFD : 0xFF1A1823;
-        INTERACTIVE = useLight ? 0xFFECE8F1 : 0xFF262331;
-        HOVER = useLight ? 0xFFE4DFEA : 0xFF302C3A;
+        BACKGROUND = useLight ? 0xFFF4F1F7 : 0xE01B1922;
+        SURFACE = useLight ? 0xFFFFFFFF : 0xF01B1922;
+        ELEVATED = useLight ? 0xFFFCFAFD : 0xFF292631;
+        INTERACTIVE = useLight ? 0xFFECE8F1 : 0xFF35323E;
+        HOVER = useLight ? 0xFFE4DFEA : 0xFF45414E;
         PRIMARY = useLight ? 0xFF272230 : 0xFFF5F2F8;
-        SECONDARY = useLight ? 0xFF37323F : 0xFFE1DCE8;
-        MUTED = useLight ? 0xFF46404F : 0xFFD9D3E0;
+        SECONDARY = useLight ? 0xFF37323F : 0xFFF1EEF6;
+        MUTED = useLight ? 0xFF46404F : 0xFFE9E5EF;
         DISABLED = useLight ? 0xFF8A8494 : 0xFF898392;
         BORDER = useLight ? 0xFFCEC7D8 : 0x72E1D9EE;
         BORDER_ELEVATED = useLight ? 0xFF354254 : 0xFFFFFFFF;

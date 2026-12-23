@@ -1,0 +1,200 @@
+/*
+ * tidal — proprietary source-viewing license
+ * maintained by graphine studios
+ * see LICENSE and CREDITS.md for licensing and attribution.
+ *
+ * provided here for inspection only.
+ * this notice does not claim ownership of other contributors' material.
+ * no general permission is granted by graphine studios to reuse, copy,
+ * modify, redistribute or create derivative works from this file.
+ */
+
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = '1.0.0'
+group = 'cc.tidal'
+base {
+    archivesName = 'tidal-26.4'
+}
+
+def canonicalClientJava = rootProject.file('fabric/26.2/src/client/java')
+def canonicalClientResources = rootProject.file('fabric/26.2/src/client/resources')
+def sharedClientJava = rootProject.file('fabric/shared/src/client/java')
+def sharedClientResources = rootProject.file('fabric/shared/src/client/resources')
+def localClientJava = file('src/client/java')
+def overrideResources = file('src/client/resources-overrides')
+def generatedCefResources = rootProject.file('fabric/26.2/build/generated/cef-resources')
+
+def localAdapterPaths = fileTree(localClientJava) {
+    include '**/*.java'
+}.files.collect {
+    localClientJava.toPath().toAbsolutePath().normalize()
+            .relativize(it.toPath().toAbsolutePath().normalize())
+            .toString().replace('\\', '/')
+}
+localAdapterPaths.removeAll([
+        'cc/tidal/tidal/TidalUi.java',
+        'cc/tidal/tidal/TidalClient.java',
+        'cc/tidal/tidal/TidalScreen.java'
+])
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        tidal {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+
+    runs {
+        uiTest {
+            client()
+            ideConfigGenerated = false
+            name = 'UI Test'
+            property 'tidal.uitest', 'true'
+            if (project.hasProperty('uiTestScreens')) {
+                property 'tidal.uitest.screens', project.property('uiTestScreens').toString()
+            }
+            if (project.hasProperty('uiTestWindowSize')) {
+                property 'tidal.uitest.windowSize', project.property('uiTestWindowSize').toString()
+            }
+            if (project.hasProperty('uiTestGuiScale')) {
+                property 'tidal.uitest.guiScale', project.property('uiTestGuiScale').toString()
+            }
+            if (project.hasProperty('uiTestReportDir')) {
+                property 'tidal.uitest.reportDir', project.property('uiTestReportDir').toString()
+            }
+            vmArg '--enable-native-access=ALL-UNNAMED'
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${mc_26_4}"
+    clientImplementation "net.fabricmc:fabric-loader:${loader_26_4}"
+    clientImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_4}"
+    clientImplementation('com.github.hypfvieh:dbus-java-core:5.2.0') {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    clientImplementation('com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0') {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    clientImplementation 'com.kohlschutter.junixsocket:junixsocket-common:2.10.1'
+    clientImplementation 'com.kohlschutter.junixsocket:junixsocket-native-common:2.10.1'
+    include('com.github.hypfvieh:dbus-java-core:5.2.0') {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    include('com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0') {
+        exclude group: 'com.kohlschutter.junixsocket', module: 'junixsocket-core'
+    }
+    include 'com.kohlschutter.junixsocket:junixsocket-common:2.10.1'
+    include 'com.kohlschutter.junixsocket:junixsocket-native-common:2.10.1'
+}
+
+sourceSets {
+    client {
+        java {
+            setSrcDirs([sharedClientJava])
+            exclude localAdapterPaths
+            exclude 'cc/tidal/tidal/TidalCef*.java', 'org/cef/**'
+        }
+        resources {
+            setSrcDirs([overrideResources, canonicalClientResources, sharedClientResources,
+                        file('src/client/resources'), generatedCefResources])
+        }
+    }
+    liquidGlassTest {
+        java.srcDir rootProject.file('fabric/26.2/src/clientTest/java')
+        compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+        runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+    }
+}
+
+tasks.named('compileClientJava') {
+    source fileTree(canonicalClientJava) {
+        exclude localAdapterPaths
+        exclude 'cc/tidal/tidal/TidalCef*.java', 'org/cef/**'
+    }
+    source fileTree(localClientJava) {
+        include localAdapterPaths
+    }
+}
+
+tasks.named('processResources') {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+tasks.named('processClientResources') {
+    dependsOn rootProject.project(':fabric:26.2').tasks.named('packageCefFrontend')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+tasks.named('runClient') {
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    if (org.gradle.internal.os.OperatingSystem.current().isMacOsX()) {
+        jvmArgs '--add-opens=java.desktop/sun.awt=ALL-UNNAMED',
+                '--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED',
+                '--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED'
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+    withSourcesJar()
+}
+
+tasks.named('sourcesJar') {
+    from(fileTree(canonicalClientJava) {
+        exclude localAdapterPaths
+        exclude 'cc/tidal/tidal/TidalCef*.java', 'org/cef/**'
+    })
+    from(fileTree(localClientJava) {
+        include localAdapterPaths
+    })
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+}
+
+configurations {
+    liquidGlassTestImplementation.extendsFrom clientImplementation
+    liquidGlassTestRuntimeOnly.extendsFrom clientRuntimeOnly
+}
+
+def verifierEntrypoints = [
+        verifyLiquidGlassAssets: 'cc.tidal.tidal.LiquidGlassAssetVerifier',
+        verifyNowPlaying: 'cc.tidal.tidal.NowPlayingVerifier',
+        verifyUserErrors: 'cc.tidal.tidal.TidalUserErrorVerifier',
+        verifySocials: 'cc.tidal.tidal.TidalSocialsVerifier',
+        verifyPerformanceSettings: 'cc.tidal.tidal.TidalPerformanceEngineVerifier',
+        verifyFrameGenPacing: 'dev.tidal.framegen.AdaptiveFramePacerVerifier',
+        verifyCapeImages: 'cc.tidal.tidal.CapeImagesVerifier'
+]
+
+verifierEntrypoints.each { taskName, verifierClass ->
+    tasks.register(taskName, JavaExec) {
+        dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
+        classpath = sourceSets.liquidGlassTest.runtimeClasspath
+        mainClass.set(verifierClass)
+        jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
+        if (taskName == 'verifyFrameGenPacing') {
+            jvmArgs '-XX:+UseSerialGC'
+        }
+    }
+}
+
+tasks.named('check') {
+    verifierEntrypoints.keySet().each {
+        dependsOn tasks.named(it)
+    }
+}

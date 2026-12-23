@@ -17,7 +17,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -651,9 +650,8 @@ public final class TidalHudEditorScreen extends Screen {
             TidalModule hit = findEnabledElement(event.x(), event.y());
             if (hit == null && contains(selected, event.x(), event.y())) hit = selected;
             if (hit != null) {
-                if (InputConstants.isKeyDown(minecraft.getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
-                        || InputConstants.isKeyDown(minecraft.getWindow(),
-                        GLFW.GLFW_KEY_RIGHT_SHIFT)) selection.add(hit);
+                if (InputConstants.isKeyDown(InputConstants.KEY_LSHIFT)
+                        || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)) selection.add(hit);
                 else if (!selection.contains(hit)) {
                     selection.clear();
                     selection.add(hit);

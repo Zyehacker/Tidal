@@ -1,13 +1,32 @@
-"""Spotify-only GSMTC adapter. Import is deferred on unsupported hosts."""
+"""Windows GSMTC adapter. Spotify metadata is exposed; other sources are status-only."""
 import asyncio
+import base64
 import logging
 
 LOG = logging.getLogger(__name__)
-SPOTIFY_IDS = {"spotify.exe", "spotify", "spotifyab.spotifymusic_1.0.0.0_xxxxx!spotify"}
+MAX_ART_BYTES = 2 * 1024 * 1024
+PLAYBACK_STATUS_BY_VALUE = {4: "PLAYING", 5: "PAUSED"}
+
+
+def playback_status_name(value) -> str:
+    name = getattr(value, "name", None)
+    if name:
+        return str(name).upper()
+    if isinstance(value, str):
+        normalized = value.strip().upper()
+        if normalized in {"PLAYING", "PAUSED"}:
+            return normalized
+        if normalized.isdecimal():
+            return PLAYBACK_STATUS_BY_VALUE.get(int(normalized), "")
+        return ""
+    try:
+        return PLAYBACK_STATUS_BY_VALUE.get(int(value), "")
+    except (TypeError, ValueError):
+        return ""
 
 def is_spotify_source(source: str) -> bool:
     normalized = source.strip().lower()
-    return normalized in SPOTIFY_IDS or (
+    return normalized in {"spotify.exe", "spotify"} or (
         normalized.startswith("spotifyab.spotifymusic_") and normalized.endswith("!spotify")
     )
 
@@ -21,15 +40,89 @@ async def list_sources():
 async def sessions():
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
     manager = await GlobalSystemMediaTransportControlsSessionManager.request_async()
+    paused_spotify = None
+    paused_spotify_art = ""
+    other_source = None
     for session in manager.get_sessions():
-        source = str(session.source_app_user_model_id).strip().lower()
+        source_id = str(session.source_app_user_model_id or "").strip()
+        source = source_id.lower()
         LOG.debug("GSMTC source identifier: %s", source)
-        if not is_spotify_source(source):
-            continue
-        props = await session.try_get_media_properties_async()
-        playback = session.get_playback_info().playback_status
-        timeline = session.get_timeline_properties()
-        yield {"player":"spotify", "title":props.title or "", "artist":props.artist or "", "album":props.album_title or "", "duration_ms":max(0, int((timeline.end_time - timeline.start_time).total_seconds()*1000)), "position_ms":max(0,int(timeline.position.total_seconds()*1000)), "status":"PLAYING" if str(playback).endswith("PLAYING") else "PAUSED"}
+        try:
+            playback = playback_status_name(
+                session.get_playback_info().playback_status)
+            if playback not in {"PLAYING", "PAUSED"}:
+                continue
+            properties = await session.try_get_media_properties_async()
+            if not properties.title:
+                continue
+            if not is_spotify_source(source):
+                if other_source is None:
+                    other_source = {
+                        "player": "unsupported",
+                        "app": source_id,
+                        "title": "Unsupported source",
+                        "artist": "",
+                        "album": "",
+                        "duration_ms": 0,
+                        "position_ms": 0,
+                        "playing": playback == "PLAYING",
+                    }
+                continue
+            timeline = session.get_timeline_properties()
+            duration = max(0, int(
+                (timeline.end_time - timeline.start_time).total_seconds() * 1000))
+            position = max(0, int(timeline.position.total_seconds() * 1000))
+            if duration:
+                position = min(position, duration)
+            track = {
+                "player": "spotify",
+                "app": source_id,
+                "title": properties.title or "",
+                "artist": properties.artist or "",
+                "album": properties.album_title or "",
+                "duration_ms": duration,
+                "position_ms": position,
+                "status": playback,
+            }
+            if playback == "PLAYING":
+                track["art"] = await read_artwork(properties)
+                yield track
+                return
+            if paused_spotify is None:
+                paused_spotify = track
+                paused_spotify_art = await read_artwork(properties)
+        except Exception as exc:
+            LOG.debug("GSMTC session unavailable: %s", exc)
+    if other_source is not None:
+        yield other_source
+    elif paused_spotify is not None:
+        paused_spotify["art"] = paused_spotify_art
+        yield paused_spotify
+
+
+async def read_artwork(properties) -> str:
+    thumbnail = properties.thumbnail
+    if thumbnail is None:
+        return ""
+    stream = None
+    reader = None
+    try:
+        stream = await thumbnail.open_read_async()
+        length = int(stream.size)
+        if length <= 0 or length > MAX_ART_BYTES:
+            return ""
+        from winrt.windows.storage.streams import DataReader
+        reader = DataReader(stream.get_input_stream_at(0))
+        await reader.load_async(length)
+        return base64.b64encode(reader.read_bytes(length)).decode("ascii")
+    except Exception as exc:
+        LOG.debug("Could not read Spotify album artwork: %s", exc)
+        return ""
+    finally:
+        if reader is not None:
+            reader.close()
+        if stream is not None:
+            stream.close()
 
 
 async def poll():

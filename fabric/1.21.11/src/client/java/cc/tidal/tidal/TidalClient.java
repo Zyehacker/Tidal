@@ -27,9 +27,11 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
 import cc.tidal.tidal.mixin.KeyMappingAccessor;
@@ -41,6 +43,7 @@ public final class TidalClient implements ClientModInitializer {
     private static KeyMapping openHudEditor;
     private static TidalAquaIntegration aquaIntegration;
     private static TidalSupabaseClient socialClient;
+    private static TidalSocialsClient onlineFeatures;
     private static CapeBackendBridge capeBridge;
     private static boolean socialWorldActive;
     private static long nextRankRosterRefreshNanos;
@@ -49,6 +52,7 @@ public final class TidalClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        BetterGlassRenderer.registerScreenHooks();
         ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE.register((client, world) -> {
             if (world == null) {
                 dev.tidal.framegen.client.render.TidalFrameGenRenderer.INSTANCE.close();
@@ -56,6 +60,7 @@ public final class TidalClient implements ClientModInitializer {
         });
         TidalSoundEvents.register();
         TidalConfig.load();
+        TidalGlassConfig.load();
         TidalDiscordPresence.start(TidalConfig.discordRichPresence);
         TidalKeybinds.register();
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
@@ -71,6 +76,7 @@ public final class TidalClient implements ClientModInitializer {
         socialClient = new TidalSupabaseClient(aquaIntegration,
                 TidalConfig.shareTidalPresence,
                 true);
+        onlineFeatures = new TidalSocialsClient(aquaIntegration);
         capeBridge = CapeBackendBridge.start(aquaIntegration, socialClient);
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
                 TidalDiscordPresence.clientStarted(client);
@@ -81,13 +87,14 @@ public final class TidalClient implements ClientModInitializer {
                         .map(LiquidGlassAssets.Asset::path).toList());
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            BetterGlassRenderer.close();
             TidalDiscordPresence.close();
             TidalNowPlayingHud.close(client);
             TidalLyricsHud.close();
             TidalMotionBlur.INSTANCE.close();
             restoreVisualOverrides(client);
-            TidalSounds.stopAmbient();
             if (capeBridge != null) capeBridge.close();
+            if (onlineFeatures != null) onlineFeatures.close();
             if (socialClient != null) socialClient.close();
             if (aquaIntegration != null) aquaIntegration.close();
         });
@@ -104,16 +111,6 @@ public final class TidalClient implements ClientModInitializer {
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             if (TidalTitleScreen.isCapturingVanillaActions()) return;
-            if (screen instanceof TidalScreen || screen instanceof TidalHudEditorScreen
-                    || screen instanceof LiquidGlassGalleryScreen
-                    || screen instanceof TidalKeybindScreen
-                    || screen instanceof TidalModDetailsScreen
-                    || screen instanceof TidalTitleScreen
-                    || screen instanceof TidalProfileScreen) {
-                TidalSounds.startAmbient();
-            } else {
-                TidalSounds.stopAmbient();
-            }
             if (screen instanceof TitleScreen) {
                 client.setScreen(new TidalTitleScreen());
                 return;
@@ -135,13 +132,16 @@ public final class TidalClient implements ClientModInitializer {
                         TidalWatermark.render(graphics));
             }
             if (screen instanceof PauseScreen) {
-                int buttonWidth = 92;
-                Screens.getButtons(screen).add(new TidalUi.ActionButton(
-                        Math.max(8, scaledWidth - buttonWidth - 12), 8,
-                        buttonWidth, 24, "TIDAL",
-                        TidalUi.ActionButton.Style.CONTROL,
-                        () -> openTidal(client, screen),
-                        TidalClickableWidget.SoundMode.VANILLA));
+                AbstractWidget anchor = findPauseExitButton(screen);
+                int buttonWidth = anchor == null ? 200 : anchor.getWidth();
+                int buttonHeight = anchor == null ? 20 : anchor.getHeight();
+                int buttonX = anchor == null ? (scaledWidth - buttonWidth) / 2
+                        : anchor.getX();
+                int buttonY = anchor == null ? scaledHeight - buttonHeight - 12
+                        : anchor.getY() + anchor.getHeight() + 4;
+                Screens.getButtons(screen).add(new TidalPauseButton(
+                        buttonX, buttonY, buttonWidth, buttonHeight,
+                        () -> openTidal(client, screen)));
             }
             ScreenKeyboardEvents.allowKeyPress(screen).register((currentScreen, event) -> {
                 if (!openDrawer.matches(event)
@@ -157,9 +157,9 @@ public final class TidalClient implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            TidalPerformanceEngine.tick(client);
             TidalMainThreadProfiler.tick();
             TidalHeapGuard.tick();
-            TidalSounds.tick();
             TidalDiscordPresence.update(client);
             TidalNowPlayingHud.tick(client);
             TidalLyricsHud.tick();
@@ -219,6 +219,19 @@ public final class TidalClient implements ClientModInitializer {
         client.setScreen(new TidalScreen(previousScreen));
     }
 
+    private static AbstractWidget findPauseExitButton(Screen screen) {
+        return Screens.getButtons(screen).stream()
+                .filter(widget -> widget.getMessage().getContents()
+                        instanceof TranslatableContents text
+                        && (text.getKey().equals("menu.returnToMenu")
+                        || text.getKey().equals("menu.disconnect")))
+                .findFirst()
+                .orElseGet(() -> Screens.getButtons(screen).stream()
+                        .max(java.util.Comparator.comparingInt(
+                                widget -> widget.getY() + widget.getHeight()))
+                        .orElse(null));
+    }
+
     static TidalAquaIntegration.AccountStatus aquaAccountStatus() {
         if (aquaIntegration == null) {
             return TidalAquaIntegration.AccountStatus.CONNECTION_UNAVAILABLE;
@@ -241,6 +254,10 @@ public final class TidalClient implements ClientModInitializer {
 
     static boolean aquaAuthenticated() {
         return aquaIntegration != null && aquaIntegration.supabaseSession() != null;
+    }
+
+    static TidalSocialsClient onlineFeatures() {
+        return onlineFeatures;
     }
 
     static boolean isMinecraftOffline() {

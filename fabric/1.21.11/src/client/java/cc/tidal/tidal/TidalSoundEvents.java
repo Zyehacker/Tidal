@@ -25,13 +25,11 @@ public final class TidalSoundEvents {
     public static final Identifier UI_OPEN_ID = id("ui.open");
     public static final Identifier UI_CLOSE_ID = id("ui.close");
     public static final Identifier UI_NOTIFICATION_ID = id("ui.notification");
-    public static final Identifier UI_AMBIENT_ID = id("ui.ambient");
     public static final SoundEvent UI_CLICK = SoundEvent.createVariableRangeEvent(UI_CLICK_ID);
     public static final SoundEvent UI_OPEN = SoundEvent.createVariableRangeEvent(UI_OPEN_ID);
     public static final SoundEvent UI_CLOSE = SoundEvent.createVariableRangeEvent(UI_CLOSE_ID);
     public static final SoundEvent UI_NOTIFICATION =
             SoundEvent.createVariableRangeEvent(UI_NOTIFICATION_ID);
-    public static final SoundEvent UI_AMBIENT = SoundEvent.createVariableRangeEvent(UI_AMBIENT_ID);
 
     private static boolean registered;
 
@@ -43,9 +41,8 @@ public final class TidalSoundEvents {
         Registry.register(BuiltInRegistries.SOUND_EVENT, UI_OPEN_ID, UI_OPEN);
         Registry.register(BuiltInRegistries.SOUND_EVENT, UI_CLOSE_ID, UI_CLOSE);
         Registry.register(BuiltInRegistries.SOUND_EVENT, UI_NOTIFICATION_ID, UI_NOTIFICATION);
-        Registry.register(BuiltInRegistries.SOUND_EVENT, UI_AMBIENT_ID, UI_AMBIENT);
         registered = true;
-        LOGGER.info("Registered Tidal UI click, open, close, notification, and ambient sound events");
+        LOGGER.info("Registered Tidal UI click, open, close, and notification sound events");
     }
 
     private static Identifier id(String path) {

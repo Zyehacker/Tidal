@@ -30,13 +30,5 @@
         "stream": false
       }
     ]
-  },
-  "ui.ambient": {
-    "sounds": [
-      {
-        "name": "tidal:ambient",
-        "stream": true
-      }
-    ]
   }
 }

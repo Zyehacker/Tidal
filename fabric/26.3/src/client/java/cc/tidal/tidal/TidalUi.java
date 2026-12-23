@@ -1435,4 +1435,33 @@ final class TidalUi {
             defaultButtonNarrationText(output);
         }
     }
+
+    static final class HitTarget extends AbstractWidget {
+        private final Runnable action;
+
+        HitTarget(int x, int y, int width, int height, String accessibleLabel,
+                  Runnable action) {
+            super(x, y, width, height, Component.literal(accessibleLabel));
+            this.action = action;
+        }
+
+        public void setPosition(int x, int y) {
+            setX(x);
+            setY(y);
+        }
+
+        @Override
+        protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX,
+                                                int mouseY, float delta) {}
+
+        @Override
+        public void onClick(MouseButtonEvent event, boolean doubleClick) {
+            action.run();
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
 }

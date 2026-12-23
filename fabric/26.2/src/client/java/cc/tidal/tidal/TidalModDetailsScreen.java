@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
-final class TidalModDetailsScreen extends Screen {
+final class TidalModDetailsScreen extends Screen implements TidalScreenMarker {
     private final Screen parent;
     private final TidalModManager.ModEntry entry;
     private final ModMetadata metadata;
@@ -146,7 +146,6 @@ final class TidalModDetailsScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
-        TidalUi.drawBackdropDim(graphics, width, height);
         TidalUi.windowShell(graphics, font, panelX, panelY, panelWidth, panelHeight,
                 entry.name, entry.version + " · " + entry.status());
         TidalUi.label(graphics, font, TidalUi.fitText(font, entry.description,

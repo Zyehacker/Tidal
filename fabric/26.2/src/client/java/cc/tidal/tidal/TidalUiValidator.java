@@ -190,13 +190,12 @@ final class TidalUiValidator {
         int guiScaleOption = client.options.guiScale().get();
         String caseId = screenName + "|" + guiWidth + "x" + guiHeight + "|"
                 + guiScale + "|scaleOption=" + guiScaleOption
-                + "|glass=" + TidalConfig.glassQuality
                 + "|anim=" + TidalConfig.uiAnimations
                 + "|light=" + TidalTheme.light + "|shadow=" + TidalConfig.uiTextShadow;
         frame = new Frame(caseId, screenName, guiWidth, guiHeight,
                 client.getWindow().getWidth(), client.getWindow().getHeight(), guiScale,
                 guiScaleOption,
-                TidalConfig.glassQuality, TidalTheme.light, TidalConfig.uiTextShadow,
+                1, TidalTheme.light, TidalConfig.uiTextShadow,
                 TidalConfig.uiAnimations);
     }
 

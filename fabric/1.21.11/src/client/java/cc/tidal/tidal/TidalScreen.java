@@ -13,6 +13,7 @@ package cc.tidal.tidal;
 
 import dev.tidal.framegen.client.render.TidalFrameGenRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -25,9 +26,13 @@ import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.core.ClientAsset;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.PlayerSkin;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -40,7 +45,10 @@ import org.lwjgl.glfw.GLFW;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-public final class TidalScreen extends Screen {
+public final class TidalScreen extends Screen implements TidalScreenMarker {
+    private static final System.Logger LOGGER =
+            System.getLogger(TidalScreen.class.getName());
+
     private enum Tab { HUD, MODULES, MODS, FRAMEGEN, SOCIALS, COSMETICS, SETTINGS }
 
     private enum CosmeticsSection {
@@ -114,6 +122,7 @@ public final class TidalScreen extends Screen {
     private static final int GRID_GAP = 10;
     private static final int CARD_HEIGHT = 58;
     private static final int ROW_PITCH = 66;
+    private static final int MOD_COLUMNS = 1;
     private static final int FOOTER_HEIGHT = 30;
     private static final int FOOTER_CONTROL_HEIGHT = 24;
     private static final int FOOTER_CONTROL_GAP = 6;
@@ -174,6 +183,7 @@ public final class TidalScreen extends Screen {
     private TidalUi.CheckOption discordRichPresenceControl;
     private TidalUi.ActionButton previousButton;
     private TidalUi.ActionButton nextButton;
+    private TidalSocialsScreen socialsPage;
     private Inspector inspector;
     private TidalModule selected;
     private SettingsSection settingsSection = lastSettingsSection;
@@ -221,7 +231,9 @@ public final class TidalScreen extends Screen {
     private UUID profileSkinOwner;
     private Identifier profileSkinTexture;
     private float previewRotation;
-    private int previewZoom = 60;
+    private int previewZoom = 82;
+    private UUID offlineSkinProfileId;
+    private PlayerSkin offlinePlayerSkin;
     private boolean draggingSkinPreview;
     private int skinPreviewX;
     private int skinPreviewY;
@@ -244,13 +256,12 @@ public final class TidalScreen extends Screen {
     }
 
     static TidalScreen cosmeticsScreen(Screen returnScreen) {
-        return new TidalScreen(Tab.COSMETICS, "", null, returnScreen);
+        return new TidalScreen(Tab.MODULES, "", null, returnScreen);
     }
 
     static TidalScreen sectionScreen(String section, Screen returnScreen) {
         Tab target = switch (section) {
             case TidalRadialScreen.SETTINGS -> Tab.SETTINGS;
-            case TidalRadialScreen.CLOSET -> Tab.COSMETICS;
             default -> Tab.MODULES;
         };
         return new TidalScreen(target, "", null, returnScreen);
@@ -270,8 +281,7 @@ public final class TidalScreen extends Screen {
                         boolean resetNavigation) {
         super(Component.literal("Tidal"));
         if (resetNavigation) NAVIGATION_BACK_STACK.clear();
-        tab = initialTab;
-        if (tab == Tab.SOCIALS) tab = Tab.MODULES;
+        tab = initialTab == Tab.COSMETICS ? Tab.MODULES : initialTab;
         searchValue = initialSearch;
         selected = initialSelection;
         TidalSounds.playOpen();
@@ -305,6 +315,24 @@ public final class TidalScreen extends Screen {
         inspector = addRenderableWidget(new Inspector());
         createModulePreferenceControls();
         refreshContent();
+        initializeHubPage();
+    }
+
+    private void initializeHubPage() {
+        if (tab == Tab.SOCIALS) {
+            if (socialsPage == null) socialsPage = new TidalSocialsScreen(this);
+            socialsPage.initEmbedded(this);
+            socialsPage.setHubSearch(searchValue);
+        }
+    }
+
+    int hubPageX() { return gridX + 4; }
+    int hubPageY() { return gridY + 4; }
+    int hubPageWidth() { return Math.max(1, gridWidth - 8); }
+    int hubPageHeight() { return Math.max(1, footerY - gridY - 9); }
+
+    void closeHubScreen() {
+        onClose();
     }
 
     private void calculateLayout() {
@@ -328,7 +356,8 @@ public final class TidalScreen extends Screen {
         gridHeight = Math.max(1, footerY - gridY - 5);
         columns = gridWidth >= 700 ? 3 : gridWidth >= 400 ? 2 : 1;
         rowsPerPage = Math.max(1, (gridHeight + 8) / ROW_PITCH);
-        modRowsPerPage = Math.max(1, (gridHeight - 58 + 8) / 84);
+        int modRowsHeight = gridHeight - 58 - FOOTER_CONTROL_HEIGHT - 8;
+        modRowsPerPage = Math.max(1, (modRowsHeight - 88) / 96 + 1);
     }
 
     private String searchHint() {
@@ -357,6 +386,9 @@ public final class TidalScreen extends Screen {
             search.setHint(Component.literal(searchHint()));
             search.setResponder(value -> {
                 searchValue = value;
+                if (tab == Tab.SOCIALS && socialsPage != null) {
+                    socialsPage.setHubSearch(value);
+                }
                 if (tab == Tab.SETTINGS && !value.isBlank()) {
                     SettingsSection matchingSection = matchingSettingsSection(
                             value.trim().toLowerCase(Locale.ROOT));
@@ -387,6 +419,9 @@ public final class TidalScreen extends Screen {
         y += 28;
         addMainNavigationButton("FrameGen", () -> switchTab(Tab.FRAMEGEN),
                 tab == Tab.FRAMEGEN, y);
+        y += 28;
+        addMainNavigationButton("Socials", () -> switchTab(Tab.SOCIALS),
+                tab == Tab.SOCIALS, y);
         y += 28;
         addMainNavigationButton("Settings", () -> switchTab(Tab.SETTINGS),
                 tab == Tab.SETTINGS, y);
@@ -487,7 +522,6 @@ public final class TidalScreen extends Screen {
     }
 
     private void switchTab(Tab target) {
-        if (target == Tab.SOCIALS) return;
         if (tab == target) return;
         NAVIGATION_BACK_STACK.push(tab);
         searchValue = search == null ? searchValue : search.getValue();
@@ -512,10 +546,11 @@ public final class TidalScreen extends Screen {
         TidalModManager.ModEntry firstMod = TidalModManager.all().isEmpty()
                 ? null : TidalModManager.all().get(0);
         if (firstMod != null) {
-            for (int i = 0; i < columns * modRowsPerPage; i++) {
+            for (int i = 0; i < MOD_COLUMNS * modRowsPerPage; i++) {
                 TidalUi.InstalledModRow card = new TidalUi.InstalledModRow(
-                        gridColumnX(0), gridY,
-                        gridColumnWidth(0), 76, firstMod, TidalModManager::requestToggle,
+                        gridX + GRID_GAP / 2, gridY,
+                        Math.max(1, gridWidth - GRID_GAP), 88, firstMod,
+                        TidalModManager::requestToggle,
                         entry -> TidalModManager.openSettings(entry, this),
                         entry -> minecraft.setScreen(new TidalModDetailsScreen(this, entry)));
                 modCards.add(addRenderableWidget(card));
@@ -529,7 +564,9 @@ public final class TidalScreen extends Screen {
             TidalConfig.save();
         }));
         fpsBoostControl.setTooltip(Tooltip.create(Component.literal(
-                "Refreshes Tidal HUD values at 10 Hz to reduce repeated per-frame work.")));
+                "Balanced profile: render/simulation distance up to 8/6, clouds off, "
+                        + "reduced particles, biome blend up to 2, and entity shadows off. "
+                        + "Your original settings are restored when disabled.")));
         galleryButton = addRenderableWidget(new TidalUi.ActionButton(
                 gridX + TidalUi.CARD_CONTENT_INSET, gridY + 145, 208,
                 FOOTER_CONTROL_HEIGHT, "Liquid Glass gallery",
@@ -612,7 +649,7 @@ public final class TidalScreen extends Screen {
         }));
         zoomInButton = addRenderableWidget(new TidalUi.ActionButton(0, 0, 30, 26, "+",
                 TidalUi.ActionButton.Style.QUIET, () -> {
-            previewZoom = Math.min(110, previewZoom + 8);
+            previewZoom = Math.min(130, previewZoom + 8);
         }));
         enableAquaCosmeticsControl = new TidalUi.CheckOption(0, 0, 280, 28,
                 "Enable Tidal Cosmetics", "settings", TidalConfig.enableAquaCosmetics, () -> {
@@ -692,7 +729,8 @@ public final class TidalScreen extends Screen {
             init();
         }), SettingsSection.GENERAL);
         addSettingsControl(new TidalUi.ChoiceStrip(x, gridY + 217, width, 54,
-                "UI edge antialiasing", "pref_graphics", List.of("Native", "2×", "4×"),
+                "UI edge antialiasing", "antialiasing",
+                List.of("Native", "2×", "4×"),
                 () -> TidalConfig.uiAntialiasing == 4 ? 2
                         : TidalConfig.uiAntialiasing == 2 ? 1 : 0,
                 index -> {
@@ -703,7 +741,17 @@ public final class TidalScreen extends Screen {
                     };
                     TidalConfig.save();
                 }), SettingsSection.GENERAL);
-        addSettingsControl(new TidalUi.ActionButton(x, gridY + 283, width, 30,
+        TidalUi.CheckOption betterGlassControl = new TidalUi.CheckOption(
+                x, gridY + 283, width, 28, "Better Glass", null,
+                TidalConfig.betterGlassEnabled, () -> {
+            TidalConfig.betterGlassEnabled = !TidalConfig.betterGlassEnabled;
+            TidalConfig.save();
+        });
+        betterGlassControl.setTooltip(Tooltip.create(Component.literal(
+                "Adds stronger lens bending and prism refraction to glass, independent "
+                        + "of UI edge antialiasing.")));
+        addSettingsControl(betterGlassControl, SettingsSection.GENERAL);
+        addSettingsControl(new TidalUi.ActionButton(x, gridY + 319, width, 30,
                 "Open Minecraft video and FOV settings", TidalUi.ActionButton.Style.CONTROL,
                 () -> minecraft.setScreen(
                         new OptionsScreen(this, minecraft.options))),
@@ -744,24 +792,6 @@ public final class TidalScreen extends Screen {
                     if (TidalConfig.notificationSoundVolume == 0) {
                         TidalSounds.stopNotification();
                     }
-                }), SettingsSection.AUDIO);
-        addSettingsControl(new TidalUi.CheckOption(x, gridY + 258, width, 28,
-                "Ambient music", null, TidalConfig.ambientEnabled, () -> {
-                    TidalConfig.ambientEnabled = !TidalConfig.ambientEnabled;
-                    TidalConfig.save();
-                    if (TidalConfig.ambientEnabled) {
-                        TidalSounds.startAmbient();
-                    } else {
-                        TidalSounds.stopAmbient();
-                    }
-                }), SettingsSection.AUDIO);
-        addSettingsControl(new TidalUi.ChoiceStrip(x, gridY + 294, width, 54,
-                "Ambient volume", null, List.of("Off", "15", "30", "50", "100"),
-                () -> soundVolumeIndex(TidalConfig.ambientVolume),
-                index -> {
-                    TidalConfig.ambientVolume = SOUND_VOLUMES[index];
-                    TidalConfig.save();
-                    if (TidalConfig.ambientVolume > 0) TidalSounds.startAmbient();
                 }), SettingsSection.AUDIO);
     }
 
@@ -1062,7 +1092,7 @@ public final class TidalScreen extends Screen {
                 installedMods.add(entry);
             }
             entries.clear();
-            int perPage = Math.max(1, columns * modRowsPerPage);
+            int perPage = Math.max(1, MOD_COLUMNS * modRowsPerPage);
             pageCount = Math.max(1, (installedMods.size() + perPage - 1) / perPage);
             page = Math.max(0, Math.min(page, pageCount - 1));
             updateVisibleWidgets();
@@ -1372,17 +1402,16 @@ public final class TidalScreen extends Screen {
                 card.visible = true;
             }
         }
-        int firstMod = page * columns * modRowsPerPage;
-        for (int i = 0; i < columns * modRowsPerPage; i++) {
+        int firstMod = page * MOD_COLUMNS * modRowsPerPage;
+        for (int i = 0; i < MOD_COLUMNS * modRowsPerPage; i++) {
             int entryIndex = firstMod + i;
             if (entryIndex >= installedMods.size() || i >= modCards.size()) break;
             TidalModManager.ModEntry entry = installedMods.get(entryIndex);
             TidalUi.InstalledModRow card = modCards.get(i);
-            int row = i / columns;
-            int column = i % columns;
-            card.setRectangle(gridColumnWidth(column), 76,
-                    gridColumnX(column),
-                    gridY + 58 + row * 84);
+            int row = i / MOD_COLUMNS;
+            card.setRectangle(Math.max(1, gridWidth - GRID_GAP), 88,
+                    gridX + GRID_GAP / 2,
+                    gridY + 58 + row * 96);
             card.setEntry(entry);
             card.visible = tab == Tab.MODS;
         }
@@ -1393,6 +1422,8 @@ public final class TidalScreen extends Screen {
         editHudButton.visible = !moduleSearch && tab == Tab.HUD
                 && hudSection == HudSection.ELEMENTS;
         resetButton.visible = false;
+        modsExportButton.setPosition(gridX + 8,
+                footerY - FOOTER_CONTROL_HEIGHT - 8);
         modsExportButton.visible = tab == Tab.MODS;
         previousButton.visible = gridTab && pageCount > 1;
         nextButton.visible = gridTab && pageCount > 1;
@@ -1432,7 +1463,7 @@ public final class TidalScreen extends Screen {
         zoomInButton.setPosition(skinPreviewX + skinPreviewWidth - 36,
                 skinPreviewY + skinPreviewHeight - 32);
         zoomOutButton.visible = skinPage && TidalConfig.enableAquaCosmetics
-                && TidalConfig.showEquippedSkinIntegration && minecraft.player != null;
+                && TidalConfig.showEquippedSkinIntegration;
         zoomInButton.visible = zoomOutButton.visible;
         boolean controlsPage = cosmeticsVisible
                 && cosmeticsSection == CosmeticsSection.CONTROLS;
@@ -1613,7 +1644,6 @@ public final class TidalScreen extends Screen {
                 TidalTheme.Motion.PANEL_STIFFNESS, TidalTheme.Motion.SPRING_DAMPING);
         float frameProgress = progress * tabProgress;
         TidalUi.setFrameAlpha(frameProgress);
-        TidalUi.drawMainWallpaperFallback(graphics, width, height);
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.translate(width / 2.0f, height / 2.0f
@@ -1646,7 +1676,7 @@ public final class TidalScreen extends Screen {
                 TidalUi.PRIMARY);
         TidalUi.label(graphics, font,
                 TidalUi.fitText(font, "by Graphine Studios", brandTextWidth),
-                brandTextX, menuY + 30,
+                brandTextX, menuY + 34,
                 TidalUi.SECONDARY);
         graphics.fill(gridX, footerY - 5, gridX + gridWidth, footerY - 4,
                 TidalTheme.BORDER_ELEVATED);
@@ -1698,6 +1728,8 @@ public final class TidalScreen extends Screen {
         boolean globalModuleSearch = isGlobalModuleSearch(query);
         if (!globalModuleSearch && tab == Tab.COSMETICS) {
             drawCosmeticsPage(graphics, mouseX, mouseY, delta);
+        } else if (!globalModuleSearch && tab == Tab.SOCIALS && socialsPage != null) {
+            socialsPage.renderEmbedded(graphics, mouseX, mouseY, delta);
         } else if (!globalModuleSearch && tab == Tab.FRAMEGEN) {
             String frameGenStatus = TidalFrameGenRenderer.INSTANCE.statusLine();
             String generation = TidalConfig.frameGenerationEnabled
@@ -1709,11 +1741,21 @@ public final class TidalScreen extends Screen {
                             ? "FSR enabled at " + TidalConfig.frameGenScalePercent + "%"
                             : TidalConfig.fsrEnabled ? "FSR enabled for FrameGen"
                                     : "FSR disabled");
+        } else if (!globalModuleSearch && tab == Tab.SOCIALS) {
+            drawStatusPanel(graphics, "Socials",
+                            TidalClient.aquaAuthenticated()
+                                    ? "Aqua account connected"
+                                    : "Aqua account disconnected",
+                            TidalUi.fitText(font, TidalClient.socialStatusMessage(),
+                                    Math.max(1, gridWidth - 28)),
+                            TidalClient.aquaAuthenticated()
+                                    ? "Open Profile to manage your Aqua account."
+                                    : "Open Profile to sign in.");
         } else if (!globalModuleSearch && tab == Tab.SETTINGS) {
             drawStaticCategory(graphics);
         } else if (!globalModuleSearch && tab == Tab.MODS) {
             String modsTitle = "Features";
-            String modsDetail = "FPS Boost caches Tidal HUD values for up to 100 ms.";
+            String modsDetail = "FPS Boost applies balanced video settings and refreshes Tidal HUD values at 10 Hz.";
             TidalUi.strongLabel(graphics, font, modsTitle, gridX + 4,
                     gridY + 4, TidalUi.PRIMARY);
             TidalUi.label(graphics, font, TidalUi.fitText(font, modsDetail,
@@ -1825,18 +1867,32 @@ public final class TidalScreen extends Screen {
                         TidalUi.SECONDARY);
                 return;
             }
-            if (minecraft.player == null) {
-                Identifier fallback = DefaultPlayerSkin.getDefaultSkin().body().texturePath();
-                drawRoundedSkinHead(graphics, fallback,
-                        skinPreviewX + (skinPreviewWidth - 42) / 2,
-                        skinPreviewY + (skinPreviewHeight - 42) / 2 - 12, 42);
-                TidalUi.centeredLabel(graphics, font, "Join a world to preview your equipped skin",
-                        skinPreviewX + skinPreviewWidth / 2,
-                        skinPreviewY + skinPreviewHeight - 48, TidalUi.SECONDARY);
-                return;
+            PlayerSkin playerSkin;
+            EntityRenderState renderState;
+            if (minecraft.player != null) {
+                playerSkin = minecraft.player.getSkin();
+                renderState = minecraft.getEntityRenderDispatcher()
+                        .extractEntity(minecraft.player, delta);
+            } else {
+                playerSkin = offlinePlayerSkin();
+                AvatarRenderState avatar = new AvatarRenderState();
+                avatar.skin = playerSkin;
+                avatar.showHat = true;
+                avatar.showJacket = true;
+                avatar.showLeftPants = true;
+                avatar.showRightPants = true;
+                avatar.showLeftSleeve = true;
+                avatar.showRightSleeve = true;
+                avatar.showCape = playerSkin.cape() != null;
+                avatar.pose = Pose.STANDING;
+                avatar.scale = 1.0f;
+                avatar.ageScale = 1.0f;
+                avatar.boundingBoxWidth = 0.6f;
+                avatar.boundingBoxHeight = 1.8f;
+                avatar.eyeHeight = 1.62f;
+                avatar.shadowRadius = 0.0f;
+                renderState = avatar;
             }
-            EntityRenderState renderState = minecraft.getEntityRenderDispatcher()
-                    .extractEntity(minecraft.player, delta);
             renderState.shadowPieces.clear();
             renderState.outlineColor = EntityRenderState.NO_OUTLINE;
             renderState.lightCoords = LightTexture.FULL_BRIGHT;
@@ -1845,14 +1901,18 @@ public final class TidalScreen extends Screen {
                 living.yRot = previewRotation;
                 living.xRot = 0.0f;
             }
-            graphics.submitEntityRenderState(renderState, previewZoom,
-                    new Vector3f(0.0f, -minecraft.player.getBbHeight() / 2.0f, 0.0f),
+            int viewportTop = skinPreviewY + 22;
+            int viewportBottom = skinPreviewY + skinPreviewHeight - 34;
+            float fitZoom = Math.min(previewZoom,
+                    Math.max(24.0f, (viewportBottom - viewportTop) * 0.42f));
+            graphics.submitEntityRenderState(renderState, fitZoom,
+                    new Vector3f(0.0f, minecraft.player == null ? -0.9f
+                            : -minecraft.player.getBbHeight() / 2.0f, 0.0f),
                     new Quaternionf().rotateZ((float) Math.PI), new Quaternionf(),
-                    skinPreviewX + 8, skinPreviewY + 22,
+                    skinPreviewX + 8, viewportTop,
                     skinPreviewX + skinPreviewWidth - 8,
-                    skinPreviewY + skinPreviewHeight - 34);
-            String model = minecraft.player.getSkin() == null ? "Default"
-                    : TidalUi.displayWords(minecraft.player.getSkin().model().toString());
+                    viewportBottom);
+            String model = TidalUi.displayWords(playerSkin.model().toString());
             TidalUi.label(graphics, font, "Equipped Minecraft skin · " + model,
                     skinPreviewX + 12, skinPreviewY + 8, TidalUi.SECONDARY);
         } else if (cosmeticsSection == CosmeticsSection.PRESENCE) {
@@ -1861,6 +1921,33 @@ public final class TidalScreen extends Screen {
                     gridX + 8, gridY + (gridHeight < 160 ? 35 : 52),
                     TidalUi.SECONDARY);
         }
+    }
+
+    private PlayerSkin offlinePlayerSkin() {
+        PlayerSkin fallback = DefaultPlayerSkin.getDefaultSkin();
+        var profile = minecraft.getGameProfile();
+        if (profile == null) return fallback;
+        UUID profileId = profile.id();
+        if (!profileId.equals(offlineSkinProfileId)) {
+            offlineSkinProfileId = profileId;
+            offlinePlayerSkin = fallback;
+            minecraft.getSkinManager().get(profile).whenComplete((skin, failure) ->
+                    minecraft.execute(() -> {
+                        if (!profileId.equals(offlineSkinProfileId)) return;
+                        if (failure != null) {
+                            LOGGER.log(System.Logger.Level.WARNING,
+                                    "Could not load the title-screen player skin", failure);
+                            return;
+                        }
+                        offlinePlayerSkin = skin.orElse(fallback);
+                    }));
+        }
+        PlayerSkin skin = offlinePlayerSkin == null ? fallback : offlinePlayerSkin;
+        Identifier cape = CapeBackendBridge.textureForPlayer(profileId);
+        if (cape == null || skin.cape() != null
+                && cape.equals(skin.cape().texturePath())) return skin;
+        return new PlayerSkin(skin.body(), new ClientAsset.ResourceTexture(cape, cape),
+                skin.elytra(), skin.model(), skin.secure());
     }
 
     private void drawSectionIntro(GuiGraphics graphics, String title, String detail) {
@@ -1898,7 +1985,7 @@ public final class TidalScreen extends Screen {
         String description = switch (settingsSection) {
             case GENERAL -> "Manage settings and profiles.";
             case INPUT -> "Manage Tidal keybinds in Minecraft Controls.";
-            case AUDIO -> "Interface and ambient sound levels. Minecraft master volume still applies.";
+            case AUDIO -> "Interface and notification sound levels. Minecraft master volume still applies.";
         };
         TidalUi.strongLabel(graphics, font, title, contentX, gridY + 8, TidalUi.PRIMARY);
         TidalUi.label(graphics, font, description, contentX, gridY + 26,
@@ -1932,6 +2019,7 @@ public final class TidalScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        if (tab == Tab.SOCIALS && socialsPage != null) socialsPage.tick();
         if (closingAt != 0 && TidalUi.nowMillis() - closingAt >= TRANSITION_MILLIS) {
             minecraft.setScreen(returnScreen);
         }
@@ -1943,8 +2031,17 @@ public final class TidalScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.charTyped(event)) return true;
+        return super.charTyped(event);
+    }
+
+    @Override
     public boolean keyPressed(KeyEvent event) {
         if (closingAt != 0) return true;
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.keyPressed(event)) return true;
         if (capturingKey && (bindingTarget != null || selected != null)) {
             TidalModule target = bindingTarget != null ? bindingTarget : selected;
             int keyCode = event.key() == GLFW.GLFW_KEY_ESCAPE ? 0 : event.key();
@@ -1974,6 +2071,9 @@ public final class TidalScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount,
                                  double verticalAmount) {
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseScrolled(mouseX, mouseY, horizontalAmount,
+                verticalAmount)) return true;
         if (closingAt == 0 && tab == Tab.COSMETICS
                 && cosmeticsSection == CosmeticsSection.SKIN
                 && isInsideSkinPreview(mouseX, mouseY)) {
@@ -2021,6 +2121,8 @@ public final class TidalScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (closingAt != 0) return true;
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseClicked(event, doubleClick)) return true;
         if (capturingKey) {
             TidalModule target = bindingTarget != null ? bindingTarget : selected;
             if (target != null && bindingSetting != null) {
@@ -2075,6 +2177,8 @@ public final class TidalScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseDragged(event, deltaX, deltaY)) return true;
         if (draggingSkinPreview && event.button() == 0) {
             previewRotation = (previewRotation
                     + (float) deltaX * 0.8f) % 360.0f;
@@ -2086,6 +2190,8 @@ public final class TidalScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (tab == Tab.SOCIALS && socialsPage != null
+                && socialsPage.mouseReleased(event)) return true;
         if (draggingSkinPreview && event.button() == 0) {
             draggingSkinPreview = false;
             return true;
@@ -2106,6 +2212,7 @@ public final class TidalScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (socialsPage != null) socialsPage.disposeEmbedded();
         TidalConfig.save();
         minecraft.setScreen(returnScreen);
     }

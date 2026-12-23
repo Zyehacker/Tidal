@@ -11,6 +11,7 @@
 
 package cc.tidal.tidal;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -19,6 +20,11 @@ public final class TidalLyricsHud {
     private static final int HEIGHT = 62;
     private static volatile SyncedLyrics lyrics = SyncedLyrics.EMPTY;
     private static volatile String requestedMedia = "";
+    private static volatile boolean lyricsLookupFinished;
+    private static volatile boolean lyricsLookupFailed;
+    private static volatile long requestGeneration;
+    private static final LyricsService LYRICS_SERVICE = new LyricsService(
+            FabricLoader.getInstance().getConfigDir());
     private static int displayedLine = -1;
     private static String outgoingLine = "";
     private static TidalMotion.Spring crossfade = new TidalMotion.Spring(1.0f);
@@ -65,15 +71,32 @@ public final class TidalLyricsHud {
             if (!requestedMedia.isEmpty()) clear();
             return;
         }
+        if (!track.hasTrack()) {
+            if (!requestedMedia.isEmpty()) clear();
+            return;
+        }
         String key = mediaKey(track);
         if (key.equals(requestedMedia)) return;
 
         requestedMedia = key;
         lyrics = SyncedLyrics.EMPTY;
+        lyricsLookupFinished = false;
+        lyricsLookupFailed = false;
         displayedLine = -1;
         outgoingLine = "";
         crossfade = new TidalMotion.Spring(1.0f);
-        // Lyrics are pushed by the Python service; rendering never performs network I/O.
+        long generation = ++requestGeneration;
+        LYRICS_SERVICE.load(track).whenComplete((loaded, failure) ->
+                Minecraft.getInstance().execute(() -> {
+                    if (generation != requestGeneration || !key.equals(requestedMedia)) return;
+                    lyrics = failure == null && loaded != null
+                            ? loaded : SyncedLyrics.EMPTY;
+                    lyricsLookupFailed = failure != null;
+                    lyricsLookupFinished = true;
+                    displayedLine = -1;
+                    outgoingLine = "";
+                    crossfade = new TidalMotion.Spring(1.0f);
+                }));
     }
 
     static void close() {
@@ -86,6 +109,8 @@ public final class TidalLyricsHud {
             if (current == null || !current.hasTrack()) return;
             requestedMedia = mediaKey(current);
             lyrics = loaded == null ? SyncedLyrics.EMPTY : loaded;
+            lyricsLookupFailed = false;
+            lyricsLookupFinished = true;
             displayedLine = -1;
             outgoingLine = "";
             crossfade = new TidalMotion.Spring(1.0f);
@@ -129,10 +154,26 @@ public final class TidalLyricsHud {
         inactiveAt = 0;
         requestedMedia = "";
         lyrics = SyncedLyrics.EMPTY;
+        lyricsLookupFinished = false;
+        lyricsLookupFailed = false;
+        requestGeneration++;
         displayedLine = -1;
         outgoingLine = "";
         crossfade = new TidalMotion.Spring(1.0f);
         if (hadLyrics) TidalLyricsRasterizer.clear();
+    }
+
+    static String currentLineText(long now) {
+        String key = requestedMedia;
+        if (key.isEmpty()) return "";
+        SyncedLyrics current = lyrics;
+        if (current.isEmpty()) {
+            if (!lyricsLookupFinished) return "Loading synced lyrics…";
+            return lyricsLookupFailed ? "Lyrics unavailable" : "No synced lyrics found";
+        }
+        int index = current.currentLine(
+                TidalNowPlayingHud.currentTrack().positionAt(now));
+        return index >= 0 ? current.lines().get(index).text() : "";
     }
 
     static void render(GuiGraphicsExtractor graphics, Minecraft client,

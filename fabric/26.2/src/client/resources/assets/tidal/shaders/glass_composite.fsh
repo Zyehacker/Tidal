@@ -9,11 +9,14 @@ layout(std140) uniform GlassParams {
     vec2 uScreenSize;
     vec2 uCursorPos;
     float uTime;
-    float uBackdropDim;
     float uLightTheme;
     float uFlipY;
     int uShapeCount;
-    int uQuality;
+    float uBend;
+    float uDispersion;
+    float uBrightness;
+    float uContrast;
+    float uSaturation;
     int _pad0;
     int _pad1;
 };
@@ -44,14 +47,12 @@ float sectorSdf(vec2 rel, float innerR, float outerR, float centerAngle, float h
     float ang = atan(screenY, rel.x);
     float ad = angleDiff(ang, centerAngle);
     float angDist = (ad - halfAngle) * max(distR, 1.0);
-    float d = max(ringD, angDist);
+    float d = max(angDist, ringD);
     vec2 radialN = distR > 0.001 ? rel / distR : vec2(0.0, 1.0);
-    if (ringD >= angDist) {
-        outNormal = distR > (innerR + outerR) * 0.5 ? radialN : -radialN;
-    } else {
-        float sideSign = sin(ang - centerAngle) >= 0.0 ? 1.0 : -1.0;
-        outNormal = vec2(-radialN.y, radialN.x) * sideSign * (-upY);
-    }
+    vec2 ringNormal = distR > (innerR + outerR) * 0.5 ? radialN : -radialN;
+    float sideSign = sin(ang - centerAngle) >= 0.0 ? 1.0 : -1.0;
+    vec2 angularNormal = vec2(-radialN.y, radialN.x) * sideSign * (-upY);
+    outNormal = angDist >= ringD ? angularNormal : ringNormal;
     return d;
 }
 
@@ -103,7 +104,7 @@ void main() {
     vec2 fillLight = -keyLight;
     float shimmer = uTime > 0.0 ? (0.5 + 0.5 * sin(uTime * 0.55 + texCoord.x * 2.2 + texCoord.y * 1.4)) : 0.5;
     // Screen-level calm backdrop dim rendered behind all glass surfaces.
-    vec4 outColor = vec4(0.0, 0.0, 0.0, clamp(uBackdropDim, 0.0, 1.0));
+    vec4 outColor = vec4(0.0);
 
     for (int i = 0; i < MAX_SHAPES; i++) {
         if (i >= uShapeCount) break;
@@ -156,8 +157,8 @@ void main() {
             vec2 normal = roundedBoxNormal(rel, halfSize, radius);
 
             // Clear liquid glass: light softening instead of heavy milky frost.
-            float blurMix = blurStrength * mix(0.46, 0.38, uLightTheme);
-            float tintMix = clamp(tintAlpha * mix(0.56, 0.64, uLightTheme), 0.10, 0.74);
+            float blurMix = blurStrength * mix(0.78, 0.68, uLightTheme);
+            float tintMix = clamp(tintAlpha * mix(0.56, 0.64, uLightTheme), 0.0, 0.74);
 
             // Curved optical lens bevel width scales cleanly with surface size & DPI.
             float minDim = min(rect.z, rect.w);
@@ -170,7 +171,8 @@ void main() {
             // Strong sculpted lens magnification across the rounded bevel & subtle dome.
             vec2 domeDir = rel / max(halfSize, vec2(1.0));
             float domeFalloff = 1.0 - clamp(length(domeDir) * 0.60, 0.0, 1.0);
-            float refractPx = min((7.5 + refractStrength * 22.0) * uiScale, minDim * 0.34);
+            float refractPx = min(max(0.0, uBend) * refractStrength
+                    * 22.0 * uiScale, minDim * 0.34);
             vec2 refractShift = -normal * (lensProfile * refractPx)
                     - domeDir * (refractStrength * 3.4 * uiScale * (1.0 - domeFalloff));
 
@@ -180,11 +182,11 @@ void main() {
             vec2 baseUv = texCoord + refractShift / max(uScreenSize, vec2(1.0));
 
             // Refined prismatic chromatic dispersion along the curved bevel.
-            float dispScale = uQuality >= 2 ? 0.28 : 0.18;
+            float dispScale = max(0.0, uDispersion);
             vec2 dispOffset = (normal * lensProfile * refractPx * dispScale)
                     / max(uScreenSize, vec2(1.0));
             vec3 backdrop;
-            if (lensProfile > 0.03 && refractStrength > 0.02) {
+            if (lensProfile > 0.03 && dispScale > 0.0001) {
                 float dispBlur = max(effectiveBlur, 0.14);
                 float r = sampleBackdropLayer(baseUv + dispOffset, dispBlur).r;
                 float g = sampleBackdropLayer(baseUv, effectiveBlur).g;
@@ -195,8 +197,10 @@ void main() {
             }
 
             // Apple-style vibrancy: crisp, lush color transmission through clear glass.
-            float vibrancy = mix(1.38, 1.26, uLightTheme);
+            float vibrancy = uSaturation;
             backdrop = adjustSaturation(backdrop, vibrancy);
+            backdrop = clamp((backdrop - 0.5) * uContrast + 0.5, 0.0, 1.0)
+                    * uBrightness;
 
             // Subtle optical contrast & cool crystal clarity.
             backdrop = mix(
@@ -317,17 +321,6 @@ void main() {
             vec2 sNormal;
             float sDist = sectorSdf(sRel, innerR, outerR, centerAng, halfAng, upY, sNormal);
 
-            // Soft outer drop shadow around the sector ring.
-            if (elevation > 0.05 && sDist > -2.0) {
-                float shadowSpread = (7.0 + elevation * 8.0) * uiScale;
-                if (sDist < shadowSpread * 2.0) {
-                    float s = 1.0 - smoothstep(-2.0 * uiScale, shadowSpread * 1.8, sDist);
-                    float shadowAlpha = s * s * (0.12 + elevation * 0.05)
-                            * (1.0 - smoothstep(-1.0, 0.5, -sDist)) * fade;
-                    outColor = blendOver(outColor, vec3(0.02, 0.02, 0.04), shadowAlpha);
-                }
-            }
-
             float aa = 1.0;
             float mask = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, sDist);
             if (mask <= 0.001) continue;
@@ -336,18 +329,21 @@ void main() {
             float edgeT = clamp(-sDist / bandWidth, 0.0, 1.0);
             float invEdge = 1.0 - edgeT;
             float lensProfile = pow(invEdge, 1.70);
-            float refractPx = (7.5 + refractStrength * 20.0) * uiScale;
+            float refractPx = max(0.0, uBend) * refractStrength * 20.0 * uiScale;
             vec2 baseUv = texCoord - sNormal * (lensProfile * refractPx) / max(uScreenSize, vec2(1.0));
             float effectiveBlur = mix(0.28, 0.08, lensProfile);
-            float dispScale = uQuality >= 2 ? 0.28 : 0.18;
+            float dispScale = max(0.0, uDispersion);
             vec2 dispOffset = (sNormal * lensProfile * refractPx * dispScale) / max(uScreenSize, vec2(1.0));
             float dispBlur = max(effectiveBlur, 0.14);
-            vec3 backdrop = vec3(
-                    sampleBackdropLayer(baseUv + dispOffset, dispBlur).r,
-                    sampleBackdropLayer(baseUv, effectiveBlur).g,
-                    sampleBackdropLayer(baseUv - dispOffset, dispBlur).b);
-            backdrop = adjustSaturation(backdrop, mix(1.40, 1.26, uLightTheme));
-            backdrop = backdrop * (1.06 + hoverGlow * 0.16) + vec3(0.012, 0.020, 0.036);
+            vec3 backdrop = dispScale > 0.0001
+                    ? vec3(sampleBackdropLayer(baseUv + dispOffset, dispBlur).r,
+                            sampleBackdropLayer(baseUv, effectiveBlur).g,
+                            sampleBackdropLayer(baseUv - dispOffset, dispBlur).b)
+                    : sampleBackdropLayer(baseUv, effectiveBlur);
+            backdrop = adjustSaturation(backdrop, uSaturation);
+            backdrop = clamp((backdrop - 0.5) * uContrast + 0.5, 0.0, 1.0)
+                    * uBrightness;
+            backdrop = backdrop * (1.0 + hoverGlow * 0.12);
 
             vec3 glassColor = mix(backdrop, tintColor, clamp(tintAlpha * 0.60 + hoverGlow * 0.14, 0.0, 0.72));
             float lightDot = dot(sNormal, keyLight);

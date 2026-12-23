@@ -29,7 +29,6 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
 import cc.tidal.tidal.mixin.KeyMappingAccessor;
-import org.lwjgl.glfw.GLFW;
 
 public final class TidalClient implements ClientModInitializer {
     private static final boolean CEF_ENABLED = false;
@@ -59,10 +58,10 @@ public final class TidalClient implements ClientModInitializer {
             if (aquaIntegration != null) aquaIntegration.close();
         });
         openDrawer = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.tidal.open_drawer", InputConstants.Type.KEYSYM,
+                "key.tidal.open_drawer", InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_RSHIFT, CATEGORY));
         openHudEditor = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.tidal.open_hud_editor", InputConstants.Type.KEYSYM,
+                "key.tidal.open_hud_editor", InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_H, CATEGORY));
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
@@ -127,9 +126,8 @@ public final class TidalClient implements ClientModInitializer {
                 for (TidalModule module : TidalModules.all()) {
                     if (!module.implemented || module.keyCode == 0) continue;
                     boolean down = module.keyCode < 0
-                            ? GLFW.glfwGetMouseButton(client.getWindow().handle(),
-                            -module.keyCode - 1) == GLFW.GLFW_PRESS
-                            : InputConstants.isKeyDown(client.getWindow(), module.keyCode);
+                            ? TidalInputCompat.isMouseButtonDown(-module.keyCode - 1)
+                            : TidalInputCompat.isKeyDown(module.keyCode);
                     if (down && !module.wasDown) {
                         module.enabled = !module.enabled;
                         if (module.enabled) TidalHud.placeInAvailableSpace(module);
@@ -190,11 +188,11 @@ public final class TidalClient implements ClientModInitializer {
         TidalModule sprint = TidalModules.byId("toggle_sprint");
         TidalModule sneak = TidalModules.byId("toggle_sneak");
         client.options.keySprint.setDown(sprint != null && sprint.enabled
-                || InputConstants.isKeyDown(client.getWindow(),
+                || TidalInputCompat.isKeyDown(
                 ((KeyMappingAccessor) (Object) client.options.keySprint)
                         .tidal$getKey().getValue()));
         client.options.keyShift.setDown(sneak != null && sneak.enabled
-                || InputConstants.isKeyDown(client.getWindow(),
+                || TidalInputCompat.isKeyDown(
                 ((KeyMappingAccessor) (Object) client.options.keyShift)
                         .tidal$getKey().getValue()));
     }

@@ -186,6 +186,13 @@ tasks.register('verifySocials', JavaExec) {
     jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
 }
 
+tasks.register('verifyPerformanceSettings', JavaExec) {
+    dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
+    classpath = sourceSets.liquidGlassTest.runtimeClasspath
+    mainClass.set('cc.tidal.tidal.TidalPerformanceEngineVerifier')
+    jvmArgs '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED'
+}
+
 tasks.register('verifyFrameGenPacing', JavaExec) {
     dependsOn tasks.named('clientClasses'), tasks.named('liquidGlassTestClasses')
     classpath = sourceSets.liquidGlassTest.runtimeClasspath
@@ -204,5 +211,6 @@ tasks.register('verifyCapeImages', JavaExec) {
 tasks.named('check') {
     dependsOn tasks.named('verifyLiquidGlassAssets'), tasks.named('verifyNowPlaying'),
             tasks.named('verifyFrameGenPacing'), tasks.named('verifyCapeImages'),
-            tasks.named('verifyUserErrors'), tasks.named('verifySocials')
+            tasks.named('verifyUserErrors'), tasks.named('verifySocials'),
+            tasks.named('verifyPerformanceSettings')
 }

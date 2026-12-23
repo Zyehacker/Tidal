@@ -18,7 +18,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
 
-final class TidalDropBeamSettingsScreen extends Screen {
+final class TidalDropBeamSettingsScreen extends Screen implements TidalScreenMarker {
     private static final String[] SCHEMES = {"RARITY", "TIDAL", "MONOCHROME", "CUSTOM"};
     private static final String[] FILTER_MODES = {"ALL", "WHITELIST", "BLACKLIST"};
     private static final String[] PRIORITIES = {"NEAREST", "RARITY"};
@@ -257,7 +257,6 @@ final class TidalDropBeamSettingsScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                    float delta) {
         extractPanorama(graphics, delta);
-        TidalUi.drawBackdropDim(graphics, width, height);
         TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight,
                 TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
         TidalUi.label(graphics, font, "DROP BEAM",

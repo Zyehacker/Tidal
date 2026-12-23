@@ -13,7 +13,7 @@ package cc.tidal.tidal;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -119,9 +119,50 @@ final class TidalTextRenderer {
         }
     }
 
+    static void draw(GuiGraphicsExtractor graphics, Font fallback, String text,
+                     float x, int y, int color, boolean bold, float scale) {
+        if (Float.compare(scale, 1.0f) == 0) {
+            draw(graphics, fallback, text, x, y, color, bold);
+            return;
+        }
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        pose.translate(x * (1.0f - scale), y * (1.0f - scale));
+        pose.scale(scale, scale);
+        TidalUiValidator.pushTextScale(scale);
+        try {
+            draw(graphics, fallback, text, x, y, color, bold);
+        } finally {
+            TidalUiValidator.popTextScale(scale);
+            pose.popMatrix();
+        }
+    }
+
     static int width(String text) {
         ensureBaked();
         return Math.round(layout(text).width / (float) deviceScaleX());
+    }
+
+    static int width(String text, float scale) {
+        return Math.round(width(text) * scale);
+    }
+
+    static float exactWidth(String text) {
+        ensureBaked();
+        return layout(text).width / (float) deviceScaleX();
+    }
+
+    static float exactWidth(String text, float scale) {
+        return exactWidth(text) * scale;
+    }
+
+    static int lineHeight() {
+        ensureBaked();
+        return Math.max(10, Math.round(pixelHeight / (float) deviceScaleY()));
+    }
+
+    static int lineHeight(float scale) {
+        return Math.max(1, Math.round(lineHeight() * scale));
     }
 
     static OffscreenText renderOffscreen(String text, int deviceScale) {
@@ -329,7 +370,7 @@ final class TidalTextRenderer {
     private static final class Texture extends DynamicTexture {
         Texture(NativeImage image) {
             super(() -> "Tidal Noto Sans stb atlas", image);
-            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         }
     }
 }

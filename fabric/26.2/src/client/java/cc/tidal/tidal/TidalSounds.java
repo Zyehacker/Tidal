@@ -13,7 +13,6 @@ package cc.tidal.tidal;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundManager;
@@ -26,9 +25,7 @@ import org.slf4j.LoggerFactory;
 final class TidalSounds {
     private static final Logger LOGGER = LoggerFactory.getLogger("Tidal Sounds");
     private static final long HOVER_THROTTLE_NANOS = 60_000_000L;
-    private static AmbientSound ambientSound;
     private static SoundInstance notificationSound;
-    private static boolean ambientWanted;
     private static long lastHoverNanos;
     private static long lastNotificationNanos;
 
@@ -94,49 +91,6 @@ final class TidalSounds {
         if (sound != null) Minecraft.getInstance().getSoundManager().stop(sound);
     }
 
-    static void startAmbient() {
-        ambientWanted = true;
-        if (!TidalConfig.ambientEnabled || TidalConfig.ambientVolume <= 0) {
-            stopAmbient();
-            return;
-        }
-        SoundManager soundManager = Minecraft.getInstance().getSoundManager();
-        if (ambientSound != null && soundManager.isActive(ambientSound)) return;
-        ambientSound = new AmbientSound();
-        soundManager.play(ambientSound);
-        LOGGER.debug("Playing Tidal ambient loop");
-    }
-
-    static void stopAmbient() {
-        ambientWanted = false;
-        if (ambientSound == null) return;
-        if (ambientSound.fadedOut()) {
-            stopAmbientNow();
-            return;
-        }
-        ambientSound.fadingOut = true;
-    }
-
-    private static void stopAmbientNow() {
-        SoundInstance sound = ambientSound;
-        ambientSound = null;
-        if (sound != null) Minecraft.getInstance().getSoundManager().stop(sound);
-    }
-
-    static void tick() {
-        if (ambientSound == null) return;
-        if (!ambientWanted || !TidalConfig.ambientEnabled || TidalConfig.ambientVolume <= 0) {
-            ambientSound.fadingOut = true;
-        }
-        if (ambientSound.isStopped()) {
-            ambientSound = null;
-            return;
-        }
-        if (ambientSound.fadingOut && ambientSound.fadedOut()) {
-            stopAmbientNow();
-        }
-    }
-
     private static boolean uiSoundsAllowed() {
         return TidalConfig.uiSoundsEnabled && TidalConfig.uiSoundVolume > 0;
     }
@@ -152,38 +106,5 @@ final class TidalSounds {
         if (volume <= 0.001f) return;
         Minecraft.getInstance().getSoundManager().play(
                 SimpleSoundInstance.forUI(event, pitch, volume));
-    }
-
-    private static final class AmbientSound extends AbstractTickableSoundInstance {
-        private boolean fadingOut;
-
-        private boolean fadedOut() {
-            return volume <= 0.001f;
-        }
-
-        private AmbientSound() {
-            super(TidalSoundEvents.UI_AMBIENT, SoundSource.MUSIC, RandomSource.create());
-            looping = true;
-            volume = 0.0f;
-            pitch = 1.0f;
-            relative = true;
-            attenuation = SoundInstance.Attenuation.NONE;
-        }
-
-        @Override
-        public void tick() {
-            float target = fadingOut || !ambientWanted
-                    ? 0.0f : TidalConfig.ambientVolume / 100.0f;
-            float step = Math.max(0.02f, target) / 12.0f;
-            if (volume < target) {
-                volume = Math.min(target, volume + step);
-            } else if (volume > target) {
-                volume = Math.max(target, volume - step);
-            }
-            if (fadingOut && volume <= 0.001f) {
-                volume = 0.0f;
-                stop();
-            }
-        }
     }
 }

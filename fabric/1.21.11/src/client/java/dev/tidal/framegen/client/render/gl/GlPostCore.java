@@ -28,6 +28,7 @@ public final class GlPostCore {
    private static GlPostCore instance;
    private final Map<String, Integer> programs = new HashMap();
    private static final IntBuffer VIEWPORT_SCRATCH = BufferUtils.createIntBuffer(4);
+   private static final IntBuffer SCISSOR_SCRATCH = BufferUtils.createIntBuffer(4);
    private static final ByteBuffer COLOR_MASK_SCRATCH = BufferUtils.createByteBuffer(4);
    private int vao = GL30.glGenVertexArrays();
    private int ubo;
@@ -202,6 +203,10 @@ public final class GlPostCore {
             if (blockIdx >= 0) {
                GL31.glUniformBlockBinding(id, blockIdx, 4);
             }
+            int glassBlock = GL31.glGetUniformBlockIndex(id, "GlassConfig");
+            if (glassBlock >= 0) {
+               GL31.glUniformBlockBinding(id, glassBlock, 4);
+            }
 
             this.programs.put(name, id);
             return id;
@@ -279,6 +284,8 @@ public final class GlPostCore {
       int activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
       COLOR_MASK_SCRATCH.clear();
       GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, COLOR_MASK_SCRATCH);
+      SCISSOR_SCRATCH.clear();
+      GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, SCISSOR_SCRATCH);
       int uniformBuffer = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING);
       int indexedUniformBuffer = GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, UBO_BINDING);
       int[] textureBindings = new int[textureUnits];
@@ -298,6 +305,8 @@ public final class GlPostCore {
             GL11.glIsEnabled(3042), GL11.glIsEnabled(2929),
             GL11.glGetBoolean(2930), GL11.glIsEnabled(2884),
             GL11.glIsEnabled(GL11.GL_SCISSOR_TEST),
+            SCISSOR_SCRATCH.get(0), SCISSOR_SCRATCH.get(1),
+            SCISSOR_SCRATCH.get(2), SCISSOR_SCRATCH.get(3),
             COLOR_MASK_SCRATCH.get(0) != 0, COLOR_MASK_SCRATCH.get(1) != 0,
             COLOR_MASK_SCRATCH.get(2) != 0, COLOR_MASK_SCRATCH.get(3) != 0,
             uniformBuffer, indexedUniformBuffer);
@@ -321,6 +330,7 @@ public final class GlPostCore {
 
       GlStateManager._depthMask(s.depthMask());
       GL11.glColorMask(s.colorRed(), s.colorGreen(), s.colorBlue(), s.colorAlpha());
+      GL11.glScissor(s.scissorX(), s.scissorY(), s.scissorW(), s.scissorH());
       if (s.cull()) {
          GlStateManager._enableCull();
       } else {
@@ -343,6 +353,20 @@ public final class GlPostCore {
    }
 
    public void runPass(int program, int dstFbo, int w, int h, String[] samplers, int[] textures, boolean linear) {
+      runPassInternal(program, dstFbo, w, h, samplers, textures, linear, null);
+   }
+
+   public void runPassScissored(int program, int dstFbo, int w, int h,
+                                String[] samplers, int[] textures, boolean linear,
+                                int x, int y, int width, int height) {
+      if (width <= 0 || height <= 0) return;
+      runPassInternal(program, dstFbo, w, h, samplers, textures, linear,
+            new int[]{x, y, width, height});
+   }
+
+   private void runPassInternal(int program, int dstFbo, int w, int h,
+                                String[] samplers, int[] textures, boolean linear,
+                                int[] scissor) {
       drainGlErrors();
       GlState prev = captureState(samplers.length);
       Map<Integer, int[]> filterStates = new HashMap<>();
@@ -353,7 +377,12 @@ public final class GlPostCore {
          }
 
          GlStateManager._viewport(0, 0, w, h);
-         GL11.glDisable(GL11.GL_SCISSOR_TEST);
+         if (scissor == null) {
+            GL11.glDisable(GL11.GL_SCISSOR_TEST);
+         } else {
+            GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            GL11.glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+         }
          GL11.glColorMask(true, true, true, true);
          FrameGenGlState.disableBlend();
          GlStateManager._disableDepthTest();
@@ -526,7 +555,9 @@ public final class GlPostCore {
                                  int vpH, int program, int vao, int activeTexture,
                                  int[] textureBindings,
                                  boolean blend, boolean depthTest, boolean depthMask,
-                                 boolean cull, boolean scissor, boolean colorRed,
+                                 boolean cull, boolean scissor,
+                                 int scissorX, int scissorY, int scissorW, int scissorH,
+                                 boolean colorRed,
                                  boolean colorGreen, boolean colorBlue, boolean colorAlpha,
                                  int uniformBuffer, int indexedUniformBuffer) {
    }

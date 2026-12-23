@@ -21,7 +21,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 
-final class TidalProfileScreen extends Screen {
+final class TidalProfileScreen extends Screen implements TidalScreenMarker {
     private static final int HEAD_SIZE = 44;
     private final Screen returnScreen;
     private int panelX;
@@ -255,8 +255,6 @@ final class TidalProfileScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        TidalUi.drawMainWallpaperFallback(graphics, width, height);
-        graphics.fill(0, 0, width, height, 0x7000070D);
         TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight,
                 TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
         TidalUi.strongLabel(graphics, font, "AQUA ACCOUNT", panelX + 16, panelY + 14,

@@ -22,12 +22,12 @@ import net.minecraft.util.Mth;
 /** Client-side emote wheel state and procedural player-model animation poses. */
 public final class TidalEmotes {
     public enum Emote {
-        WAVE("Wave", "icons/ui/star", 2.4f, false),
-        HI("Hi", "icons/ui/message", 2.2f, false),
+        WAVE("Wave", "icons/ui/emote_wave", 2.4f, false),
+        HI("Hi", "icons/ui/emote_hi", 2.2f, false),
         BACKFLIP("Backflip", "icons/ui/refresh", 1.15f, false),
-        SALUTE("Salute", "icons/ui/check", 2.2f, false),
-        RUN("Run", "icons/ui/toggle_sprint", 0.0f, true),
-        REST("Rest", "icons/ui/toggle_sneak", 0.0f, true);
+        SALUTE("Salute", "icons/ui/emote_salute", 2.2f, false),
+        RUN("Run", "icons/ui/emote_run", 0.0f, true),
+        REST("Rest", "icons/ui/emote_rest", 0.0f, true);
 
         final String label;
         final String icon;

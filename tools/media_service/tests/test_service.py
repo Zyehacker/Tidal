@@ -1,13 +1,17 @@
+import asyncio
 import io
 import unittest
 import json
+import threading
 import urllib.error
-from unittest.mock import patch
+from datetime import timedelta
+from unittest.mock import AsyncMock, patch
 
 from lyrics.lrc_parser import parse_lrc
 from lyrics.lrclib import LyricsClient
 from protocol import decode, encode
-from media.windows import is_spotify_source
+from media.windows import is_spotify_source, playback_status_name, sessions
+from main import read_commands
 
 
 class Response:
@@ -19,7 +23,33 @@ class Response:
     def __exit__(self, *args): pass
 
 
+async def _collect_sessions():
+    return [track async for track in sessions()]
+
+
 class ServiceTests(unittest.TestCase):
+    def test_command_stream_eof_stops_service(self):
+        stopping = threading.Event()
+        enabled = threading.Event()
+        enabled.set()
+
+        read_commands(io.StringIO(""), stopping, enabled)
+
+        self.assertTrue(stopping.is_set())
+        self.assertTrue(enabled.is_set())
+
+    def test_shutdown_command_stops_service(self):
+        stopping = threading.Event()
+        enabled = threading.Event()
+
+        read_commands(
+            io.StringIO('{"version":1,"type":"shutdown"}\n'),
+            stopping,
+            enabled,
+        )
+
+        self.assertTrue(stopping.is_set())
+
     def test_lrc_timestamps_offset_multiple_and_unicode_rtl(self):
         cues = parse_lrc("[offset:-100]\n[00:01.2][00:02:34] مرحبا 世界\n[00:03.00]", 200000)
         self.assertEqual([c["time_ms"] for c in cues], [1100, 2240])
@@ -47,6 +77,53 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(is_spotify_source("Spotify.exe"))
         for other in ("com.google.chrome", "org.mpris.MediaPlayer2.vlc", "Discord.exe", "spotifyab.fake!notspotify"):
             self.assertFalse(is_spotify_source(other))
+
+    def test_numeric_gsmtc_playback_status(self):
+        self.assertEqual(playback_status_name(4), "PLAYING")
+        self.assertEqual(playback_status_name(5), "PAUSED")
+        self.assertEqual(playback_status_name(3), "")
+
+    def test_active_non_spotify_source_overrides_paused_spotify(self):
+        class FakeSession:
+            def __init__(self, source, status):
+                self.source_app_user_model_id = source
+                self.status = status
+
+            def get_playback_info(self):
+                return type("Playback", (), {"playback_status": self.status})()
+
+            async def try_get_media_properties_async(self):
+                return type("Properties", (), {
+                    "title": "Track",
+                    "artist": "Artist",
+                    "album_title": "Album",
+                    "thumbnail": None,
+                })()
+
+            def get_timeline_properties(self):
+                timeline = type("Timeline", (), {
+                    "start_time": timedelta(),
+                    "end_time": timedelta(seconds=120),
+                    "position": timedelta(seconds=30),
+                })
+                return timeline()
+
+        manager = type("Manager", (), {
+            "get_sessions": lambda self: [
+                FakeSession("Spotify.exe", 5),
+                FakeSession("com.example.player", 4),
+            ],
+        })()
+        manager_type = type("ManagerType", (), {
+            "request_async": AsyncMock(return_value=manager),
+        })
+        with patch(
+                "winrt.windows.media.control.GlobalSystemMediaTransportControlsSessionManager",
+                manager_type):
+            tracks = asyncio.run(_collect_sessions())
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0]["player"], "unsupported")
+        self.assertEqual(tracks[0]["title"], "Unsupported source")
 
     def test_search_fallback_after_exact_miss(self):
         item = {"trackName":"Song","artistName":"Artist","albumName":"Record","duration":120,"syncedLyrics":"[00:01.00]line"}

@@ -1238,7 +1238,7 @@ public final class TidalScreen extends Screen {
     private static String keyName(int keyCode) {
         if (keyCode == 0) return "Unbound";
         if (keyCode < 0) return "Mouse " + (-keyCode);
-        return InputConstants.Type.KEYSYM.getOrCreate(keyCode).getDisplayName().getString();
+        return InputConstants.Type.KEYBOARD.getOrCreate(keyCode).getDisplayName().getString();
     }
 
     @Override

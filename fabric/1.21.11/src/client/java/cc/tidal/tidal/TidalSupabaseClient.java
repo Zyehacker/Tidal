@@ -54,6 +54,14 @@ public final class TidalSupabaseClient implements AutoCloseable {
 
     public record RankBadge(String rankId, String rankName, Integer color) {}
 
+    public static String projectUrl() {
+        return "https://utdljwcrvilnytizejyv.supabase.co";
+    }
+
+    public static String publishableKey() {
+        return PUBLISHABLE_KEY;
+    }
+
     private record CacheEntry(boolean online, RankBadge badge, long expiresAtNanos) {}
 
     private enum Status {

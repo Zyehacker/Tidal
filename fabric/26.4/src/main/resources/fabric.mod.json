@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "tidal",
+  "version": "${version}",
+  "name": "Tidal",
+  "authors": [
+    "Zye",
+    "Graphine Studios",
+    "CrafterStudioIndia",
+    "ILMaRkz-Y"
+  ],
+  "license": "LicenseRef-Tidal-Proprietary-View-Only AND MIT",
+  "icon": "assets/tidal/textures/gui/liquid-glass/tidal/brand/logo.png",
+  "description": "Client-side UI, HUD tools, and motion-vector frame generation.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "cc.tidal.tidal.TidalClient"
+    ]
+  },
+  "mixins": [
+    "tidal.mixins.json",
+    "tidal-framegen.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "26.4",
+    "fabric-api": "*",
+    "java": ">=25"
+  }
+}

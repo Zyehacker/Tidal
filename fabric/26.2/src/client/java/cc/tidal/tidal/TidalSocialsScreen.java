@@ -46,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 
-final class TidalSocialsScreen extends Screen {
+final class TidalSocialsScreen extends Screen implements TidalScreenMarker {
     private static final System.Logger LOGGER =
             System.getLogger(TidalSocialsScreen.class.getName());
     private enum Section {
@@ -107,6 +107,10 @@ final class TidalSocialsScreen extends Screen {
     private boolean loading;
     private boolean loadingMessages;
     private boolean loadingOlderMessages;
+    private long messageRequestId;
+    private UUID pendingMessageConversationId;
+    private boolean pendingMessageRefresh;
+    private boolean pendingMessageMarkRead;
     private boolean sending;
     private boolean inputFocused;
     private boolean chatActionsOpen;
@@ -848,40 +852,60 @@ final class TidalSocialsScreen extends Screen {
     }
 
     private void refreshMessages(boolean markRead) {
-        if (selectedConversation == null || loadingMessages) return;
+        if (selectedConversation == null) return;
         TidalSocialsClient api = TidalClient.onlineFeatures();
         if (api == null) return;
         UUID id = selectedConversation.id();
+        if (loadingMessages) {
+            if (!id.equals(pendingMessageConversationId)) {
+                pendingMessageConversationId = id;
+                pendingMessageMarkRead = false;
+            }
+            pendingMessageRefresh = true;
+            pendingMessageMarkRead |= markRead;
+            return;
+        }
         int generation = loadGeneration;
+        long requestId = ++messageRequestId;
         loadingMessages = true;
         trackRequest(api.loadMessages(id, null), 20).whenComplete((result, failure) ->
                 Minecraft.getInstance().execute(() -> {
-                    if (generation != loadGeneration) return;
+                    if (requestId != messageRequestId) return;
                     loadingMessages = false;
-                    if (selectedConversation == null) return;
-                    if (!selectedConversation.id().equals(id)) {
-                        refreshMessages(false);
-                        return;
+                    boolean currentRequest = generation == loadGeneration
+                            && selectedConversation != null
+                            && selectedConversation.id().equals(id);
+                    if (currentRequest) {
+                        if (failure != null) {
+                            errorMessage = userFacingError(failure);
+                            actionSucceeded = false;
+                        } else {
+                            ensureMessageRenderCache(messageWrapWidth());
+                            int previousContentHeight = messageContentHeight;
+                            int viewportHeight = messageViewportHeight();
+                            messages = mergeMessages(messages, result);
+                            updateConversationPreview();
+                            messageCacheWidth = -1;
+                            ensureMessageRenderCache(messageWrapWidth());
+                            messageScrollOffset = preserveMessageScroll(
+                                    messageScrollOffset, previousContentHeight,
+                                    messageContentHeight, viewportHeight);
+                            errorMessage = "";
+                        }
+                        if (markRead && failure == null) trackRequest(api.markRead(id), 20);
+                        nextMessageRefreshMillis = System.currentTimeMillis() + 5000;
+                        rebuildControls();
                     }
-                    if (failure != null) {
-                        errorMessage = userFacingError(failure);
-                        actionSucceeded = false;
-                    } else {
-                        ensureMessageRenderCache(messageWrapWidth());
-                        int previousContentHeight = messageContentHeight;
-                        int viewportHeight = messageViewportHeight();
-                        messages = mergeMessages(messages, result);
-                        updateConversationPreview();
-                        messageCacheWidth = -1;
-                        ensureMessageRenderCache(messageWrapWidth());
-                        messageScrollOffset = preserveMessageScroll(
-                                messageScrollOffset, previousContentHeight,
-                                messageContentHeight, viewportHeight);
-                        errorMessage = "";
+                    UUID queuedConversation = pendingMessageConversationId;
+                    boolean queuedRefresh = pendingMessageRefresh;
+                    boolean queuedMarkRead = pendingMessageMarkRead;
+                    pendingMessageConversationId = null;
+                    pendingMessageRefresh = false;
+                    pendingMessageMarkRead = false;
+                    if (queuedRefresh && selectedConversation != null
+                            && selectedConversation.id().equals(queuedConversation)) {
+                        refreshMessages(queuedMarkRead);
                     }
-                    if (markRead && failure == null) trackRequest(api.markRead(id), 20);
-                    nextMessageRefreshMillis = System.currentTimeMillis() + 5000;
-                    rebuildControls();
                 }));
     }
 
@@ -976,6 +1000,12 @@ final class TidalSocialsScreen extends Screen {
                 .sorted(Comparator.comparing(TidalSocialsClient.DirectMessage::createdAt)
                         .thenComparing(TidalSocialsClient.DirectMessage::id))
                 .toList();
+    }
+
+    static int messageEntryHeight(boolean daySeparator, boolean showSender,
+                          int lineCount, int lineHeight) {
+        return (daySeparator ? 22 : 0) + (showSender ? lineHeight + 4 : 0)
+                + lineCount * lineHeight + 16 + 7;
     }
 
     static int preserveMessageScroll(int scrollOffset, int previousHeight, int currentHeight,
@@ -1251,6 +1281,7 @@ final class TidalSocialsScreen extends Screen {
             refreshSocials();
         }
         if (section == Section.MESSAGES && selectedConversation != null
+                && !loadingMessages
                 && System.currentTimeMillis() >= nextMessageRefreshMillis) {
             refreshMessages(false);
         }
@@ -1405,7 +1436,6 @@ final class TidalSocialsScreen extends Screen {
             extractEmbeddedRenderState(graphics, mouseX, mouseY, delta);
             return;
         }
-        TidalUi.drawBackdropDim(graphics, width, height);
         String identity = TidalClient.aquaAuthenticated()
                 ? "Signed in as @" + (ownProfile == null ? "…" : ownProfile.username())
                 : "Signed out of Aqua";
@@ -1431,7 +1461,7 @@ final class TidalSocialsScreen extends Screen {
                     sidebarX() + 12, contentTop() + 60, TidalUi.SECONDARY);
         } else if (loading && snapshot == null) {
             TidalUi.label(graphics, font, "Loading socials...",
-                    sidebarX() + 12, contentTop() + 24, TidalUi.SECONDARY);
+                    detailX() + 16, contentTop() + 24, TidalUi.SECONDARY);
         }
         if (!errorMessage.isBlank()) {
             String compactError = TidalUi.fitText(font, errorMessage, sidebarWidth() - 24);
@@ -1710,9 +1740,7 @@ final class TidalSocialsScreen extends Screen {
                 historyBottom);
         int y = messageTop - messageScrollOffset;
         for (MessageRender entry : messageRenderCache) {
-            int entryHeight = (!entry.daySeparator().isBlank() ? 22 : 0)
-                    + (entry.showSender() ? font.lineHeight + 4 : 0)
-                    + entry.lines().size() * font.lineHeight + 16 + 7;
+            int entryHeight = entry.height();
             if (y + entryHeight <= messageTop || y >= historyBottom) {
                 y += entryHeight;
                 continue;
@@ -1847,9 +1875,8 @@ final class TidalSocialsScreen extends Screen {
             String separator = newDay ? dayLabel(day, today) : "";
             String body = message.encrypted() ? "Encrypted message" : message.body();
             List<String> lines = TidalUi.wrapText(font, body, wrapWidth);
-            int height = (newDay ? 22 : 0)
-                    + (showSender ? font.lineHeight + 4 : 0)
-                    + lines.size() * font.lineHeight + 19;
+            int height = messageEntryHeight(
+                    newDay, showSender, lines.size(), font.lineHeight);
             boolean own = selfId != null && sender.equals(selfId);
             String header = showSender
                     ? (own ? "You" : selectedConversation.friend().username())
@@ -1893,6 +1920,7 @@ final class TidalSocialsScreen extends Screen {
     @Override
     public void removed() {
         loadGeneration++;
+        messageRequestId++;
         cancelActiveLoads();
         for (Identifier id : avatarIds.values()) {
             Minecraft.getInstance().getTextureManager().release(id);
@@ -1901,6 +1929,9 @@ final class TidalSocialsScreen extends Screen {
         avatarTextures.clear();
         loading = false;
         loadingMessages = false;
+        pendingMessageConversationId = null;
+        pendingMessageRefresh = false;
+        pendingMessageMarkRead = false;
         loadingOlderMessages = false;
         sending = false;
         pendingLoads = 0;

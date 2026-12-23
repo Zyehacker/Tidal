@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-public final class TidalHudEditorScreen extends Screen {
+public final class TidalHudEditorScreen extends Screen implements TidalScreenMarker {
     private static final int PANEL_WIDTH = 288;
     private static final int PANEL_HEIGHT = 440;
     private static final int CONTENT_WIDTH = 264;
@@ -904,8 +904,6 @@ public final class TidalHudEditorScreen extends Screen {
                                    float delta) {
         TidalMotion.beginFrame();
         TidalUi.setFrameAlpha(1.0f);
-        graphics.fill(0, 0, width, height,
-                TidalUi.withAlpha(TidalTheme.BACKGROUND, 0x7A));
         clampSelection();
         clampPanelPosition();
         TidalHud.renderEditorPreview(graphics, selected);

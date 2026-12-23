@@ -18,7 +18,7 @@ import java.util.Locale;
 public final class NowPlayingPlatform {
     private static final String OS = System.getProperty("os.name", "")
             .toLowerCase(Locale.ROOT);
-    private static final boolean AVAILABLE = isWindows() || isLinux();
+    private static final boolean AVAILABLE = isWindows();
 
     private NowPlayingPlatform() {}
 

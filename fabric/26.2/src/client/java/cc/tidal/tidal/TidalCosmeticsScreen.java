@@ -11,14 +11,19 @@ import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+import net.minecraft.core.ClientAsset;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.PlayerSkin;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,7 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 
-final class TidalCosmeticsScreen extends Screen {
+final class TidalCosmeticsScreen extends Screen implements TidalScreenMarker {
     private static final System.Logger LOGGER =
             System.getLogger(TidalCosmeticsScreen.class.getName());
     private static final int PAGE_SIZE = 3;
@@ -87,6 +92,8 @@ final class TidalCosmeticsScreen extends Screen {
     private int previewCardWidth;
     private int previewCardHeight;
     private long collectionReadyAtNanos;
+    private UUID offlineSkinProfileId;
+    private PlayerSkin offlinePlayerSkin;
 
     TidalCosmeticsScreen(Screen returnScreen) {
         super(Component.literal("Closet"));
@@ -164,20 +171,15 @@ final class TidalCosmeticsScreen extends Screen {
         cosmeticActionButtons.clear();
         if (!collectionReady() || !TidalClient.aquaAuthenticated()) return;
         List<TidalSocialsClient.Cosmetic> visible = pageItems();
-        int columns = Math.max(1, visible.size());
-        int gap = 12;
-        int cardAreaWidth = cardAreaWidth();
-        int cardWidth = Math.min(220, Math.max(60,
-                (cardAreaWidth - (columns - 1) * gap) / columns));
-        int totalW = columns * cardWidth + (columns - 1) * gap;
-        int cardX = cardAreaX() + (cardAreaWidth - totalW) / 2;
+        CapeCardLayout layout = capeCardLayout(visible.size());
+        int cardX = layout.startX();
         int cardY = contentTop();
         int cardH = cardHeight();
         for (int i = 0; i < visible.size(); i++) {
             TidalSocialsClient.Cosmetic cape = visible.get(i);
-            int x = cardX + i * (cardWidth + gap);
+            int x = cardX + i * (layout.cardWidth() + layout.gap());
             boolean equipped = equippedLoaded && cape.id().equals(equippedCapeId);
-            int buttonWidth = Math.max(1, cardWidth - 24);
+            int buttonWidth = Math.max(1, layout.cardWidth() - 24);
             TidalUi.ActionButton action = new TidalUi.ActionButton(x + 12,
                     cardY + cardH - 34, buttonWidth, 22,
                     submitting ? "Working…" : !equippedLoaded ? "Checking…"
@@ -196,7 +198,7 @@ final class TidalCosmeticsScreen extends Screen {
     }
 
     private int playerPreviewWidth() {
-        return Math.min(260, Math.max(144, panelWidth * 28 / 100));
+        return Math.min(340, Math.max(180, panelWidth * 38 / 100));
     }
 
     private int cardAreaX() {
@@ -210,6 +212,25 @@ final class TidalCosmeticsScreen extends Screen {
     private int cardHeight() {
         return Math.max(124, Math.min(248, panelHeight - (contentTop() - panelY) - 44));
     }
+
+    private CapeCardLayout capeCardLayout(int itemCount) {
+        int areaWidth = cardAreaWidth();
+        int count = Math.max(1, itemCount);
+        int columns = Math.min(PAGE_SIZE, count);
+        int gap = 12;
+        for (; columns > 1; columns--) {
+            if ((areaWidth - (columns - 1) * gap) / columns >= 96) break;
+        }
+        if (columns > count) columns = count;
+        columns = Math.max(1, columns);
+        int cardWidth = Math.min(220,
+                Math.max(1, (areaWidth - (columns - 1) * gap) / columns));
+        int totalWidth = columns * cardWidth + (columns - 1) * gap;
+        return new CapeCardLayout(columns, gap, cardWidth,
+                cardAreaX() + Math.max(0, (areaWidth - totalWidth) / 2));
+    }
+
+    private record CapeCardLayout(int columns, int gap, int cardWidth, int startX) {}
     private boolean hasStatusLine() { return !statusLine().isBlank(); }
 
     private List<TidalSocialsClient.Cosmetic> pageItems() {
@@ -588,18 +609,12 @@ final class TidalCosmeticsScreen extends Screen {
         }
         if (event.button() != 0 || !collectionReady()) return false;
         List<TidalSocialsClient.Cosmetic> visible = pageItems();
-        int columns = Math.max(1, visible.size());
-        int gap = 12;
-        int areaWidth = cardAreaWidth();
-        int cardWidth = Math.min(220, Math.max(60,
-                (areaWidth - (columns - 1) * gap) / columns));
-        int totalWidth = columns * cardWidth + (columns - 1) * gap;
-        int startX = cardAreaX() + (areaWidth - totalWidth) / 2;
         int top = contentTop();
         int height = cardHeight();
+        CapeCardLayout layout = capeCardLayout(visible.size());
         for (int i = 0; i < visible.size(); i++) {
-            int left = startX + i * (cardWidth + gap);
-            if (event.x() >= left && event.x() < left + cardWidth
+            int left = layout.startX() + i * (layout.cardWidth() + layout.gap());
+            if (event.x() >= left && event.x() < left + layout.cardWidth()
                     && event.y() >= top && event.y() < top + height) {
                 selectedCapeId = visible.get(i).id();
                 return true;
@@ -635,7 +650,6 @@ final class TidalCosmeticsScreen extends Screen {
             return;
         }
         tickPreviews();
-        graphics.fill(0, 0, width, height, 0xAA000000);
         TidalUi.panel(graphics, panelX, panelY, panelWidth, panelHeight, TidalTheme.SURFACE, TidalTheme.Radius.WINDOW);
         TidalUi.titleLabel(graphics, font, "CLOSET", panelX + 24, panelY + 14,
                 TidalUi.PRIMARY);
@@ -711,22 +725,17 @@ final class TidalCosmeticsScreen extends Screen {
 
     private void drawLoadingState(GuiGraphicsExtractor graphics, boolean includeCaption) {
         int areaX = cardAreaX();
-        int areaWidth = Math.max(1, cardAreaWidth());
-        int gap = Math.min(10, Math.max(2, areaWidth / 24));
-        int maxColumns = Math.max(1, Math.min(PAGE_SIZE, (areaWidth + gap) / (96 + gap)));
-        int columns = collectionReady()
-                ? Math.max(1, Math.min(maxColumns, pageItems().size())) : maxColumns;
-        int cardWidth = Math.max(1, Math.min(220,
-                (areaWidth - gap * (columns - 1)) / columns));
-        int totalWidth = columns * cardWidth + (columns - 1) * gap;
-        int startX = areaX + (areaWidth - totalWidth) / 2;
-        int captionHeight = includeCaption ? font.lineHeight + 4 : 0;
-        int cardHeight = Math.max(1, Math.min(cardHeight() - captionHeight,
-                includeCaption ? 144 : cardHeight()));
-        int cardY = contentTop() + captionHeight;
+        int count = collectionReady() ? Math.max(1, pageItems().size()) : PAGE_SIZE;
+        CapeCardLayout layout = capeCardLayout(count);
+        int columns = layout.columns();
+        int gap = layout.gap();
+        int cardWidth = layout.cardWidth();
+        int startX = layout.startX();
+        int cardHeight = cardHeight();
+        int cardY = contentTop();
         if (includeCaption) {
             TidalUi.label(graphics, font, "Loading your cosmetics",
-                    areaX, contentTop(), TidalUi.SECONDARY);
+                    areaX, contentTop() - font.lineHeight - 4, TidalUi.SECONDARY);
         }
         for (int i = 0; i < columns; i++) {
             int x = startX + i * (cardWidth + gap);
@@ -754,8 +763,8 @@ final class TidalCosmeticsScreen extends Screen {
                         / 240_000_000.0f);
         try {
             if (reveal < 1.0f) {
-                TidalUi.setFrameAlpha(frameAlpha * (1.0f - reveal));
                 drawLoadingState(graphics, false);
+                return;
             }
             TidalUi.setFrameAlpha(frameAlpha * reveal);
             renderCapeCards(graphics);
@@ -778,14 +787,35 @@ final class TidalCosmeticsScreen extends Screen {
         TidalUi.strongLabel(graphics, font, "PLAYER PREVIEW", x + 12, y + 10,
                 TidalUi.PRIMARY);
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null) {
-            TidalUi.wrappedLabel(graphics, font,
-                    "Join a world to see your player model and equipped cape.",
-                    x + 12, y + 40, width - 24, TidalUi.SECONDARY);
-            return;
+        EntityRenderState state;
+        PlayerSkin playerSkin;
+        String model;
+        if (client.player != null) {
+            state = client.getEntityRenderDispatcher().extractEntity(client.player, 0.0f);
+            playerSkin = client.player.getSkin();
+            model = playerSkin == null ? "Default"
+                    : TidalUi.displayWords(playerSkin.model().toString());
+        } else {
+            playerSkin = offlinePlayerSkin(client);
+            AvatarRenderState avatar = new AvatarRenderState();
+            avatar.skin = playerSkin;
+            avatar.showHat = true;
+            avatar.showJacket = true;
+            avatar.showLeftPants = true;
+            avatar.showRightPants = true;
+            avatar.showLeftSleeve = true;
+            avatar.showRightSleeve = true;
+            avatar.showCape = playerSkin.cape() != null;
+            avatar.pose = Pose.STANDING;
+            avatar.scale = 1.0f;
+            avatar.ageScale = 1.0f;
+            avatar.boundingBoxWidth = 0.6f;
+            avatar.boundingBoxHeight = 1.8f;
+            avatar.eyeHeight = 1.62f;
+            avatar.shadowRadius = 0.0f;
+            state = avatar;
+            model = TidalUi.displayWords(playerSkin.model().toString());
         }
-        EntityRenderState state = client.getEntityRenderDispatcher()
-                .extractEntity(client.player, 0.0f);
         state.shadowPieces.clear();
         state.outlineColor = EntityRenderState.NO_OUTLINE;
         if (state instanceof LivingEntityRenderState living) {
@@ -796,7 +826,7 @@ final class TidalCosmeticsScreen extends Screen {
         int modelTop = y + 32;
         int modelBottom = y + height - 38;
         int modelHeight = Math.max(1, modelBottom - modelTop);
-        float modelScale = Math.max(36.0f, Math.min(60.0f, modelHeight * 0.36f));
+        float modelScale = Math.max(40.0f, Math.min(110.0f, modelHeight * 0.48f));
         graphics.entity(state, modelScale,
                 new org.joml.Vector3f(0.0f, 0.0f, 0.0f),
                 new org.joml.Quaternionf().rotateZ((float) Math.PI),
@@ -812,6 +842,36 @@ final class TidalCosmeticsScreen extends Screen {
                 x + 12, y + height - 26, TidalUi.SECONDARY);
         TidalUi.captionLabel(graphics, font, "Drag to rotate",
                 x + 12, y + height - 14, TidalUi.MUTED);
+        TidalUi.captionLabel(graphics, font, model,
+                x + width - 12 - font.width(model), y + 10, TidalUi.SECONDARY);
+    }
+
+    private PlayerSkin offlinePlayerSkin(Minecraft client) {
+        PlayerSkin fallback = DefaultPlayerSkin.getDefaultSkin();
+        var profile = client.getGameProfile();
+        if (profile == null) return fallback;
+        UUID profileId = profile.id();
+        if (!profileId.equals(offlineSkinProfileId)) {
+            offlineSkinProfileId = profileId;
+            offlinePlayerSkin = fallback;
+            client.getSkinManager().get(profile).whenComplete((skin, failure) ->
+                    client.execute(() -> {
+                        if (!profileId.equals(offlineSkinProfileId)) return;
+                        if (failure != null) {
+                            LOGGER.log(System.Logger.Level.WARNING,
+                                    "Could not load the title-screen player skin: {0}",
+                                    failure.getClass().getSimpleName());
+                            return;
+                        }
+                        offlinePlayerSkin = skin.orElse(fallback);
+                    }));
+        }
+        PlayerSkin skin = offlinePlayerSkin == null ? fallback : offlinePlayerSkin;
+        Identifier cape = CapeBackendBridge.textureForPlayer(profileId);
+        if (cape == null || skin.cape() != null
+                && cape.equals(skin.cape().texturePath())) return skin;
+        return new PlayerSkin(skin.body(), new ClientAsset.ResourceTexture(cape, cape),
+                skin.elytra(), skin.model(), skin.secure());
     }
 
     private void tickPreviews() {
@@ -830,18 +890,14 @@ final class TidalCosmeticsScreen extends Screen {
 
     private void renderCapeCards(GuiGraphicsExtractor graphics) {
         List<TidalSocialsClient.Cosmetic> visible = pageItems();
-        int columns = Math.max(1, visible.size());
-        int gap = 12;
-        int cardAreaWidth = cardAreaWidth();
-        int cardWidth = Math.min(220, Math.max(60,
-                (cardAreaWidth - (columns - 1) * gap) / columns));
-        int totalW = columns * cardWidth + (columns - 1) * gap;
-        int cardX = cardAreaX() + (cardAreaWidth - totalW) / 2;
+        CapeCardLayout layout = capeCardLayout(visible.size());
+        int cardX = layout.startX();
         int cardY = contentTop();
         int cardH = cardHeight();
         for (int i = 0; i < visible.size(); i++) {
             TidalSocialsClient.Cosmetic cape = visible.get(i);
-            int x = cardX + i * (cardWidth + gap);
+            int x = cardX + i * (layout.cardWidth() + layout.gap());
+            int cardWidth = layout.cardWidth();
             boolean equipped = equippedLoaded && cape.id().equals(equippedCapeId);
             boolean selected = cape.id().equals(selectedCapeId);
             boolean hovered = mouseInsideCurrentScreen(x, cardY, cardWidth, cardH);

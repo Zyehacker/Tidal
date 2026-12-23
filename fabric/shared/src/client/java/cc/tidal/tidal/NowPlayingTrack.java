@@ -59,6 +59,13 @@ public final class NowPlayingTrack {
         return EMPTY;
     }
 
+    public static NowPlayingTrack unsupported(String source, long receivedAtMs) {
+        String app = source == null ? "" : source.strip();
+        if (app.isEmpty()) return EMPTY;
+        return new NowPlayingTrack("", "", "", app, false, 0, 0,
+                Math.max(0, receivedAtMs), null);
+    }
+
     public static NowPlayingTrack parse(String line, long receivedAtMs,
                                         NowPlayingTrack previous) {
         if (line == null || line.length() > MAX_ART_BASE64_LENGTH + 4096) {
@@ -78,7 +85,8 @@ public final class NowPlayingTrack {
         // bridge state is still caught and reported by the bridge supervisor.
         boolean playing = state.has("status")
                 ? "PLAYING".equalsIgnoreCase(text(state, "status")) : bool(state, "playing");
-        if (title.isBlank() || !isSpotifyApplication(app)) return EMPTY;
+        if (title.isBlank()) return EMPTY;
+        if (!isSpotifyApplication(app)) return unsupported(app, receivedAtMs);
         long duration = boundedNumber(state, "duration_ms", MAX_DURATION_MS);
         long position = Math.min(boundedNumber(state, "position_ms", MAX_DURATION_MS),
                 duration == 0 ? MAX_DURATION_MS : duration);
@@ -175,8 +183,15 @@ public final class NowPlayingTrack {
     }
 
     public boolean isVisibleAt(long nowMs) {
+        if (!hasTrack() && !app.isBlank()) {
+            return nowMs >= receivedAtMs && nowMs - receivedAtMs <= 5_000L;
+        }
         return hasTrack() && (playing || nowMs >= receivedAtMs
                 && nowMs - receivedAtMs <= PAUSED_RETENTION_MS);
+    }
+
+    public boolean isUnsupportedSource() {
+        return !hasTrack() && !app.isBlank();
     }
 
     public boolean sameMedia(NowPlayingTrack other) {
