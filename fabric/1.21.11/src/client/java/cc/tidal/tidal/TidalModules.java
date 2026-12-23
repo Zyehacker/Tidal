@@ -38,9 +38,7 @@ public final class TidalModules {
                 "FPS Graph",
                 "Ping", "Memory Usage", "Session Timer");
 
-        if (NowPlayingPlatform.supported()) {
-            add(TidalModule.Group.HUD, true, "Now Playing", "Lyrics");
-        }
+        add(TidalModule.Group.HUD, true, "Now Playing", "Lyrics");
 
         add(TidalModule.Group.MOVEMENT, false,
                 "Toggle Sprint", "Toggle Sneak", "Zoom", "Custom Zoom", "FOV Adjustment",
